@@ -3,7 +3,7 @@
 use crate::foundation::{sha256_hex, AppError, Id, Result};
 use crate::models::*;
 use crate::rules;
-use crate::store::{write, AuditResult, Db, WriteCtx};
+use crate::store::{AuditResult, Db};
 use rusqlite::{params, OptionalExtension};
 use serde_json::{json, Value};
 
@@ -93,6 +93,39 @@ fn existing_batch_mapping(conn: &rusqlite::Connection, file_hash: &str, now: &st
     .map_err(AppError::from)
 }
 
+/// BR-01/BR-08：导入判重与新建同口径（norm_name / domain / tax_no / phone+相似度）。
+fn find_duplicate_account(conn: &rusqlite::Connection, row: &[(String, String)]) -> Result<Option<String>> {
+    let get = |name: &str| row.iter().find(|(f, _)| f == name).map(|(_, v)| v.clone()).unwrap_or_default();
+    let input = rules::dedupe_input(&get("name"), Some(&get("domain")), Some(&get("tax_no")), Some(&get("phone")));
+    let candidates: Vec<(String, String, String, Option<String>, Option<String>, Option<String>)> = {
+        let mut stmt = conn.prepare(
+            "SELECT id, name, norm_name, domain, tax_no, phone FROM account
+             WHERE deleted_at IS NULL AND status<>'merged' AND (
+               norm_name=?1 OR (domain IS NOT NULL AND domain<>'' AND domain=?2)
+               OR (tax_no IS NOT NULL AND tax_no<>'' AND tax_no=?3)
+               OR (phone IS NOT NULL AND phone<>'' AND phone=?4)
+             ) LIMIT 10",
+        )?;
+        let rows = stmt.query_map(
+            params![
+                input.norm_name,
+                input.domain.clone().unwrap_or_default(),
+                input.tax_no.clone().unwrap_or_default(),
+                input.phone.clone().unwrap_or_default()
+            ],
+            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?, r.get(5)?)),
+        )?;
+        rows.collect::<std::result::Result<Vec<_>, _>>()?
+    };
+    for (id, name, norm, domain, tax, phone) in candidates {
+        let hits = rules::dedupe_hit_keys(&input, &name, &norm, domain.as_deref(), tax.as_deref(), phone.as_deref());
+        if !hits.is_empty() {
+            return Ok(Some(id));
+        }
+    }
+    Ok(None)
+}
+
 pub fn preview_import(
     db: &mut Db,
     actor: &Actor,
@@ -113,6 +146,15 @@ pub fn preview_import(
     let batch_id = Id::new();
     let mut errors: Vec<Value> = Vec::new();
     let mut ok = 0usize;
+    // 先建 E20 批次，再写 E21 错误行（FK 要求）；计数在预检结束后回填。
+    db.conn().execute(
+        "INSERT INTO import_batch (id, file_name, file_hash, entity_type, mapping_json, dup_strategy, total_rows, ok_rows, error_rows, status, dry_run, operator_id, started_at, created_at, created_by, updated_at, updated_by, row_version, origin_device_id)
+         VALUES (?1,?2,?3,?4,?5,?6,0,0,0,'pending',1,?7,?8,?8,?9,?8,?9,1,?10)",
+        params![
+            batch_id.as_str(), file_name, file_hash, entity_type, serde_json::to_string(mapping_json)?, dup_strategy.as_str(),
+            actor.user_id.as_str(), now, actor.user_id.as_str(), actor.device_id
+        ],
+    )?;
     for (idx, row) in rows.iter().enumerate() {
         let row_errors = validate_row(row);
         if row_errors.is_empty() {
@@ -133,11 +175,10 @@ pub fn preview_import(
     let aborted = rows.len() > 0 && error_rows * 2 > rows.len();
     let status = if aborted { ImportStatus::Failed } else { ImportStatus::Pending };
     db.conn().execute(
-        "INSERT INTO import_batch (id, file_name, file_hash, entity_type, mapping_json, dup_strategy, total_rows, ok_rows, error_rows, status, dry_run, operator_id, started_at, created_at, created_by, updated_at, updated_by, row_version, origin_device_id)
-         VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,1,?11,?12,?12,?13,?12,?13,1,?14)",
+        "UPDATE import_batch SET total_rows=?2, ok_rows=?3, error_rows=?4, status=?5, finished_at=?6, updated_at=?7, updated_by=?8 WHERE id=?1",
         params![
-            batch_id.as_str(), file_name, file_hash, entity_type, serde_json::to_string(mapping_json)?, dup_strategy.as_str(),
-            rows.len() as i64, ok as i64, error_rows as i64, status.as_str(), actor.user_id.as_str(), now, actor.user_id.as_str(), actor.device_id
+            batch_id.as_str(), rows.len() as i64, ok as i64, error_rows as i64, status.as_str(),
+            if aborted { Some(now) } else { None }, now, actor.user_id.as_str()
         ],
     )?;
     crate::store::audit_event(db.conn_mut(), actor, AuditAction::Import, Some("import_batch"), Some(batch_id.as_str()), json!({"dry_run": true, "rows": rows.len(), "errors": error_rows}), AuditResult::Success, Some("import preview"))?;
@@ -182,63 +223,126 @@ pub fn commit_import(db: &mut Db, actor: &Actor, now: &str, batch_id: &Id, csv_b
     let mut updated = 0usize;
     let mut skipped = 0usize;
     let chunk_size = 5000;
+    // BR-08：5000 行/块单事务 + 任一块失败整批回滚。外层事务保证后块失败时前块也不落库。
+    db.conn().execute_batch("BEGIN IMMEDIATE")?;
+    let mut failure: Option<AppError> = None;
     for chunk in rows.chunks(chunk_size) {
-        let tx = db.conn_mut().transaction()?;
-        let mut ok = 0usize;
+        db.conn().execute_batch("SAVEPOINT import_block")?;
         let result: Result<()> = (|| {
             for row in chunk {
+                let row_errors = validate_row(row);
+                if !row_errors.is_empty() {
+                    let (code, message, _) = row_errors.into_iter().next().expect("at least one error");
+                    return Err(AppError::validation(format!("导入块校验失败（{}：{}），整批已回滚", code.as_str(), message)));
+                }
                 let get = |name: &str| row.iter().find(|(f, _)| f == name).map(|(_, v)| v.clone()).unwrap_or_default();
                 let name = get("name");
                 let norm = rules::normalize_name(&name);
-                let existing: Option<String> = tx
-                    .query_row("SELECT id FROM account WHERE norm_name=?1 AND deleted_at IS NULL", [norm.as_str()], |r| r.get(0))
-                    .optional()?;
+                let existing = find_duplicate_account(db.conn(), row)?;
                 match (dup_strategy, existing) {
                     (DupStrategy::Skip, Some(_)) => {
                         skipped += 1;
-                        ok += 1;
                     }
                     (DupStrategy::Update, Some(id)) => {
                         // 只覆盖映射中的字段；永不覆盖 owner_id/status/created_at。
-                        tx.execute(
-                            "UPDATE account SET phone=COALESCE(NULLIF(?2,''),phone), email=COALESCE(NULLIF(?3,''),email), domain=COALESCE(NULLIF(?4,''),domain), tax_no=COALESCE(NULLIF(?5,''),tax_no), updated_at=?6, updated_by=?7, row_version=row_version+1 WHERE id=?1",
-                            params![id, get("phone"), get("email"), rules::normalize_domain(&get("domain")), rules::normalize_tax_no(&get("tax_no")), now, actor.user_id.as_str()],
+                        db.conn().execute(
+                            "UPDATE account SET
+                               name=CASE WHEN ?2<>'' THEN ?2 ELSE name END,
+                               norm_name=CASE WHEN ?2<>'' THEN ?3 ELSE norm_name END,
+                               phone=CASE WHEN ?4<>'' THEN ?4 ELSE phone END,
+                               email=CASE WHEN ?5<>'' THEN ?5 ELSE email END,
+                               domain=CASE WHEN ?6<>'' THEN ?6 ELSE domain END,
+                               tax_no=CASE WHEN ?7<>'' THEN ?7 ELSE tax_no END,
+                               industry=CASE WHEN ?8<>'' THEN ?8 ELSE industry END,
+                               updated_at=?9, updated_by=?10, row_version=row_version+1
+                             WHERE id=?1",
+                            params![
+                                id,
+                                name,
+                                norm,
+                                get("phone"),
+                                get("email"),
+                                rules::normalize_domain(&get("domain")),
+                                rules::normalize_tax_no(&get("tax_no")),
+                                get("industry"),
+                                now,
+                                actor.user_id.as_str()
+                            ],
                         )?;
                         updated += 1;
-                        ok += 1;
                     }
-                    (DupStrategy::Create, Some(_)) | (DupStrategy::Skip, None) | (DupStrategy::Update, None) | (DupStrategy::Create, None) => {
+                    _ => {
                         let account_id = Id::new();
                         let owner = actor.user_id.clone();
-                        let team = crate::store::load_user(&tx, &owner)?.team_id;
-                        tx.execute(
+                        let team = crate::store::load_user(db.conn(), &owner)?.team_id;
+                        let industry = match get("industry").as_str() {
+                            "" => "其他".to_string(),
+                            other => other.to_string(),
+                        };
+                        db.conn().execute(
                             "INSERT INTO account (id, name, norm_name, short_name, domain, tax_no, industry, scale, province, city, phone, email, address, source, level, status, owner_id, team_id, depth, created_at, created_by, updated_at, updated_by, row_version, origin_device_id)
-                             VALUES (?1,?2,?3,NULL,NULLIF(?4,''),NULLIF(?5,''),'其他',NULL,NULL,NULL,NULLIF(?6,''),NULLIF(?7,''),NULL,'Excel导入','C','lead',?8,?9,1,?10,?11,?10,?11,1,?12)",
-                            params![account_id.as_str(), name, norm, get("domain"), get("tax_no"), get("phone"), get("email"), owner.as_str(), team.as_str(), now, actor.user_id.as_str(), actor.device_id],
+                             VALUES (?1,?2,?3,NULL,NULLIF(?4,''),NULLIF(?5,''),?6,NULL,NULL,NULL,NULLIF(?7,''),NULLIF(?8,''),NULL,'Excel导入','C','lead',?9,?10,1,?11,?12,?11,?12,1,?13)",
+                            params![
+                                account_id.as_str(),
+                                name,
+                                norm,
+                                get("domain"),
+                                get("tax_no"),
+                                industry,
+                                get("phone"),
+                                get("email"),
+                                owner.as_str(),
+                                team.as_str(),
+                                now,
+                                actor.user_id.as_str(),
+                                actor.device_id
+                            ],
                         )?;
                         created += 1;
-                        ok += 1;
                     }
                 }
             }
             Ok(())
         })();
         match result {
-            Ok(()) => {
-                tx.commit()?;
-            }
+            Ok(()) => db.conn().execute_batch("RELEASE import_block")?,
             Err(e) => {
-                drop(tx);
-                db.conn().execute("UPDATE import_batch SET status='rolled_back', finished_at=?2, updated_at=?2, ok_rows=?3, error_rows=?4 WHERE id=?1", params![batch_id.as_str(), now, ok as i64, (chunk.len() - ok) as i64])?;
-                return Err(AppError::validation(format!("导入块写入失败，整批已回滚：{}", e.message)));
+                db.conn().execute_batch("ROLLBACK TO import_block")?;
+                db.conn().execute_batch("RELEASE import_block")?;
+                failure = Some(e);
+                break;
             }
         }
     }
-    db.conn().execute(
-        "UPDATE import_batch SET status='committed', finished_at=?2, updated_at=?2, ok_rows=?3, error_rows=?4 WHERE id=?1",
-        params![batch_id.as_str(), now, (created + updated + skipped) as i64, 0i64],
-    )?;
-    crate::store::audit_event(db.conn_mut(), actor, AuditAction::Import, Some("import_batch"), Some(batch_id.as_str()), json!({"created": created, "updated": updated, "skipped": skipped}), AuditResult::Success, Some("import commit"))?;
+    if let Some(e) = failure {
+        db.conn().execute_batch("ROLLBACK")?;
+        db.conn().execute(
+            "UPDATE import_batch SET status='rolled_back', finished_at=?2, updated_at=?2, ok_rows=0, error_rows=?3 WHERE id=?1",
+            params![batch_id.as_str(), now, rows.len() as i64],
+        )?;
+        return Err(AppError::validation(format!("导入块写入失败，整批已回滚：{}", e.message)));
+    }
+    let finalize: Result<()> = (|| {
+        db.conn().execute(
+            "UPDATE import_batch SET status='committed', finished_at=?2, updated_at=?2, ok_rows=?3, error_rows=?4 WHERE id=?1",
+            params![batch_id.as_str(), now, (created + updated + skipped) as i64, 0i64],
+        )?;
+        let ctx = crate::store::WriteCtx::new(actor, "M10", AuditAction::Import, "import_batch", batch_id.as_str())
+            .at(now)
+            .changes(json!({"created": created, "updated": updated, "skipped": skipped}))
+            .reason(Some("import commit".into()));
+        crate::store::insert_audit(db.conn(), &ctx, AuditResult::Success)?;
+        Ok(())
+    })();
+    if let Err(e) = finalize {
+        let _ = db.conn().execute_batch("ROLLBACK");
+        let _ = db.conn().execute(
+            "UPDATE import_batch SET status='rolled_back', finished_at=?2, updated_at=?2, ok_rows=0, error_rows=?3 WHERE id=?1",
+            params![batch_id.as_str(), now, rows.len() as i64],
+        );
+        return Err(e);
+    }
+    db.conn().execute_batch("COMMIT")?;
     Ok(json!({"batch_id": batch_id.as_str(), "status": "committed", "created": created, "updated": updated, "skipped": skipped}))
 }
 

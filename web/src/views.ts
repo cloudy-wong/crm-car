@@ -32,7 +32,7 @@ export interface SavedView {
   name: string;
   entity_type: string;
   scope: "private" | "team" | "all";
-  filter: { conditions?: Array<{ field: string; op: string; value: unknown }>; custom_fields?: Array<{ key: string }> };
+  filter: { conditions?: Array<{ field: string; op: string; value: unknown }>; custom_fields?: Array<{ key: string; op?: string; value?: unknown }> };
   sort: { field?: string; direction?: "asc" | "desc" };
   columns: string[];
 }
@@ -141,6 +141,16 @@ export function applyView(rows: Account[], view: SavedView): Account[] {
       if (cond.op === "gte") return Number(value) >= Number(cond.value);
       if (cond.op === "lte") return Number(value) <= Number(cond.value);
       return true;
+    });
+  }
+  for (const cond of view.filter?.custom_fields ?? []) {
+    out = out.filter((row) => {
+      const value = row[cond.key];
+      if (cond.op === "contains") return String(value ?? "").includes(String(cond.value ?? ""));
+      if (cond.op === "gte") return Number(value) >= Number(cond.value);
+      if (cond.op === "lte") return Number(value) <= Number(cond.value);
+      if (cond.value === undefined || cond.value === null || cond.value === "") return value !== undefined && value !== null && value !== "";
+      return String(value ?? "") === String(cond.value);
     });
   }
   const sort = view.sort;

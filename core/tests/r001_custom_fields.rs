@@ -57,7 +57,12 @@ fn test_r001_custom_field_all_types() {
     let account = insert_account(&mut fx, &admin, "自定义字段客户", AccountStatus::Active).unwrap();
     for d in defs() {
         let id = define(&mut fx, &admin, &d, &now);
-        store::set_custom_value(&mut fx.db, &admin, &now, &id, &account.id, d.value.clone()).unwrap();
+        let value = match d.key {
+            "f_user" => json!(admin.user_id.as_str()),
+            "f_account" => json!(account.id.as_str()),
+            _ => d.value.clone(),
+        };
+        store::set_custom_value(&mut fx.db, &admin, &now, &id, &account.id, value).unwrap();
     }
     let count: i64 = fx.db.conn().query_row("SELECT COUNT(*) FROM custom_field_def WHERE entity_type='account'", [], |r| r.get(0)).unwrap();
     assert_eq!(count, 12, "12 种自定义字段类型全部可建");
@@ -78,11 +83,11 @@ fn test_r001_custom_field_all_types() {
 #[test]
 fn test_r001_saved_view_persists() {
     let mut fx = fixture();
-    let admin = fx.admin.clone();
+    let rep = fx.rep.clone();
     let now = fx.now.clone();
     let view = store::create_saved_view(
         &mut fx.db,
-        &admin,
+        &rep,
         &now,
         "活跃客户视图",
         "account",

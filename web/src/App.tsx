@@ -1,9 +1,10 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { ApiClient, ApiError, type Account, type Conflict, type Opportunity, type SyncStatus } from "./api";
+import { ApiClient, ApiError, type Account, type AttachmentMeta, type Conflict, type CustomFieldDef, type Opportunity, type SavedView as ApiSavedView, type SyncStatus } from "./api";
 import { detectLocale, formatDate, t, type Locale } from "./i18n";
 import { renderAccountCell, sanitizeAccount } from "./mask";
 import { CUSTOM_FIELD_TYPES, applyView, type SavedView } from "./views";
 import { INDUSTRIES } from "./industry";
+import { downloadBlob, downloadText } from "./download";
 
 type Page = "accounts" | "pipeline" | "dashboard" | "import" | "conflicts" | "settings";
 
@@ -147,38 +148,124 @@ function AccountsPage({ api, locale }: { api: ApiClient; locale: Locale }) {
   const [search, setSearch] = useState("");
   const [selected, setSelected] = useState<Account | null>(null);
   const [error, setError] = useState("");
-  const [view, setView] = useState<SavedView | null>(null);
+  const [degraded, setDegraded] = useState(false);
+  const [tookMs, setTookMs] = useState(0);
+  const [views, setViews] = useState<Array<SavedView & { id?: string; is_invalid?: boolean }>>([]);
+  const [viewId, setViewId] = useState("");
+  const [selectedIds, setSelectedIds] = useState<string[]>([]);
+  const [batchMessage, setBatchMessage] = useState("");
+  const [tags, setTags] = useState<Array<{ id: string; name: string }>>([]);
   const role = api.cachedRole ?? "rep";
-  const columns = useMemo(() => view?.columns ?? ["name", "status", "industry", "level", "owner_id", "updated_at"], [view]);
+  const view = views.find((v) => v.id === viewId);
+  const columns = useMemo(() => (view?.columns?.length ? view.columns : ["name", "status", "industry", "level", "owner_id", "updated_at"]), [view]);
 
-  const load = useCallback(() => {
-    api.listAccounts().then(setAccounts).catch((e) => setError(String(e)));
+  const loadViews = useCallback(() => {
+    api
+      .listSavedViews("account")
+      .then((items) => {
+        setViews(items.map(toUiView));
+        setViewId((current) => (current || items.find((v) => !v.is_invalid)?.id || ""));
+      })
+      .catch(() => undefined);
   }, [api]);
-  useEffect(load, [load]);
+  useEffect(loadViews, [loadViews]);
+
+  const load = useCallback(
+    (query: string) => {
+      if (!query.trim()) {
+        api
+          .listAccounts()
+          .then((items) => {
+            setAccounts(items);
+            setDegraded(false);
+          })
+          .catch((e) => setError(String(e)));
+        return;
+      }
+      api
+        .searchAccounts(query)
+        .then((out) => {
+          setAccounts(out.items);
+          setDegraded(out.degraded);
+          setTookMs(out.took_ms);
+        })
+        .catch((e) => setError(String(e)));
+    },
+    [api],
+  );
+  useEffect(() => {
+    const timer = setTimeout(() => load(search), 250);
+    return () => clearTimeout(timer);
+  }, [search, load]);
+  useEffect(() => {
+    api.listTags("account").then(setTags).catch(() => undefined);
+  }, [api]);
 
   const rows = useMemo(() => {
-    const filtered = accounts.filter((a) => {
-      const key = search.toLowerCase();
-      return !key || [a.name, a.domain, a.tax_no].some((v) => String(v ?? "").toLowerCase().includes(key));
-    });
-    return view ? applyView(filtered, view) : filtered;
-  }, [accounts, search, view]);
+    return view ? applyView(accounts, view) : accounts;
+  }, [accounts, view]);
+
+  const exportCsv = () => {
+    if (!view?.id) {
+      setError(t(locale, "views.needSave"));
+      return;
+    }
+    api
+      .downloadAccountsCsv(view.id)
+      .then((csv) => downloadText(`${view.name || "accounts"}.csv`, csv))
+      .catch((e) => setError(e instanceof ApiError ? e.message : String(e)));
+  };
+
+  const toggleOne = (id: string) => {
+    setSelectedIds((ids) => (ids.includes(id) ? ids.filter((x) => x !== id) : [...ids, id]));
+  };
 
   return (
     <section>
       <h2>{t(locale, "accounts.title")}</h2>
       <div className="toolbar">
         <input placeholder={t(locale, "accounts.search")} value={search} onChange={(e) => setSearch(e.target.value)} />
-        <NewAccountForm api={api} locale={locale} onCreated={load} />
+        <select value={viewId} onChange={(e) => setViewId(e.target.value)} aria-label={t(locale, "views.title")}>
+          <option value="">{t(locale, "views.default")}</option>
+          {views.map((v) => (
+            <option key={v.id} value={v.id}>
+              {v.name}
+              {v.is_invalid ? ` · ${t(locale, "views.invalidShort")}` : ""}
+            </option>
+          ))}
+        </select>
+        <button onClick={exportCsv}>{t(locale, "views.export")}</button>
+        <NewAccountForm api={api} locale={locale} onCreated={() => load(search)} />
       </div>
+      {degraded && (
+        <p className="warn">
+          {t(locale, "accounts.degraded")}（{tookMs} ms）
+        </p>
+      )}
+      {view?.is_invalid && <p className="warn">{t(locale, "views.invalid")}</p>}
+      <BatchBar api={api} locale={locale} ids={selectedIds} tags={tags} onDone={(msg) => { setBatchMessage(msg); setSelectedIds([]); load(search); }} />
+      {batchMessage && <p>{batchMessage}</p>}
       {error && <p role="alert">{error}</p>}
       <table>
         <thead>
-          <tr>{columns.map((c) => <th key={c}>{columnLabel(locale, c)}</th>)}</tr>
+          <tr>
+            <th>
+              <input
+                type="checkbox"
+                checked={rows.length > 0 && selectedIds.length === rows.length}
+                onChange={(e) => setSelectedIds(e.target.checked ? rows.map((a) => a.id) : [])}
+                aria-label={t(locale, "batch.selectAll")}
+              />
+            </th>
+            {columns.map((c) => <th key={c}>{columnLabel(locale, c)}</th>)}
+          </tr>
         </thead>
         <tbody>
           {rows.map((account) => (
             <tr key={account.id} onClick={() => setSelected(sanitizeAccount(account, role))}>
+              <td onClick={(e) => e.stopPropagation()}>
+                <input type="checkbox" checked={selectedIds.includes(account.id)} onChange={() => toggleOne(account.id)} />
+              </td>
               {columns.map((c) => (
                 <td key={c}>{c === "updated_at" ? formatDate(locale, account.updated_at) : renderAccountCell(account, c, role)}</td>
               ))}
@@ -187,9 +274,86 @@ function AccountsPage({ api, locale }: { api: ApiClient; locale: Locale }) {
         </tbody>
       </table>
       {rows.length === 0 && <p>{t(locale, "accounts.empty")}</p>}
-      {selected && <AccountDetail account={selected} locale={locale} onClose={() => setSelected(null)} />}
-      <ViewEditor api={api} locale={locale} onSaved={setView} />
+      {selected && <AccountDetail api={api} account={selected} locale={locale} onClose={() => setSelected(null)} />}
+      <ViewEditor api={api} locale={locale} onSaved={() => { loadViews(); load(search); }} />
     </section>
+  );
+}
+
+function toUiView(view: ApiSavedView): SavedView & { id?: string; is_invalid?: boolean } {
+  return {
+    id: view.id,
+    name: view.name,
+    entity_type: view.entity_type,
+    scope: view.scope,
+    filter: view.filter,
+    sort: view.sort,
+    columns: view.columns,
+    is_invalid: view.is_invalid,
+  };
+}
+
+function BatchBar({ api, locale, ids, tags, onDone }: { api: ApiClient; locale: Locale; ids: string[]; tags: Array<{ id: string; name: string }>; onDone: (message: string) => void }) {
+  const [action, setAction] = useState("owner");
+  const [targetUser, setTargetUser] = useState("");
+  const [tagId, setTagId] = useState("");
+  const [status, setStatus] = useState("active");
+  const [reason, setReason] = useState("");
+  const [error, setError] = useState("");
+  useEffect(() => {
+    if (!tagId && tags[0]) setTagId(tags[0].id);
+  }, [tags, tagId]);
+  if (ids.length === 0) return null;
+  const run = async () => {
+    setError("");
+    try {
+      const payload =
+        action === "owner"
+          ? { kind: "change_owner", target_user: targetUser }
+          : action === "tag"
+            ? { kind: "add_tag", tag_id: tagId }
+            : action === "status"
+              ? { kind: "change_status", to: status, reason: reason || undefined }
+              : { kind: "soft_delete" };
+      const out = await api.runBatch(ids, payload);
+      const failures = out.results.filter((r) => !r.ok);
+      onDone(
+        `${t(locale, "batch.done")}: ${out.processed} / ${t(locale, "batch.failed")} ${out.failed}` +
+          (failures.length ? ` · ${failures.slice(0, 3).map((f) => f.message).join("; ")}` : "") +
+          (out.sync ? "" : ` · ${t(locale, "batch.background")} ${out.job_id ?? ""}`),
+      );
+    } catch (e) {
+      setError(e instanceof ApiError ? e.message : String(e));
+    }
+  };
+  return (
+    <div className="batch-bar">
+      <strong>
+        {t(locale, "batch.selected")}: {ids.length}
+      </strong>
+      <select value={action} onChange={(e) => setAction(e.target.value)} aria-label={t(locale, "batch.action")}>
+        <option value="owner">{t(locale, "batch.owner")}</option>
+        <option value="tag">{t(locale, "batch.tag")}</option>
+        <option value="status">{t(locale, "batch.status")}</option>
+        <option value="delete">{t(locale, "batch.delete")}</option>
+      </select>
+      {action === "owner" && <input placeholder={t(locale, "batch.targetUser")} value={targetUser} onChange={(e) => setTargetUser(e.target.value)} />}
+      {action === "tag" && (
+        <select value={tagId} onChange={(e) => setTagId(e.target.value)}>
+          {tags.map((tag) => <option key={tag.id} value={tag.id}>{tag.name}</option>)}
+        </select>
+      )}
+      {action === "status" && (
+        <>
+          <select value={status} onChange={(e) => setStatus(e.target.value)}>
+            {["lead", "active", "customer", "dormant", "churned"].map((s) => <option key={s} value={s}>{s}</option>)}
+          </select>
+          <input placeholder={t(locale, "pipeline.reason")} value={reason} onChange={(e) => setReason(e.target.value)} />
+        </>
+      )}
+      <button onClick={() => void run()}>{t(locale, "batch.run")}</button>
+      {error && <p role="alert">{error}</p>}
+    </div>
   );
 }
 
@@ -206,6 +370,16 @@ function columnLabel(locale: Locale, column: string): string {
     internal_note: "accounts.internalNote",
   };
   return t(locale, map[column] ?? column);
+}
+
+function encodeBase64(text: string): string {
+  return btoa(unescape(encodeURIComponent(text)));
+}
+
+async function fileHash(text: string): Promise<string> {
+  const bytes = new TextEncoder().encode(text);
+  const digest = await crypto.subtle.digest("SHA-256", bytes);
+  return Array.from(new Uint8Array(digest)).map((b) => b.toString(16).padStart(2, "0")).join("");
 }
 
 function NewAccountForm({ api, locale, onCreated }: { api: ApiClient; locale: Locale; onCreated: () => void }) {
@@ -241,37 +415,104 @@ function NewAccountForm({ api, locale, onCreated }: { api: ApiClient; locale: Lo
   );
 }
 
-function AccountDetail({ account, locale, onClose }: { account: Account; locale: Locale; onClose: () => void }) {
+function AccountDetail({ api, account, locale, onClose }: { api: ApiClient; account: Account; locale: Locale; onClose: () => void }) {
+  const [attachments, setAttachments] = useState<AttachmentMeta[]>([]);
+  const [internal, setInternal] = useState(false);
+  const [error, setError] = useState("");
+  const load = useCallback(() => {
+    api.listAttachments("account", account.id).then(setAttachments).catch((e) => setError(String(e)));
+  }, [api, account.id]);
+  useEffect(load, [load]);
   return (
     <div className="drawer">
       <h3>{t(locale, "accounts.detail")}</h3>
       <pre>{JSON.stringify(account, null, 2)}</pre>
+      <h4>{t(locale, "attachments.title")}</h4>
+      <div className="toolbar">
+        <input
+          type="file"
+          onChange={(e) => {
+            const file = e.target.files?.[0];
+            if (!file) return;
+            api
+              .uploadAttachment("account", account.id, file, internal)
+              .then(load)
+              .catch((err) => setError(err instanceof ApiError ? err.message : String(err)));
+          }}
+        />
+        <label>
+          <input type="checkbox" checked={internal} onChange={(e) => setInternal(e.target.checked)} /> {t(locale, "attachments.internal")}
+        </label>
+      </div>
+      {attachments.length === 0 && <p>{t(locale, "attachments.empty")}</p>}
+      <ul>
+        {attachments.map((item) => (
+          <li key={item.id}>
+            {item.file_name} · {item.size_bytes} B
+            <button onClick={() => void api.downloadAttachment(item.id).then((blob) => downloadBlob(item.file_name, blob))}>{t(locale, "attachments.download")}</button>
+          </li>
+        ))}
+      </ul>
+      {error && <p role="alert">{error}</p>}
       <button onClick={onClose}>{t(locale, "common.close")}</button>
     </div>
   );
 }
 
-function ViewEditor({ api, locale, onSaved }: { api: ApiClient; locale: Locale; onSaved: (view: SavedView) => void }) {
+function ViewEditor({ api, locale, onSaved }: { api: ApiClient; locale: Locale; onSaved: (view: ApiSavedView) => void }) {
   const [name, setName] = useState("");
   const [columns, setColumns] = useState("name,status,industry,level");
+  const [scope, setScope] = useState<"private" | "team" | "all">("private");
+  const [statusFilter, setStatusFilter] = useState("");
+  const [customKey, setCustomKey] = useState("");
+  const [customValue, setCustomValue] = useState("");
+  const [fields, setFields] = useState<CustomFieldDef[]>([]);
+  const [error, setError] = useState("");
+  useEffect(() => {
+    api.listCustomFields("account").then(setFields).catch(() => undefined);
+  }, [api]);
   const save = async () => {
-    const view: SavedView = {
-      name,
-      entity_type: "account",
-      scope: "private",
-      filter: { conditions: [] },
-      sort: { field: "updated_at", direction: "desc" },
-      columns: columns.split(",").map((c) => c.trim()).filter(Boolean),
-    };
-    await api.createSavedView(view);
-    onSaved(view);
+    setError("");
+    const filter: SavedView["filter"] = { conditions: [] };
+    if (statusFilter) filter.conditions = [{ field: "status", op: "eq", value: statusFilter }];
+    if (customKey && customValue) filter.custom_fields = [{ key: customKey, op: "eq", value: customValue }];
+    try {
+      const view = (await api.createSavedView({
+        name,
+        entity_type: "account",
+        scope,
+        filter,
+        sort: { field: "updated_at", direction: "desc" },
+        columns: columns.split(",").map((c) => c.trim()).filter(Boolean),
+      })) as ApiSavedView;
+      onSaved(view);
+      setName("");
+    } catch (e) {
+      setError(e instanceof ApiError ? e.message : String(e));
+    }
   };
   return (
     <div className="view-editor">
       <h3>{t(locale, "views.title")}</h3>
       <input placeholder={t(locale, "views.name")} value={name} onChange={(e) => setName(e.target.value)} />
       <input placeholder={t(locale, "views.columns")} value={columns} onChange={(e) => setColumns(e.target.value)} />
+      <select value={scope} onChange={(e) => setScope(e.target.value as "private" | "team" | "all")} aria-label={t(locale, "views.scope")}>
+        <option value="private">{t(locale, "views.private")}</option>
+        <option value="team">{t(locale, "views.team")}</option>
+        <option value="all">{t(locale, "views.all")}</option>
+      </select>
+      <select value={statusFilter} onChange={(e) => setStatusFilter(e.target.value)} aria-label={t(locale, "views.statusFilter")}>
+        <option value="">{t(locale, "views.anyStatus")}</option>
+        {["lead", "active", "customer", "dormant", "churned"].map((s) => <option key={s} value={s}>{s}</option>)}
+      </select>
+      <select value={customKey} onChange={(e) => setCustomKey(e.target.value)} aria-label={t(locale, "views.customKey")}>
+        <option value="">{t(locale, "views.noCustomFilter")}</option>
+        {fields.filter((f) => f.indexed).map((f) => <option key={f.id} value={f.field_key}>{f.label}</option>)}
+      </select>
+      {customKey && <input placeholder={t(locale, "views.customValue")} value={customValue} onChange={(e) => setCustomValue(e.target.value)} />}
       <button onClick={() => void save()}>{t(locale, "views.save")}</button>
+      <small>{t(locale, "custom.filterLimit")} ≤ 3</small>
+      {error && <p role="alert">{error}</p>}
     </div>
   );
 }
@@ -338,29 +579,68 @@ function DashboardPage({ api, locale }: { api: ApiClient; locale: Locale }) {
 function ImportPage({ api, locale }: { api: ApiClient; locale: Locale }) {
   const [file, setFile] = useState<File | null>(null);
   const [message, setMessage] = useState("");
+  const [batchId, setBatchId] = useState("");
+  const [aborted, setAborted] = useState(false);
+  const [strategy, setStrategy] = useState("skip");
   const [mapping, setMapping] = useState('{"columns":{"name":"name","phone":"phone","email":"email","tax_no":"tax_no"}}');
+  const [csvText, setCsvText] = useState("");
+  const readFile = async (selected: File) => {
+    setFile(selected);
+    setBatchId("");
+    setMessage("");
+    setCsvText(await selected.text());
+  };
+  const preview = async () => {
+    if (!file) return;
+    try {
+      const res = await api.importPreview({
+        file_name: file.name,
+        file_hash: await fileHash(csvText),
+        entity_type: "account",
+        csv_base64: encodeBase64(csvText),
+        mapping: JSON.parse(mapping),
+        dup_strategy: strategy,
+      });
+      setBatchId(res.batch_id);
+      setAborted(res.aborted);
+      setMessage(`${res.message} · ${res.ok_rows}/${res.total_rows} · ${t(locale, "import.errorRows")} ${res.error_rows}`);
+    } catch (e) {
+      setMessage(e instanceof ApiError ? e.message : String(e));
+    }
+  };
+  const commit = async () => {
+    if (!batchId) return;
+    try {
+      const res = await api.importCommit(batchId, encodeBase64(csvText));
+      setMessage(JSON.stringify(res));
+      setBatchId("");
+    } catch (e) {
+      setMessage(e instanceof ApiError ? e.message : String(e));
+    }
+  };
+  const errors = async () => {
+    if (!batchId) return;
+    try {
+      const csv = await api.importErrors(batchId);
+      downloadText("import-errors.csv", csv);
+    } catch (e) {
+      setMessage(e instanceof ApiError ? e.message : String(e));
+    }
+  };
   return (
     <section>
       <h2>{t(locale, "import.title")}</h2>
       <p>{t(locale, "import.exportHint")}</p>
-      <input type="file" accept=".csv" onChange={(e) => setFile(e.target.files?.[0] ?? null)} />
+      <input type="file" accept=".csv" onChange={(e) => { const f = e.target.files?.[0]; if (f) void readFile(f); }} />
       <textarea value={mapping} onChange={(e) => setMapping(e.target.value)} rows={4} aria-label={t(locale, "import.mapping")} />
-      <button
-        disabled={!file}
-        onClick={() => {
-          if (!file) return;
-          file.text().then(async (text) => {
-            const csv_base64 = btoa(unescape(encodeURIComponent(text)));
-            const res = await api.request("/import/preview", {
-              method: "POST",
-              body: JSON.stringify({ file_name: file.name, file_hash: "web-ui", entity_type: "account", csv_base64, mapping: JSON.parse(mapping) }),
-            });
-            setMessage(JSON.stringify(res));
-          });
-        }}
-      >
-        {t(locale, "import.preview")}
-      </button>
+      <select value={strategy} onChange={(e) => setStrategy(e.target.value)} aria-label={t(locale, "import.strategy")}>
+        <option value="skip">skip</option>
+        <option value="update">update</option>
+        <option value="create">create</option>
+      </select>
+      <button disabled={!file} onClick={() => void preview()}>{t(locale, "import.preview")}</button>
+      <button disabled={!batchId || aborted} onClick={() => void commit()}>{t(locale, "import.commit")}</button>
+      <button disabled={!batchId} onClick={() => void errors()}>{t(locale, "import.errors")}</button>
       {message && <pre>{message}</pre>}
     </section>
   );
@@ -386,16 +666,86 @@ function ConflictsPage({ api, locale }: { api: ApiClient; locale: Locale }) {
 }
 
 function SettingsPage({ api, locale }: { api: ApiClient; locale: Locale }) {
+  const [fields, setFields] = useState<CustomFieldDef[]>([]);
+  const [fieldKey, setFieldKey] = useState("");
+  const [label, setLabel] = useState("");
+  const [dataType, setDataType] = useState<string>("text");
+  const [enumOptions, setEnumOptions] = useState("A,B");
+  const [indexed, setIndexed] = useState(true);
+  const [visibility, setVisibility] = useState("admin");
+  const [error, setError] = useState("");
+  const isAdmin = api.cachedRole === "admin";
+  const load = useCallback(() => {
+    api.listCustomFields("account").then(setFields).catch((e) => setError(String(e)));
+  }, [api]);
+  useEffect(load, [load]);
+  const create = async () => {
+    setError("");
+    try {
+      await api.createCustomField({
+        entity_type: "account",
+        field_key: fieldKey,
+        label: label || fieldKey,
+        data_type: dataType,
+        enum_options: dataType === "enum" ? enumOptions.split(",").map((s) => s.trim()).filter(Boolean) : undefined,
+        required: false,
+        indexed,
+        visible_roles: visibility.split(",").map((s) => s.trim()).filter(Boolean),
+        editable_roles: visibility.split(",").map((s) => s.trim()).filter(Boolean),
+      });
+      setFieldKey("");
+      setLabel("");
+      load();
+    } catch (e) {
+      setError(e instanceof ApiError ? e.message : String(e));
+    }
+  };
   return (
     <section>
       <h2>{t(locale, "nav.settings")}</h2>
       <h3>{t(locale, "custom.title")}</h3>
-      <ul>
-        {CUSTOM_FIELD_TYPES.map((type) => (
-          <li key={type}>{t(locale, `customType.${type}`)}</li>
-        ))}
-      </ul>
-      <p>{t(locale, "custom.indexed")} ≤ 3</p>
+      {!isAdmin && <p>{t(locale, "common.noPermission")}</p>}
+      <div className="toolbar">
+        <input placeholder="field_key" value={fieldKey} onChange={(e) => setFieldKey(e.target.value)} />
+        <input placeholder={t(locale, "custom.label")} value={label} onChange={(e) => setLabel(e.target.value)} />
+        <select value={dataType} onChange={(e) => setDataType(e.target.value)} aria-label={t(locale, "custom.type")}>
+          {CUSTOM_FIELD_TYPES.map((type) => (
+            <option key={type} value={type}>{t(locale, `customType.${type}`)}</option>
+          ))}
+        </select>
+        {dataType === "enum" && <input placeholder="A,B" value={enumOptions} onChange={(e) => setEnumOptions(e.target.value)} />}
+        <label>
+          <input type="checkbox" checked={indexed} onChange={(e) => setIndexed(e.target.checked)} /> {t(locale, "custom.indexed")}
+        </label>
+        <select value={visibility} onChange={(e) => setVisibility(e.target.value)} aria-label="visible_roles">
+          <option value="admin">admin</option>
+          <option value="admin,rep">admin,rep</option>
+          <option value="admin,rep,manager">admin,rep,manager</option>
+        </select>
+        <button disabled={!isAdmin || !fieldKey} onClick={() => void create()}>{t(locale, "custom.add")}</button>
+      </div>
+      {error && <p role="alert">{error}</p>}
+      <table>
+        <thead>
+          <tr><th>{t(locale, "custom.key")}</th><th>{t(locale, "custom.label")}</th><th>{t(locale, "custom.type")}</th><th>{t(locale, "custom.indexed")}</th><th /></tr>
+        </thead>
+        <tbody>
+          {fields.map((field) => (
+            <tr key={field.id}>
+              <td>{field.field_key}</td>
+              <td>{field.label}</td>
+              <td>{t(locale, `customType.${field.data_type}`)}</td>
+              <td>{field.indexed ? "✓" : "—"}</td>
+              <td>
+                {isAdmin && (
+                  <button onClick={() => void api.deleteCustomField(field.id).then(load)}>{t(locale, "custom.delete")}</button>
+                )}
+              </td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+      <p>{t(locale, "custom.filterLimit")} ≤ 3；{t(locale, "custom.indexed")} ≤ 8；{t(locale, "custom.perEntity")} ≤ 50</p>
       <button onClick={() => void api.reloadProfile()}>{t(locale, "dashboard.refresh")}</button>
     </section>
   );

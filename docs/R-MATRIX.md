@@ -14,6 +14,8 @@
 
 > **S6 收口（2026-12-13）**：`bash scripts/s6_evidence.sh`（全量 133 passed / 0 failed，S6 定向 36 条，静态审计 ok=true，证据 `deliverables/evidence/s6-gate.txt`）覆盖状态机 C/D、明细行合计差、BR-03/04/05。R-006、R-018 标 `PASS`；R-015 第 5 条（sign_date 上限）已过，整行仍因第 7 条（S7 自定义字段）保持 `未测`。本阶段补的实现缺口：阶段变更复位 `is_stale`、BR-03 提醒扫描、BR-04 停滞扫描。
 
+> **S7 收口（2026-12-13）**：`bash scripts/s7_evidence.sh`（全量 151 passed / 0 failed，S7 定向 39 条，Web 13 条，静态审计 ok=true，verify.py 硬错误 0，证据 `deliverables/evidence/s7-gate.txt`）覆盖 12 型自定义字段、BR-16、视图、搜索、附件 blob、导入预检/整批回滚、导出入 BOM/掩码、批量。R-001、R-008、R-011、R-015、R-017 标 `PASS`；R-009 第 4 条导入 update 模式在 S7 复跑。本阶段补的实现缺口：服务端搜索、视图 scope/invalid、导入四键判重与整批回滚、附件清理、导出自定义字段、BR-16 可用字段清单。
+
 ## 0 登记总览
 
 | R | 优先级 | 验收条目数 | 用例数 | 主要落点 | 阶段 |
@@ -268,3 +270,19 @@
 | BR-04 S1/S2/S3 阈值、同阶段一次、frozen/amount=0 跳过、阶段复位 | `test_s6_br04_*` 3 条 | `core/tests/s6_followup.rs` |
 | BR-05 effective 自动转客户、幂等、churned 复活任务 | `test_s6_br05_effective_promotes_only_active_and_is_idempotent`、`test_s5_br05_*` 3 条 | `core/tests/s6_followup.rs`、`core/tests/s5_master_data.rs` |
 | sign_date 晚于 today+1 年拒绝 | `test_r015_sign_date_limit` | `core/tests/r015_validation.rs` |
+
+## 7 S7 补充守卫用例（R-001/008/011/017 与 BR-08/09/10/11/12/13/14/16 的额外证据）
+
+| 守卫 | 用例 | 文件 |
+|---|---|---|
+| 12 型自定义字段正反例、必填、ref 存在性 | `test_s7_custom_field_type_validation_matrix`、`test_s7_custom_required_and_ref_existence` | `core/tests/s7_extensions.rs` |
+| BR-16 第 4 个条件 + available_fields + 未索引拒绝 | `test_s7_br16_filter_limit_returns_available_fields` | `core/tests/s7_extensions.rs` |
+| 视图私有/team/all、无权列剔除、字段删除 invalid | `test_s7_saved_view_scope_columns_and_field_delete_invalid` | `core/tests/s7_extensions.rs` |
+| HTTP 自定义字段可见性 + 视图 invalid | `test_s7_custom_values_api_visibility_and_delete_invalidates_view` | `server/tests/s7_extensions_api.rs` |
+| BR-11 前缀+包含、权重、单字符、50 条、降级、提示 | `test_s7_search_prefix_contains_rank_and_limit`、`test_s7_search_degrade_empty_and_no_result_hint`、`test_s7_search_api_masks_and_filters_scope` | `core/tests/s7_extensions.rs`、`server/tests/s7_extensions_api.rs` |
+| BR-14 去重/200MB/7 天清理、内部附件 403 | `test_s7_attachment_dedupe_size_guard_and_cleanup`、`test_s7_blob_api_dedupe_and_internal_denied` | `core/tests/s7_extensions.rs`、`server/tests/s7_extensions_api.rs` |
+| BR-08 预检不写库/四键/整批回滚/update 保留字段 | `test_s7_import_preview_writes_no_business_rows`、`test_s7_import_dedupe_by_domain_and_update`、`test_s7_import_chunk_failure_rolls_back_earlier_chunks`、`test_s7_import_update_preserves_owner_status_created_at` | `core/tests/s7_extensions.rs` |
+| BR-09 错误回流/50% 中止/24h 映射复用 | `test_s7_import_error_ratio_abort_and_mapping_reuse`、`test_s7_import_api_preview_commit_and_errors_csv` | `core/tests/s7_extensions.rs`、`server/tests/s7_extensions_api.rs` |
+| BR-13 自定义字段列/过滤 + BOM + 掩码 | `test_s7_export_custom_filter_and_column` | `server/tests/s7_extensions_api.rs` |
+| BR-10 加标签/改状态逐条结果 | `test_s7_batch_add_tag_and_change_status` | `core/tests/s7_extensions.rs` |
+| Web 服务端搜索/视图过滤/导入导出接线 | `test_s7_web_search_uses_server_endpoint`、`test_s7_web_view_scope_and_custom_filter`、`test_s7_web_import_and_export_endpoints` | `web/src/s7.test.ts` |

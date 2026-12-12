@@ -1,5 +1,4 @@
 use crate::error::{ApiError, ApiResult};
-use crate::state::ServerState;
 use crm_core::models::*;
 use crm_core::rules;
 use crm_core::store::{self, Db};
@@ -22,7 +21,7 @@ pub fn check_export_guard(actor: &Actor, row_count: usize, confirmed: bool) -> A
     Ok(())
 }
 
-fn filter_conditions(view: &SavedView) -> ApiResult<(String, Vec<rusqlite::types::Value>)> {
+fn filter_conditions(conn: &rusqlite::Connection, view: &SavedView) -> ApiResult<(String, Vec<rusqlite::types::Value>)> {
     let mut clauses = vec!["deleted_at IS NULL".to_string()];
     let mut values: Vec<rusqlite::types::Value> = Vec::new();
     if let Some(conditions) = view.filter.get("conditions").and_then(|v| v.as_array()) {
@@ -47,7 +46,60 @@ fn filter_conditions(view: &SavedView) -> ApiResult<(String, Vec<rusqlite::types
             }
         }
     }
+    if let Some(custom) = view.filter.get("custom_fields").and_then(|v| v.as_array()) {
+        for cond in custom {
+            let key = cond.get("key").and_then(|v| v.as_str()).unwrap_or("");
+            let op = cond.get("op").and_then(|v| v.as_str()).unwrap_or("eq");
+            let value = cond.get("value").cloned().unwrap_or(Value::Null);
+            let (clause, mut bound_values) = custom_filter_clause(conn, key, op, &value)?;
+            clauses.push(clause);
+            values.append(&mut bound_values);
+        }
+    }
     Ok((clauses.join(" AND "), values))
+}
+
+fn custom_filter_clause(conn: &rusqlite::Connection, key: &str, op: &str, value: &Value) -> ApiResult<(String, Vec<rusqlite::types::Value>)> {
+    let def = store::list_custom_fields(conn, "account")
+        .map_err(ApiError::from)?
+        .into_iter()
+        .find(|d| d.field_key == key)
+        .ok_or_else(|| ApiError::new(crm_core::ErrorCode::Validation, format!("自定义字段 {key} 不存在")))?;
+    let column = match def.data_type {
+        CustomDataType::Text | CustomDataType::Multiline | CustomDataType::Enum | CustomDataType::Url | CustomDataType::RefUser | CustomDataType::RefAccount => "value_text",
+        CustomDataType::Number | CustomDataType::Decimal | CustomDataType::Percent => "value_num",
+        CustomDataType::Date | CustomDataType::Datetime => "value_date",
+        CustomDataType::Bool => "value_bool",
+    };
+    let sql_op = match op {
+        "eq" => "=",
+        "contains" if column == "value_text" => "LIKE",
+        "gte" => ">=",
+        "lte" => "<=",
+        other => return Err(ApiError::new(crm_core::ErrorCode::Validation, format!("不支持的过滤 op：{other}"))),
+    };
+    let bound = if op == "contains" {
+        rusqlite::types::Value::Text(format!("%{}%", value.as_str().unwrap_or("")))
+    } else if column == "value_num" {
+        let n = if let Some(i) = value.as_i64() {
+            i
+        } else if let Some(f) = value.as_f64() {
+            (f * 100.0).round() as i64
+        } else {
+            value.as_str().and_then(|s| s.parse::<f64>().ok()).map(|f| (f * 100.0).round() as i64).unwrap_or(0)
+        };
+        rusqlite::types::Value::Integer(n)
+    } else {
+        sql_value(value)
+    };
+    Ok((
+        format!(
+            "EXISTS (SELECT 1 FROM custom_field_value v JOIN custom_field_def d ON d.id=v.field_def_id \
+             WHERE v.entity_id=account.id AND v.entity_type='account' AND v.deleted_at IS NULL AND d.deleted_at IS NULL \
+             AND d.field_key=? AND v.{column} {sql_op} ?)"
+        ),
+        vec![rusqlite::types::Value::Text(key.to_string()), bound],
+    ))
 }
 
 fn sql_value(v: &Value) -> rusqlite::types::Value {
@@ -61,7 +113,6 @@ fn sql_value(v: &Value) -> rusqlite::types::Value {
 }
 
 pub fn export_accounts_csv(
-    state: &ServerState,
     db: &mut Db,
     actor: &Actor,
     view_id: &crm_core::Id,
@@ -69,6 +120,9 @@ pub fn export_accounts_csv(
     include_attachments: bool,
 ) -> ApiResult<String> {
     let view = store::get_saved_view(db.conn(), view_id)?;
+    if view.is_invalid {
+        return Err(ApiError::new(crm_core::ErrorCode::Validation, "视图已失效，请重建后再导出"));
+    }
     if view.entity_type != "account" {
         return Err(ApiError::new(crm_core::ErrorCode::Validation, "当前只支持客户视图导出"));
     }
@@ -78,7 +132,7 @@ pub fn export_accounts_csv(
     if view.scope != ViewScope::Private && !matches!(actor.role, RoleCode::Admin | RoleCode::Director | RoleCode::Manager) {
         return Err(ApiError::new(crm_core::ErrorCode::Denied, "共享视图仅 manager 及以上可导出"));
     }
-    let (where_sql, values) = filter_conditions(&view)?;
+    let (where_sql, values) = filter_conditions(db.conn(), &view)?;
     let count: i64 = {
         let sql = format!("SELECT COUNT(*) FROM account WHERE {where_sql}");
         let refs: Vec<&dyn rusqlite::ToSql> = values.iter().map(|v| v as &dyn rusqlite::ToSql).collect();
@@ -97,8 +151,7 @@ pub fn export_accounts_csv(
         header.push("attachment_storage_keys".into());
     }
 
-    let sql_columns: Vec<String> = columns.iter().filter(|c| c.as_str() != "primary_contact_mobile").map(|c| sanitize_column(c)).collect();
-    let sql = format!("SELECT id, {} FROM account WHERE {where_sql} ORDER BY updated_at DESC LIMIT 50001", sql_columns.join(", "));
+    let sql = format!("SELECT id FROM account WHERE {where_sql} ORDER BY updated_at DESC");
     let refs: Vec<&dyn rusqlite::ToSql> = values.iter().map(|v| v as &dyn rusqlite::ToSql).collect();
     let account_ids: Vec<String> = {
         let mut stmt = db.conn().prepare(&sql)?;
@@ -114,6 +167,7 @@ pub fn export_accounts_csv(
         let account = store::get_account(db.conn(), &crm_core::Id::from_str_checked(&account_id)?)?;
         let path = store::team_path(db.conn(), &account.team_id).unwrap_or_else(|_| "/".into());
         let masked = rules::mask_entity_json("account", serde_json::to_value(&account).unwrap_or(json!({})), actor, &account.owner_id, &path);
+        let custom = store::custom_values_for(db.conn(), actor, "account", &account.id).unwrap_or_default();
         let mut record = Vec::new();
         for col in columns.iter() {
             if col == "primary_contact_mobile" {
@@ -130,7 +184,7 @@ pub fn export_accounts_csv(
                 record.push(masked_mobile);
                 continue;
             }
-            let value = masked.get(col).cloned().unwrap_or(Value::Null);
+            let value = custom.get(col).cloned().or_else(|| masked.get(col).cloned()).unwrap_or(Value::Null);
             record.push(match value {
                 Value::Null => String::new(),
                 Value::String(s) => s,
@@ -155,7 +209,6 @@ pub fn export_accounts_csv(
         }
         writer.flush().map_err(|e| ApiError::new(crm_core::ErrorCode::Internal, e.to_string()))?;
     }
-    let now = state.now();
     store::audit_event(
         db.conn_mut(),
         actor,
@@ -168,11 +221,4 @@ pub fn export_accounts_csv(
     )
     .map_err(|e| ApiError::from(e))?;
     String::from_utf8(buf).map_err(|e| ApiError::new(crm_core::ErrorCode::Internal, e.to_string()))
-}
-
-fn sanitize_column(col: &str) -> String {
-    match col {
-        "name" | "status" | "level" | "industry" | "owner_id" | "team_id" | "phone" | "email" | "tax_no" | "updated_at" | "source" | "primary_contact_mobile" => col.to_string(),
-        _ => "name".to_string(),
-    }
 }

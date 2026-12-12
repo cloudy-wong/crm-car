@@ -70,6 +70,18 @@ impl Ctx {
         (status, bytes)
     }
 
+    /// 原始字节请求：用于 multipart 附件上传。
+    pub async fn call_bytes(&self, method: Method, uri: &str, headers: &[(String, String)], body: Vec<u8>) -> (StatusCode, Vec<u8>) {
+        let mut builder = Request::builder().method(method).uri(uri);
+        for (name, value) in headers {
+            builder = builder.header(name.as_str(), value.as_str());
+        }
+        let res = self.router.clone().oneshot(builder.body(Body::from(body)).unwrap()).await.unwrap();
+        let status = res.status();
+        let bytes = res.into_body().collect().await.unwrap().to_bytes().to_vec();
+        (status, bytes)
+    }
+
     pub async fn json(&self, method: Method, uri: &str, token: &str, body: Option<Value>) -> (StatusCode, Value) {
         let (status, bytes) = self.call(method, uri, Some(token), body).await;
         (status, serde_json::from_slice(&bytes).unwrap_or(Value::Null))

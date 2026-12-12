@@ -72,6 +72,58 @@ export interface Conflict {
   created_at: string;
 }
 
+export interface CustomFieldDef {
+  id: string;
+  entity_type: string;
+  field_key: string;
+  label: string;
+  data_type: string;
+  enum_options?: string[] | null;
+  required: boolean;
+  max_len?: number | null;
+  visible_roles: string[];
+  editable_roles: string[];
+  indexed: boolean;
+}
+
+export interface SavedView {
+  id: string;
+  name: string;
+  entity_type: string;
+  owner_id: string;
+  scope: "private" | "team" | "all";
+  filter: { conditions?: Array<{ field: string; op: string; value: unknown }>; custom_fields?: Array<{ key: string; op?: string; value?: unknown }> };
+  sort: { field?: string; direction?: "asc" | "desc" };
+  columns: string[];
+  is_invalid: boolean;
+}
+
+export interface AttachmentMeta {
+  id: string;
+  file_name: string;
+  mime: string;
+  size_bytes: number;
+  content_hash: string;
+  storage_key: string;
+  storage_kind: string;
+  is_internal: boolean;
+  created_at: string;
+}
+
+export interface BatchRowResult {
+  id: string;
+  ok: boolean;
+  message: string;
+}
+
+export interface BatchOutcome {
+  sync: boolean;
+  job_id?: string | null;
+  processed: number;
+  failed: number;
+  results: BatchRowResult[];
+}
+
 export class ApiError extends Error {
   status: number;
   code: string;
@@ -127,7 +179,7 @@ export class ApiClient {
   async request(path: string, init: RequestInit = {}, retry = true): Promise<unknown> {
     const headers = new Headers(init.headers ?? {});
     if (this.accessToken) headers.set("Authorization", `Bearer ${this.accessToken}`);
-    if (init.body && !headers.has("Content-Type")) headers.set("Content-Type", "application/json");
+    if (init.body && !(init.body instanceof FormData) && !headers.has("Content-Type")) headers.set("Content-Type", "application/json");
     const res = await this.fetcher(`${this.baseUrl}${path}`, { ...init, headers });
     if (res.status === 401 && retry && this.refreshToken) {
       const refreshed = await this.tryRefresh();
@@ -219,11 +271,82 @@ export class ApiClient {
     return this.request("/views", { method: "POST", body: JSON.stringify(input) });
   }
 
-  /** 导出只拿裁剪后的 CSV；不在前端重新拼装敏感字段。 */
-  async downloadAccountsCsv(viewId: string, includeAttachments = false): Promise<string> {
+  async listSavedViews(entityType = "account"): Promise<SavedView[]> {
+    return ((await this.request(`/views?entity_type=${encodeURIComponent(entityType)}`)) as { items: SavedView[] }).items;
+  }
+
+  async searchAccounts(q: string): Promise<{ items: Account[]; degraded: boolean; took_ms: number; hint?: string | null }> {
+    return (await this.request(`/search?q=${encodeURIComponent(q)}`)) as { items: Account[]; degraded: boolean; took_ms: number; hint?: string | null };
+  }
+
+  async listCustomFields(entityType = "account"): Promise<CustomFieldDef[]> {
+    return ((await this.request(`/custom-fields?entity_type=${encodeURIComponent(entityType)}`)) as { items: CustomFieldDef[] }).items;
+  }
+
+  async createCustomField(input: Record<string, unknown>): Promise<CustomFieldDef> {
+    return (await this.request("/custom-fields", { method: "POST", body: JSON.stringify(input) })) as CustomFieldDef;
+  }
+
+  async deleteCustomField(id: string): Promise<void> {
+    await this.request(`/custom-fields/${id}`, { method: "DELETE" });
+  }
+
+  async setCustomFieldValue(fieldId: string, entityId: string, value: unknown): Promise<void> {
+    await this.request(`/custom-fields/${fieldId}/values`, { method: "POST", body: JSON.stringify({ entity_id: entityId, value }) });
+  }
+
+  async listAttachments(entityType: string, entityId: string): Promise<AttachmentMeta[]> {
+    return ((await this.request(`/attachments?entity_type=${encodeURIComponent(entityType)}&entity_id=${encodeURIComponent(entityId)}`)) as { items: AttachmentMeta[] }).items;
+  }
+
+  async uploadAttachment(entityType: string, entityId: string, file: File, isInternal = false): Promise<AttachmentMeta> {
+    const form = new FormData();
+    form.set("entity_type", entityType);
+    form.set("entity_id", entityId);
+    form.set("file_name", file.name);
+    form.set("mime", file.type || "application/octet-stream");
+    form.set("is_internal", isInternal ? "1" : "0");
+    form.set("file", file);
+    return (await this.request("/blob", { method: "POST", body: form })) as AttachmentMeta;
+  }
+
+  async downloadAttachment(id: string): Promise<Blob> {
     const headers = new Headers();
     if (this.accessToken) headers.set("Authorization", `Bearer ${this.accessToken}`);
-    const res = await this.fetcher(`${this.baseUrl}/export/accounts.csv?view_id=${viewId}${includeAttachments ? "&include_attachments=1" : ""}`, { headers });
+    const res = await this.fetcher(`${this.baseUrl}/blob/${encodeURIComponent(id)}`, { headers });
+    if (!res.ok) throw new ApiError(res.status, "BLOB_FAILED", "附件下载失败");
+    return res.blob();
+  }
+
+  async importPreview(input: { file_name: string; file_hash: string; entity_type: string; csv_base64: string; mapping: unknown; dup_strategy?: string }): Promise<{ batch_id: string; total_rows: number; ok_rows: number; error_rows: number; errors: unknown[]; reused_mapping: boolean; aborted: boolean; message: string }> {
+    return (await this.request("/import/preview", { method: "POST", body: JSON.stringify(input) })) as { batch_id: string; total_rows: number; ok_rows: number; error_rows: number; errors: unknown[]; reused_mapping: boolean; aborted: boolean; message: string };
+  }
+
+  async importCommit(batchId: string, csvBase64: string): Promise<unknown> {
+    return this.request(`/import/${encodeURIComponent(batchId)}/commit`, { method: "POST", body: JSON.stringify({ csv_base64: csvBase64 }) });
+  }
+
+  async importErrors(batchId: string): Promise<string> {
+    const headers = new Headers();
+    if (this.accessToken) headers.set("Authorization", `Bearer ${this.accessToken}`);
+    const res = await this.fetcher(`${this.baseUrl}/import/${encodeURIComponent(batchId)}/errors.csv`, { headers });
+    if (!res.ok) throw new ApiError(res.status, "IMPORT_ERRORS_FAILED", "错误行下载失败");
+    return res.text();
+  }
+
+  async runBatch(ids: string[], action: Record<string, unknown>): Promise<BatchOutcome> {
+    return (await this.request("/batch", { method: "POST", body: JSON.stringify({ ids, action }) })) as BatchOutcome;
+  }
+
+  async listTags(scope = "account"): Promise<Array<{ id: string; name: string; color: string }>> {
+    return ((await this.request(`/tags?scope=${encodeURIComponent(scope)}`)) as { items: Array<{ id: string; name: string; color: string }> }).items;
+  }
+
+  /** 导出只拿裁剪后的 CSV；不在前端重新拼装敏感字段。 */
+  async downloadAccountsCsv(viewId: string, includeAttachments = false, confirmed = false): Promise<string> {
+    const headers = new Headers();
+    if (this.accessToken) headers.set("Authorization", `Bearer ${this.accessToken}`);
+    const res = await this.fetcher(`${this.baseUrl}/export/accounts.csv?view_id=${viewId}${includeAttachments ? "&include_attachments=1" : ""}${confirmed ? "&confirm=1" : ""}`, { headers });
     if (!res.ok) throw new ApiError(res.status, "EXPORT_FAILED", "export failed");
     return res.text();
   }

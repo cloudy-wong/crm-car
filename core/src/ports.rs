@@ -16,6 +16,10 @@ pub trait Files: Send + Sync {
     fn read_blob(&self, storage_key: &str) -> Result<Vec<u8>>;
     fn exists(&self, storage_key: &str) -> bool;
     fn total_bytes(&self) -> u64;
+    /// 物理清理无引用 blob；默认实现供只读/内存实现复用。
+    fn remove_blob(&self, _storage_key: &str) -> Result<()> {
+        Ok(())
+    }
 }
 
 pub trait Identity: Send + Sync {
@@ -87,6 +91,11 @@ impl Files for MemoryFiles {
 
     fn total_bytes(&self) -> u64 {
         self.blobs.lock().expect("files lock").values().map(|v| v.len() as u64).sum()
+    }
+
+    fn remove_blob(&self, storage_key: &str) -> Result<()> {
+        self.blobs.lock().expect("files lock").remove(storage_key);
+        Ok(())
     }
 }
 

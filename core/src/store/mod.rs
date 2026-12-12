@@ -226,11 +226,11 @@ pub fn audit_denied(conn: &mut Connection, ctx: &WriteCtx, reason: &str) {
     let _ = tx.commit();
 }
 
-pub fn insert_audit(tx: &Transaction<'_>, ctx: &WriteCtx, result: AuditResult) -> Result<()> {
+pub fn insert_audit(conn: &Connection, ctx: &WriteCtx, result: AuditResult) -> Result<()> {
     let now = ctx.now.clone().unwrap_or_else(crate::foundation::utc_now_iso);
     let changes = if ctx.field_changes.is_null() { json!([]) } else { ctx.field_changes.clone() };
     let before_hash = sha256_hex(canonical_json(&changes).as_bytes());
-    tx.execute(
+    conn.execute(
         "INSERT INTO audit_log (id, at, actor_id, actor_device, action, entity_type, entity_id, field_changes, before_hash, after_hash, result, batch_id, reason)
          VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13)",
         params![

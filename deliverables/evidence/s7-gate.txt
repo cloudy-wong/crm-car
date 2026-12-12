@@ -1,0 +1,278 @@
+# S7 扩展治理门禁证据
+
+- 生成时间：2026-12-13T03:43:43+08:00
+- 命令：`bash scripts/s7_evidence.sh`
+- 阶段：S7 自定义字段 12 型/BR-16、视图/搜索、附件 blob、导入导出、批量、BR-13
+
+## 1. Rust 全量回归
+
+```text
+$ cargo test --workspace
+Running unittests src/lib.rs (target/debug/build/crm-core/33302afc0157935b/out/crm_core-33302afc0157935b)
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+Running tests/r001_custom_fields.rs (target/debug/build/crm-core/45bc9f07d64f23be/out/r001_custom_fields-45bc9f07d64f23be)
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.10s
+Running tests/r002_write_chain.rs (target/debug/build/crm-core/37bc416cac2c6b05/out/r002_write_chain-37bc416cac2c6b05)
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.37s
+Running tests/r003_hierarchy.rs (target/debug/build/crm-core/85d1678b426142c7/out/r003_hierarchy-85d1678b426142c7)
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.08s
+Running tests/r004_account_state.rs (target/debug/build/crm-core/1a2d609397f8f76e/out/r004_account_state-1a2d609397f8f76e)
+test result: ok. 7 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.11s
+Running tests/r005_opportunity_state.rs (target/debug/build/crm-core/680341c5375fa8df/out/r005_opportunity_state-680341c5375fa8df)
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.09s
+Running tests/r006_contract_state.rs (target/debug/build/crm-core/4d79d6d385a04714/out/r006_contract_state-4d79d6d385a04714)
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.09s
+Running tests/r007_transfer.rs (target/debug/build/crm-core/f9b284bdb68adc0e/out/r007_transfer-f9b284bdb68adc0e)
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.09s
+Running tests/r009_dedupe_merge.rs (target/debug/build/crm-core/fd14fe0546237bde/out/r009_dedupe_merge-fd14fe0546237bde)
+test result: ok. 11 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.21s
+Running tests/r010_win_validation.rs (target/debug/build/crm-core/1ec65aa9048e59ed/out/r010_win_validation-1ec65aa9048e59ed)
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.13s
+Running tests/r011_batch.rs (target/debug/build/crm-core/7937023d9ca56ed4/out/r011_batch-7937023d9ca56ed4)
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.77s
+Running tests/r012_metrics.rs (target/debug/build/crm-core/3bd7ccc9b6c2c8ab/out/r012_metrics-3bd7ccc9b6c2c8ab)
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.24s
+Running tests/r013_encryption.rs (target/debug/build/crm-core/0fb41c582278e4b8/out/r013_encryption-0fb41c582278e4b8)
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 9.76s
+Running tests/r014_k1_k3.rs (target/debug/build/crm-core/0fa43fab2260af64/out/r014_k1_k3-0fa43fab2260af64)
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.30s
+Running tests/r015_validation.rs (target/debug/build/crm-core/8aac28741e6d3d8e/out/r015_validation-8aac28741e6d3d8e)
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.09s
+Running tests/r017_i18n.rs (target/debug/build/crm-core/fa3fe00509ece9ef/out/r017_i18n-fa3fe00509ece9ef)
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+Running tests/r018_contract_lines.rs (target/debug/build/crm-core/a11c103413b38ad3/out/r018_contract_lines-a11c103413b38ad3)
+test result: ok. 7 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.09s
+Running tests/s2_migration.rs (target/debug/build/crm-core/556c7a1f2ba6e905/out/s2_migration-556c7a1f2ba6e905)
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.16s
+Running tests/s4_cross_cutting.rs (target/debug/build/crm-core/8080163c7456db01/out/s4_cross_cutting-8080163c7456db01)
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.10s
+Running tests/s5_master_data.rs (target/debug/build/crm-core/c816b0846ab001a6/out/s5_master_data-c816b0846ab001a6)
+test result: ok. 7 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.14s
+Running tests/s6_followup.rs (target/debug/build/crm-core/8d39ddf401d8ca26/out/s6_followup-8d39ddf401d8ca26)
+test result: ok. 12 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.17s
+Running tests/s7_extensions.rs (target/debug/build/crm-core/6d66140441b4c4d7/out/s7_extensions-6d66140441b4c4d7)
+test result: ok. 13 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 19.58s
+Running tests/smoke.rs (target/debug/build/crm-core/e3b136df28810eed/out/smoke-e3b136df28810eed)
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.04s
+Running tests/sync_protocol.rs (target/debug/build/crm-core/2de7dab684d4eaa2/out/sync_protocol-2de7dab684d4eaa2)
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.08s
+Running unittests src/lib.rs (target/debug/build/crm-server/7514041b432aecf8/out/crm_server-7514041b432aecf8)
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+Running unittests src/bin/crm-perf.rs (target/debug/build/crm-server/8cde9ea1bfc61d53/out/crm_perf-8cde9ea1bfc61d53)
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+Running unittests src/bin/crm-seed.rs (target/debug/build/crm-server/1ec751cb738f513c/out/crm_seed-1ec751cb738f513c)
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+Running unittests src/main.rs (target/debug/build/crm-server/08a4d5204dafd3bc/out/crm_server-08a4d5204dafd3bc)
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+Running tests/r008_export.rs (target/debug/build/crm-server/9d4549f6a8f6c64c/out/r008_export-9d4549f6a8f6c64c)
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 6.95s
+Running tests/r015_auth.rs (target/debug/build/crm-server/dc8af578c29fcef8/out/r015_auth-dc8af578c29fcef8)
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 23.62s
+Running tests/r016_permissions.rs (target/debug/build/crm-server/9bab1c4b582f2fb8/out/r016_permissions-9bab1c4b582f2fb8)
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 13.60s
+Running tests/s4_auth_scope.rs (target/debug/build/crm-server/8f5f845540edb878/out/s4_auth_scope-8f5f845540edb878)
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 13.55s
+Running tests/s7_extensions_api.rs (target/debug/build/crm-server/96a2be226c7d7466/out/s7_extensions_api-96a2be226c7d7466)
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 13.71s
+Running tests/sync_api.rs (target/debug/build/crm-server/4a8378bd581422bc/out/sync_api-4a8378bd581422bc)
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 10.20s
+Doc-tests crm_core
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+Doc-tests crm_server
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+```
+
+- 结果：全绿，累计 **151 passed / 0 failed**。
+
+## 2. S7 定向用例（正反例）
+
+```text
+$ cargo test -p crm-core --test r001_custom_fields
+test test_r001_saved_view_persists ... ok
+test test_r001_custom_filter_limit_and_index ... ok
+test test_r001_custom_field_all_types ... ok
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.09s
+
+$ cargo test -p crm-core --test s7_extensions
+test test_s7_import_dedupe_by_domain_and_update ... ok
+test test_s7_import_update_preserves_owner_status_created_at ... ok
+test test_s7_import_error_ratio_abort_and_mapping_reuse ... ok
+test test_s7_batch_add_tag_and_change_status ... ok
+test test_s7_search_degrade_empty_and_no_result_hint ... ok
+test test_s7_import_preview_writes_no_business_rows ... ok
+test test_s7_attachment_dedupe_size_guard_and_cleanup ... ok
+test test_s7_custom_required_and_ref_existence ... ok
+test test_s7_saved_view_scope_columns_and_field_delete_invalid ... ok
+test test_s7_br16_filter_limit_returns_available_fields ... ok
+test test_s7_custom_field_type_validation_matrix ... ok
+test test_s7_search_prefix_contains_rank_and_limit ... ok
+test test_s7_import_chunk_failure_rolls_back_earlier_chunks ... ok
+test result: ok. 13 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 19.00s
+
+$ cargo test -p crm-core --test r011_batch
+test test_r011_batch_soft_delete_skipped ... ok
+test test_r011_batch_scope_rejected ... ok
+test test_r011_batch_200_sync ... ok
+test test_r011_batch_201_background ... ok
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.76s
+
+$ cargo test -p crm-core --test r017_i18n
+test test_r017_locale_resources ... ok
+test test_r017_money_precision ... ok
+test test_r017_date_storage_display ... ok
+test test_r017_same_data_two_locales ... ok
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+$ cargo test -p crm-core --test r015_validation
+test test_r015_owner_must_be_active ... ok
+test test_r015_activity_account_consistency ... ok
+test test_r015_opportunity_amount_rules ... ok
+test test_r015_sign_date_limit ... ok
+test test_r015_single_primary_contact ... ok
+test test_r015_custom_value_column ... ok
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.09s
+
+$ cargo test -p crm-server --test r008_export
+test test_r008_export_no_blob_binary ... ok
+test test_r008_csv_bom_and_mask ... ok
+test test_r008_large_export_confirmation ... ok
+test test_r008_viewer_export_denied ... ok
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 7.00s
+
+$ cargo test -p crm-server --test s7_extensions_api
+test test_s7_import_api_preview_commit_and_errors_csv ... ok
+test test_s7_export_custom_filter_and_column ... ok
+test test_s7_search_api_masks_and_filters_scope ... ok
+test test_s7_blob_api_dedupe_and_internal_denied ... ok
+test test_s7_custom_values_api_visibility_and_delete_invalidates_view ... ok
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 13.67s
+
+```
+
+- 定向合计：**39 条**（r001 3 + s7_extensions 13 + r011 4 + r017 4 + r015 6 + r008 4 + s7_extensions_api 5 = 39）。
+
+- 断言覆盖：12 种 data_type 正反例、ref 存在性、必填、BR-16 第 4 个条件与可用字段清单、indexed=false 拒绝；
+  视图私有/团队/全员可见、无权列剔除、引用字段删除置 invalid；
+  BR-11 前缀+包含、权重排序、单字符仅前缀、前 50、预算降级、空结果提示；
+  BR-08 预检只写 E20/E21 不写业务表、四键判重、5000 行/块整批回滚、update 不覆盖 owner/status/created_at；
+  BR-09 错误行 CSV + >50% 中止 + 同 hash 24h 复用映射；
+  BR-14 同 hash 去重/引用 +1、200MB 守卫、内部附件 403、7 天清理；
+  BR-10 200/201/越权/被引用跳过 + 加标签/改状态；
+  BR-13 UTF-8 BOM、当前视图列+过滤（含自定义字段）、税号/手机服务层掩码、>5 万行 admin 确认、无附件二进制。
+
+## 3. 守卫—用例索引（每个守卫至少 1 正例 + 1 反例）
+
+| 守卫 | 正例 | 反例 |
+|---|---|---|
+| 12 型自定义字段 | test_s7_custom_field_type_validation_matrix（12 型合法值均落库） | 同一用例：每型非法值 Validation；test_s7_custom_required_and_ref_existence（必填空/引用不存在） |
+| BR-16 过滤上限 | test_s7_br16_filter_limit_returns_available_fields（3 个 indexed 允许） | 同一用例：第 4 个条件返回 available_fields；f_url indexed=false 拒绝 |
+| BR-12 视图 | test_s7_saved_view_scope_columns_and_field_delete_invalid（私有/team/all 可见、无权列剔除） | 同一用例：rep 建共享视图 403；字段删除后 is_invalid=true；他人私有视图 403 |
+| BR-11 搜索 | test_s7_search_prefix_contains_rank_and_limit、test_s7_search_api_masks_and_filters_scope | 同一用例：单字符不做包含、空关键词 422、无结果 hint；降级用例 budget=0 |
+| BR-14 附件 | test_s7_attachment_dedupe_size_guard_and_cleanup、test_s7_blob_api_dedupe_and_internal_denied | 同一用例：200MB+1 拒绝、7 天内不清理、rep 下载内部附件 403 |
+| BR-08 导入预检 | test_s7_import_preview_writes_no_business_rows、test_s7_import_api_preview_commit_and_errors_csv | 同一用例：预检后 account 计数不变；chunk 失败用例断言 5000 行全部回滚 |
+| BR-08 导入判重 | test_s7_import_dedupe_by_domain_and_update（domain 命中 update） | test_s7_import_update_preserves_owner_status_created_at（owner/status/created_at 不被覆盖） |
+| BR-09 错误回流 | test_s7_import_preview_writes_no_business_rows（errors.csv 含原始行/code/建议） | test_s7_import_error_ratio_abort_and_mapping_reuse（>50% 中止 + 24h 复用映射） |
+| BR-13 导出 | test_r008_csv_bom_and_mask、test_s7_export_custom_filter_and_column（BOM/掩码/自定义列过滤） | test_r008_viewer_export_denied、test_r008_large_export_confirmation（viewer 拒绝、>5 万未确认拒绝） |
+| BR-10 批量 | test_r011_batch_200_sync、test_s7_batch_add_tag_and_change_status | test_r011_batch_scope_rejected、test_r011_batch_soft_delete_skipped、test_r011_batch_201_background |
+
+## 4. 静态审计与 Web 端
+
+```text
+$ python3 scripts/static_check.py --repo .
+{
+  "ok": true,
+  "checked": 14,
+  "failures": [],
+  "results": [
+    {
+      "name": "K1 业务 SQL 无绝对路径",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "K1 附件内容寻址字段",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "K2 领域核不依赖 UI/OS",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "K2 6 端口齐全",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "R-002 写入只经统一链路",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "K3 22 张业务表齐全",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "K3 公共列齐全",
+      "ok": true,
+      "detail": ""
+    },
+```
+
+- 静态审计：ok=true，failures=[]。
+
+```text
+$ pnpm --dir web test
+✓ src/views.test.ts (3 tests) 15ms
+✓ src/s7.test.ts (3 tests) 16ms
+✓ src/mask.test.ts (3 tests) 19ms
+✓ src/i18n.test.ts (4 tests) 56ms
+Test Files  4 passed (4)
+Tests  13 passed (13)
+$ pnpm --dir web exec tsc --noEmit
+```
+
+- Web：13 条前端用例通过（含 S7 服务端搜索/视图/导入导出接线），tsc --noEmit 无输出。
+
+## 5. 报告契约自检
+
+```text
+$ python3 kit/scripts/verify.py --selftest
+{"ok": true, "selftest": "good accepted / bad rejected"}
+$ python3 kit/scripts/verify.py --report deliverables/施工与验收报告.md --repo .
+{
+  "ok": true,
+  "checked": 58,
+  "hard_failures": [],
+  "warnings": [
+    "存在可执行测试"
+  ],
+  "report": "deliverables/施工与验收报告.md"
+}
+```
+
+## 6. 结论
+
+- 全量回归：151 passed / 0 failed。
+- S7 定向套件：r001 3 + s7_extensions 13 + r011 4 + r017 4 + r015 6 + r008 4 + s7_extensions_api 5 = 39 条，全部通过。
+- 静态审计：ok=true，failures=[]；Web 13 条用例 + tsc 通过。
+- 报告契约：verify.py 硬错误 0（导出裁剪与 BOM 已命中）。
+- 证据文件：`deliverables/evidence/s7-gate.txt`。
+
+## 7. 收口复核（2026-12-13 03:50，S7 最终门禁）
+
+```text
+$ cargo test --workspace
+exit 0；累计 151 passed / 0 failed
+$ python3 kit/scripts/verify.py --report deliverables/施工与验收报告.md --repo .
+{
+  "ok": true,
+  "checked": 58,
+  "hard_failures": [],
+  "warnings": ["存在可执行测试"]
+}
+```
+
+- 结果：S7 出口门禁通过；报告 §7 已完成（命令 + 输出摘要 + 证据路径）；无 S8 代码。

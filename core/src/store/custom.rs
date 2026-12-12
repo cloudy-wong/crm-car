@@ -111,12 +111,68 @@ pub fn list_custom_fields(conn: &Connection, entity_type: &str) -> Result<Vec<Cu
     Ok(rows.collect::<std::result::Result<Vec<_>, _>>()?)
 }
 
+/// 删除自定义字段（软删）并把引用它的保存视图置 invalid（BR-12）。
+pub fn delete_custom_field(db: &mut Db, actor: &Actor, now: &str, id: &Id) -> Result<()> {
+    let def = get_custom_field(db.conn(), id)?;
+    write(
+        db,
+        WriteCtx::new(actor, "M8", AuditAction::Delete, "custom_field_def", id.as_str())
+            .at(now)
+            .changes(changes_json(vec![("deleted_at", Value::Null, json!(now))])),
+        'D',
+        None,
+        |tx| {
+            tx.execute(
+                "UPDATE custom_field_def SET deleted_at=?2, updated_at=?2, updated_by=?3, row_version=row_version+1 WHERE id=?1 AND deleted_at IS NULL",
+                params![id.as_str(), now, actor.user_id.as_str()],
+            )?;
+            tx.execute(
+                "UPDATE custom_field_value SET deleted_at=?2, updated_at=?2, updated_by=?3 WHERE field_def_id=?1 AND deleted_at IS NULL",
+                params![id.as_str(), now, actor.user_id.as_str()],
+            )?;
+            // E18 允许改 filter/sort/columns 并记审计：引用字段删除后置 invalid。
+            tx.execute(
+                "UPDATE saved_view SET is_invalid=1, updated_at=?2, updated_by=?3 WHERE is_invalid=0 AND (filter_json LIKE ?4 OR columns_json LIKE ?4)",
+                params![id.as_str(), now, actor.user_id.as_str(), format!("%{}%", def.field_key)],
+            )?;
+            Ok(())
+        },
+    )
+}
+
 pub fn set_custom_value(db: &mut Db, actor: &Actor, now: &str, field_def_id: &Id, entity_id: &Id, raw: Value) -> Result<Value> {
     let def = get_custom_field(db.conn(), field_def_id)?;
     if !def.editable_roles.iter().any(|r| r == actor.role.as_str()) && !actor.is_admin() {
         return Err(AppError::denied("当前角色不可编辑该自定义字段"));
     }
     let value = rules::validate_custom_value(&def, &raw)?;
+    match (&def.data_type, &value) {
+        (CustomDataType::RefUser, rules::CustomValue::Text(uid)) => {
+            let exists = get_i64(db.conn(), "SELECT COUNT(*) FROM user WHERE id=?1 AND status='active'", &[uid])?;
+            if exists == 0 {
+                return Err(AppError::not_found(format!("引用的用户不存在或非 active：{uid}")));
+            }
+        }
+        (CustomDataType::RefAccount, rules::CustomValue::Text(aid)) => {
+            let exists = get_i64(db.conn(), "SELECT COUNT(*) FROM account WHERE id=?1 AND deleted_at IS NULL", &[aid])?;
+            if exists == 0 {
+                return Err(AppError::not_found(format!("引用的客户不存在：{aid}")));
+            }
+        }
+        (CustomDataType::Number | CustomDataType::Decimal | CustomDataType::Percent, rules::CustomValue::Num(n)) => {
+            if let Some(min) = def.min_value_cents {
+                if *n < min {
+                    return Err(AppError::validation(format!("自定义字段 {} 小于最小值", def.field_key)));
+                }
+            }
+            if let Some(max) = def.max_value_cents {
+                if *n > max {
+                    return Err(AppError::validation(format!("自定义字段 {} 超过最大值", def.field_key)));
+                }
+            }
+        }
+        _ => {}
+    }
     let column = rules::custom_value_column(&def, &value)?;
     let exists: Option<String> =
         db.conn().query_row("SELECT id FROM custom_field_value WHERE field_def_id=?1 AND entity_id=?2 AND deleted_at IS NULL", params![field_def_id.as_str(), entity_id.as_str()], |r| r.get(0)).optional()?;
@@ -172,9 +228,10 @@ pub fn create_saved_view(
     columns: Value,
 ) -> Result<SavedView> {
     rules::validate_view_scope(actor, scope)?;
+    let available = available_filter_fields(db.conn(), entity_type)?;
     let custom_filters = extract_custom_filters(db.conn(), entity_type, &filter)?;
-    rules::validate_custom_filters(&custom_filters)?;
-    let columns = validate_view_columns(db.conn(), entity_type, &columns)?;
+    rules::validate_custom_filters(&custom_filters, &available)?;
+    let columns = validate_view_columns(db.conn(), actor, entity_type, &columns)?;
     let id = Id::new();
     write(
         db,
@@ -208,7 +265,19 @@ fn extract_custom_filters(conn: &Connection, entity_type: &str, filter: &Value) 
     Ok(out)
 }
 
-fn validate_view_columns(conn: &Connection, entity_type: &str, columns: &Value) -> Result<Value> {
+fn available_filter_fields(conn: &Connection, entity_type: &str) -> Result<Vec<String>> {
+    Ok(list_custom_fields(conn, entity_type)?
+        .into_iter()
+        .filter(|d| d.indexed)
+        .map(|d| d.field_key)
+        .collect())
+}
+
+fn can_view_custom(actor: &Actor, def: &CustomFieldDef) -> bool {
+    def.visible_roles.is_empty() || def.visible_roles.iter().any(|r| r == actor.role.as_str()) || actor.is_admin()
+}
+
+fn validate_view_columns(conn: &Connection, actor: &Actor, entity_type: &str, columns: &Value) -> Result<Value> {
     let allowed: Vec<&str> = match entity_type {
         "account" => vec!["name", "industry", "level", "status", "owner_id", "phone", "email", "tax_no", "updated_at", "internal_note"],
         "opportunity" => vec!["code", "name", "stage", "amount_cents", "currency", "expected_close_date", "owner_id", "probability"],
@@ -220,10 +289,17 @@ fn validate_view_columns(conn: &Connection, entity_type: &str, columns: &Value) 
     if let Some(arr) = columns.as_array() {
         for col in arr {
             let name = col.as_str().unwrap_or("");
-            if name == "internal_note" {
+            if name == "internal_note" && !rules::can_view_field(actor, rules::Field::AccountInternalNote) {
                 continue; // 无权列自动剔除（R-016/BR-12）
             }
-            if allowed.iter().any(|c| *c == name) || defs.iter().any(|d| d.field_key == name) {
+            if name == "amount_cents" && entity_type == "opportunity" && !rules::can_view_field(actor, rules::Field::OpportunityAmount) {
+                continue;
+            }
+            if name == "amount_cents" && entity_type == "contract" && !rules::can_view_field(actor, rules::Field::ContractAmount) {
+                continue;
+            }
+            let custom = defs.iter().find(|d| d.field_key == name);
+            if allowed.iter().any(|c| *c == name) || custom.as_ref().map(|d| can_view_custom(actor, d)).unwrap_or(false) {
                 out.push(json!(name));
             }
         }
@@ -253,15 +329,71 @@ pub fn get_saved_view(conn: &Connection, id: &Id) -> Result<SavedView> {
     .ok_or_else(|| AppError::not_found("保存视图不存在"))
 }
 
+pub fn list_saved_views(conn: &Connection, actor: &Actor) -> Result<Vec<SavedView>> {
+    let mut stmt = conn.prepare(
+        "SELECT v.id, v.name, v.entity_type, v.owner_id, v.scope, v.filter_json, v.sort_json, v.columns_json, v.is_invalid, u.team_id
+         FROM saved_view v JOIN user u ON u.id=v.owner_id ORDER BY v.updated_at DESC",
+    )?;
+    let rows = stmt.query_map([], |row| {
+        Ok((
+            SavedView {
+                id: id_from_str(&row.get::<_, String>(0)?).map_err(to_sql_err)?,
+                name: row.get(1)?,
+                entity_type: row.get(2)?,
+                owner_id: id_from_str(&row.get::<_, String>(3)?).map_err(to_sql_err)?,
+                scope: ViewScope::parse(&row.get::<_, String>(4)?).map_err(to_sql_err)?,
+                filter: serde_json::from_str(&row.get::<_, String>(5)?).unwrap_or(json!({})),
+                sort: serde_json::from_str(&row.get::<_, String>(6)?).unwrap_or(json!({})),
+                columns: serde_json::from_str(&row.get::<_, String>(7)?).unwrap_or(json!([])),
+                is_invalid: row.get::<_, i64>(8)? != 0,
+            },
+            row.get::<_, String>(9)?,
+        ))
+    })?;
+    let mut out = Vec::new();
+    for row in rows {
+        let (view, owner_team) = row?;
+        if visible_view(conn, actor, &view, &owner_team)? {
+            out.push(view);
+        }
+    }
+    Ok(out)
+}
+
+fn visible_view(conn: &Connection, actor: &Actor, view: &SavedView, owner_team_id: &str) -> Result<bool> {
+    match view.scope {
+        ViewScope::Private => Ok(view.owner_id == actor.user_id),
+        ViewScope::Team => {
+            let path = team_path(conn, &Id::from_str_checked(owner_team_id)?)?;
+            Ok(path == actor.team_path || (actor.scope == Scope::TeamTree && path.starts_with(&actor.team_path)))
+        }
+        ViewScope::All => Ok(true),
+    }
+}
+
+pub fn get_visible_saved_view(conn: &Connection, actor: &Actor, id: &Id) -> Result<SavedView> {
+    let view = get_saved_view(conn, id)?;
+    let owner_team: String = conn
+        .query_row("SELECT team_id FROM user WHERE id=?1", [view.owner_id.as_str()], |r| r.get(0))
+        .optional()?
+        .ok_or_else(|| AppError::not_found("视图所有者不存在"))?;
+    if visible_view(conn, actor, &view, &owner_team)? {
+        Ok(view)
+    } else {
+        Err(AppError::denied("无权访问该保存视图"))
+    }
+}
+
 pub fn update_saved_view(db: &mut Db, actor: &Actor, now: &str, id: &Id, filter: Option<Value>, sort: Option<Value>, columns: Option<Value>) -> Result<SavedView> {
     let view = get_saved_view(db.conn(), id)?;
     if view.owner_id != actor.user_id && !actor.is_admin() {
         return Err(AppError::denied("只能修改自己的视图"));
     }
     let filter = filter.unwrap_or(view.filter.clone());
+    let available = available_filter_fields(db.conn(), &view.entity_type)?;
     let custom_filters = extract_custom_filters(db.conn(), &view.entity_type, &filter)?;
-    rules::validate_custom_filters(&custom_filters)?;
-    let columns = columns.map(|c| validate_view_columns(db.conn(), &view.entity_type, &c)).transpose()?.unwrap_or(view.columns.clone());
+    rules::validate_custom_filters(&custom_filters, &available)?;
+    let columns = columns.map(|c| validate_view_columns(db.conn(), actor, &view.entity_type, &c)).transpose()?.unwrap_or(view.columns.clone());
     write(
         db,
         WriteCtx::new(actor, "M5", AuditAction::Update, "saved_view", id.as_str())
@@ -434,6 +566,15 @@ pub struct AttachmentMeta {
     pub is_internal: bool,
 }
 
+pub const ATTACHMENT_MAX_BYTES: usize = 200 * 1024 * 1024;
+
+pub fn check_attachment_size(size: usize) -> Result<()> {
+    if size > ATTACHMENT_MAX_BYTES {
+        return Err(AppError::validation("附件单文件上限 200 MB"));
+    }
+    Ok(())
+}
+
 pub fn upload_attachment(
     db: &mut Db,
     files: &dyn Files,
@@ -447,9 +588,7 @@ pub fn upload_attachment(
     bytes: &[u8],
     is_internal: bool,
 ) -> Result<AttachmentMeta> {
-    if bytes.len() > 200 * 1024 * 1024 {
-        return Err(AppError::validation("附件单文件上限 200 MB"));
-    }
+    check_attachment_size(bytes.len())?;
     if file_name.contains('/') || file_name.contains('\\') {
         return Err(AppError::validation("文件名不得包含路径分隔符（K1）"));
     }
@@ -487,4 +626,96 @@ pub fn download_attachment(db: &Db, files: &dyn Files, key: &MasterKey, actor: &
     }
     let encrypted = files.read_blob(&storage_key)?;
     crypto::decrypt_attachment(key, &encrypted, &hash)
+}
+
+/// 按实体列出附件元数据；内部附件对 rep/viewer 不返回（BR-14/§5.3）。
+pub fn list_attachments(conn: &Connection, actor: &Actor, entity_type: &str, entity_id: &Id) -> Result<Vec<Value>> {
+    let mut stmt = conn.prepare(
+        "SELECT id, file_name, mime, size_bytes, content_hash, storage_key, storage_kind, is_internal, created_at
+         FROM attachment WHERE entity_type=?1 AND entity_id=?2 AND deleted_at IS NULL ORDER BY created_at",
+    )?;
+    let rows = stmt.query_map(params![entity_type, entity_id.as_str()], |r| {
+        Ok((
+            r.get::<_, String>(0)?,
+            r.get::<_, String>(1)?,
+            r.get::<_, String>(2)?,
+            r.get::<_, i64>(3)?,
+            r.get::<_, String>(4)?,
+            r.get::<_, String>(5)?,
+            r.get::<_, String>(6)?,
+            r.get::<_, i64>(7)?,
+            r.get::<_, String>(8)?,
+        ))
+    })?;
+    let mut out = Vec::new();
+    for row in rows {
+        let (id, file_name, mime, size, hash, storage_key, storage_kind, internal, created_at) = row?;
+        if internal != 0 && !rules::can_view_field(actor, rules::Field::InternalAttachment) {
+            continue;
+        }
+        out.push(json!({
+            "id": id, "file_name": file_name, "mime": mime, "size_bytes": size,
+            "content_hash": hash, "storage_key": storage_key, "storage_kind": storage_kind,
+            "is_internal": internal != 0, "created_at": created_at,
+        }));
+    }
+    Ok(out)
+}
+
+/// BR-14：软删 7 天且引用计数为 0 才物理删除 blob 与记录。返回清理条数。
+pub fn purge_attachments(db: &mut Db, files: &dyn Files, now: &str, keep_days: i64) -> Result<usize> {
+    let cutoff = add_days(now, -keep_days)?;
+    let mut stmt = db
+        .conn()
+        .prepare("SELECT id, storage_key, size_bytes FROM attachment WHERE deleted_at IS NOT NULL AND deleted_at<=?1 AND ref_count<=0")?;
+    let rows = stmt
+        .query_map([cutoff.as_str()], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?, r.get::<_, i64>(2)?)))?
+        .collect::<std::result::Result<Vec<_>, _>>()?;
+    let mut purged = 0usize;
+    for (id, storage_key, size) in rows {
+        files.remove_blob(&storage_key)?;
+        db.conn().execute("DELETE FROM attachment WHERE id=?1", [id.as_str()])?;
+        db.conn()
+            .execute("UPDATE storage_usage SET bytes=MAX(0, bytes-?1) WHERE key='blob_total'", [size])?;
+        purged += 1;
+    }
+    Ok(purged)
+}
+
+/// 返回某实体对当前角色可见的自定义字段值（扁平 key → value），供列表与详情展示。
+pub fn custom_values_for(conn: &Connection, actor: &Actor, entity_type: &str, entity_id: &Id) -> Result<Map<String, Value>> {
+    let mut stmt = conn.prepare(
+        "SELECT d.field_key, d.data_type, d.visible_roles, v.value_text, v.value_num, v.value_date, v.value_bool
+         FROM custom_field_value v JOIN custom_field_def d ON d.id=v.field_def_id
+         WHERE v.entity_type=?1 AND v.entity_id=?2 AND v.deleted_at IS NULL AND d.deleted_at IS NULL
+         ORDER BY d.sort_order, d.field_key",
+    )?;
+    let rows = stmt.query_map(params![entity_type, entity_id.as_str()], |r| {
+        Ok((
+            r.get::<_, String>(0)?,
+            r.get::<_, String>(1)?,
+            r.get::<_, String>(2)?,
+            r.get::<_, Option<String>>(3)?,
+            r.get::<_, Option<i64>>(4)?,
+            r.get::<_, Option<String>>(5)?,
+            r.get::<_, Option<i64>>(6)?,
+        ))
+    })?;
+    let mut out = Map::new();
+    for row in rows {
+        let (key, data_type, roles_json, text, num, date, boolean) = row?;
+        let roles: Vec<String> = serde_json::from_str(&roles_json).unwrap_or_default();
+        if !roles.is_empty() && !roles.iter().any(|r| r == actor.role.as_str()) && !actor.is_admin() {
+            continue;
+        }
+        let value = match CustomDataType::parse(&data_type)? {
+            CustomDataType::Bool => boolean.map(|v| json!(v != 0)).unwrap_or(Value::Null),
+            CustomDataType::Number => num.map(|v| json!(v)).unwrap_or(Value::Null),
+            CustomDataType::Decimal | CustomDataType::Percent => num.map(|v| json!(v as f64 / 100.0)).unwrap_or(Value::Null),
+            CustomDataType::Date | CustomDataType::Datetime => date.map(|v| json!(v)).unwrap_or(Value::Null),
+            _ => text.map(|v| json!(v)).unwrap_or(Value::Null),
+        };
+        out.insert(key, value);
+    }
+    Ok(out)
 }

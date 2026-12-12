@@ -743,14 +743,16 @@ pub enum CustomValue {
     Bool(bool),
 }
 
-pub fn validate_custom_filters(fields: &[(bool, String)]) -> Result<usize> {
+pub fn validate_custom_filters(fields: &[(bool, String)], available: &[String]) -> Result<usize> {
     let count = fields.len();
     if count > 3 {
-        return Err(AppError::validation("请减少自定义字段条件：单次最多 3 个自定义字段过滤"));
+        return Err(AppError::validation("请减少自定义字段条件：单次最多 3 个自定义字段过滤")
+            .with_details(json!({"available_fields": available, "max": 3, "used": count})));
     }
     for (indexed, key) in fields {
         if !indexed {
-            return Err(AppError::validation(format!("自定义字段 {key} 未建索引，不能作为过滤条件")));
+            return Err(AppError::validation(format!("自定义字段 {key} 未建索引，不能作为过滤条件"))
+                .with_details(json!({"available_fields": available, "field": key})));
         }
     }
     Ok(count)

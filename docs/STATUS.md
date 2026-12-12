@@ -1,22 +1,22 @@
 # STATUS · CRM-Car 施工状态
 
 > 唯一进度源：本文件「当前阶段」+ `docs/R-MATRIX.md`。中断后从「当前阶段」续跑。
-> 本次交接点：**S6 出口**。入口复跑 S5 门禁全绿；S6 合同跟进门禁 36 条全绿；S7 起不进入。
+> 本次交接点：**S7 出口**。入口复跑 S6 门禁全绿；S7 扩展治理门禁 39 条全绿、全量 151 passed；S8 起不进入。
 
 ## 元信息
 
 | 项 | 值 |
 |---|---|
 | 工作区 | `/mnt/persistent/DSH NEXT/CRM-Car` |
-| 交接时间 | 2026-12-13（Asia/Shanghai）S6 收口 |
+| 交接时间 | 2026-12-13（Asia/Shanghai）S7 收口 |
 | 执行者 | DSH 会话 `lead` |
 | 需求基线 | `requirements/需求想法细节.txt` sha256 `758112c349ad4cfc50891887949e9f590c67efbf817f675879c7d86ee5f28d11`（637 行 / 33496 字符） |
 | 技术栈 | A2：Tauri 2 + Rust 领域核 + React/TS；Cargo workspace + pnpm |
-| 交接 tag | `s6`（S6 收口；`s5`、`s4`、`s3`、`s2`、`s0-s1` 保留可回退） |
+| 交接 tag | `s7`（S7 收口；`s6`、`s5`、`s4`、`s3`、`s2`、`s0-s1` 保留可回退） |
 
 ## 当前阶段
 
-**S6 出口（交接暂停）**。S0–S6 门禁已复跑；S7 起不进入。
+**S7 出口（交接暂停）**。S0–S7 门禁已复跑；S8 起不进入。
 
 已完成并留有证据：
 
@@ -27,6 +27,7 @@
 - S4：统一写入链 `M7 鉴权 → M10 审计 → M11 缓存失效`（同事务、审计失败整体回滚）；RBAC/scope 服务端裁剪；viewer/rep 字段掩码；不可见字段静默忽略 + `audit(result=denied)`；只追加触发器；登录/会话/设备 token 绑定与 401/403。证据：`deliverables/evidence/s4-gate.txt`（真实 TCP 19 PASS / 0 FAIL）、`core/tests/s4_cross_cutting.rs`、`server/tests/s4_auth_scope.rs`、`core/tests/r002_write_chain.rs`、`server/tests/r015_auth.rs`、`server/tests/r016_permissions.rs`。
 - S5：客户层级 ≤5 禁环（含子树移动深度级联）、状态机 A/B 正反例、BR-01 去重四类键、BR-02 合并（逐字段裁决/七类引用/归属确认任务/7 天撤销）、BR-05 自动转客户、BR-06 赢单校验、E04 阶段历史只追加。证据：`deliverables/evidence/s5-gate.txt`（全量 118 passed；S5 定向 40 条）、`core/tests/s5_master_data.rs`（7 条）、`core/tests/r009_dedupe_merge.rs`（11 条）、`core/tests/r003_hierarchy.rs`、`r004_account_state.rs`、`r005_opportunity_state.rs`、`r010_win_validation.rs`。
 - S6：合同状态机 C 6×6 矩阵（8 允许/28 拒绝、terminated 必填 reason）、任务状态机 D 4×4 矩阵（done→open 仅本人 24h、expired 自动且不可回）、明细行合计差 >0.01 阻断/≤0.01 校准（创建与替换同守卫）、BR-03 提醒（到点通知+`audit(notify)`、免打扰顺延、同任务 24h 一次、终态不提醒）、BR-04 停滞（S1=14d/S2=21d/S3=14d、同阶段一次、frozen/amount=0 跳过、阶段变更复位）、BR-05 回归。证据：`deliverables/evidence/s6-gate.txt`（全量 133 passed；S6 定向 36 条；静态审计 ok=true）、`core/tests/s6_followup.rs`（12 条）、`core/tests/r006_contract_state.rs`（4 条）、`core/tests/r018_contract_lines.rs`（7 条）、`core/src/followup.rs`。
+- S7：自定义字段 12 型（正反例、必填、ref 存在性、单实体 50/索引 8 上限）、BR-16（仅 indexed、单次 ≤3、超限返回 `available_fields`）、E18 视图（私有/team/all、无权列剔除、字段删除 invalid）、BR-11 服务端搜索（前缀+包含、权重+last_activity、50 条、单字符仅前缀、500ms 降级）、附件 blob（SHA-256 去重/ref_count、200MB、内部附件 403、7 天清理）、导入三段（预检只写 E20/E21、四键判重、5000 行/块整批回滚、update 不覆盖 owner/status/created_at、errors.csv、>50% 中止、24h 映射复用）、导出（UTF-8 BOM、视图列/过滤含自定义字段、服务层掩码、>5 万 admin 确认+audit、不含附件二进制）、批量（200/201/越权/引用跳过 + 四动作）。证据：`deliverables/evidence/s7-gate.txt`（全量 151 passed；S7 定向 39 条；Web 13 条；静态审计 ok=true；verify.py 硬错误 0）、`core/tests/s7_extensions.rs`（13 条）、`server/tests/s7_extensions_api.rs`（5 条）、`web/src/s7.test.ts`（3 条）、`core/src/search.rs`。
 
 ## S5 已补齐的实现缺口（详见报告 §6.14）
 
@@ -46,28 +47,42 @@
 
 ## S4（历史）补齐的实现缺口（详见报告 §5）
 
+## S7 本阶段补齐的实现缺口（详见报告 §7.9）
+
+1. **服务端搜索缺失**：Web 只过滤已加载的前 200 条；新增 `core/src/search.rs`（BR-11 前缀+包含、权重+`last_activity_at`、50 条、单字符仅前缀、500ms 降级、空结果提示）与 `GET /search`，Web 改走服务端。用例 `test_s7_search_*` 3 条。
+2. **视图无 scope/列表/invalid、无权列硬编码**：新增 `store::list_saved_views`/`get_visible_saved_view`/`delete_custom_field`，按 actor 剔除 `internal_note`、无权金额列与 `visible_roles` 不含当前角色的自定义字段；删除字段同事务把引用视图置 `is_invalid=1`。用例 `test_s7_saved_view_scope_columns_and_field_delete_invalid`、`test_s7_custom_values_api_visibility_and_delete_invalidates_view`。
+3. **导入 E21 先于 E20 触发 FK 失败**：预检改为先建 E20 再写 E21；判重从只按 norm_name 扩到四类键；提交改外层事务 + 每 5000 行 SAVEPOINT，任一块校验/写入失败回滚全部并置 `rolled_back`；update 补 name 且仍不覆盖 owner/status/created_at。用例 `test_s7_import_*` 5 条。
+4. **附件无列表/7 天清理、200MB 判断不可单测**：新增 `list_attachments`/`purge_attachments`（软删 >7 天且 ref_count=0）/`check_attachment_size`；`Files::remove_blob` 默认方法。用例 `test_s7_attachment_*`、`test_s7_blob_api_*`。
+5. **导出自定义字段列/过滤为空、确认后仍 LIMIT 50001**：按 E16 类型拼 `value_*` 过滤，逐账户取 `custom_values_for` 填列，admin 确认后全量导出；税号/手机仍服务层掩码。用例 `test_s7_export_custom_filter_and_column`。
+6. **BR-16 超限无可用字段清单**：`rules::validate_custom_filters` 增加 `available_fields`（仅 indexed）与 `max/used`；未索引字段单独拒绝。用例 `test_s7_br16_filter_limit_returns_available_fields`。
+7. **ref_user/ref_account 只校验 ULID 格式**：补用户必须 active、客户必须存在；另补 `min/max_value_cents`。用例 `test_s7_custom_required_and_ref_existence`。
+
+## S4（历史）补齐的实现缺口（详见报告 §5）
+
 1. **sync push 可盲写不可见字段**：`update_account` 对 `internal_note` 有忽略逻辑，但 `sync::push` 会把 rep 推来的 `internal_note` 直接落库。新增 `rules::hidden_write_fields`，push 时过滤不可见字段，其余字段照常走写入链，并另写 `audit(result=denied)`；只含不可见字段的 push 仍先过 M7，避免被忽略绕过角色校验。
 2. **机会/合同详情缺 scope 校验**：`GET /opportunities/{id}`、`GET /contracts/{id}` 只做字段掩码、不校验数据范围，rep_b 可读到别团队记录（名称等）。补 `scope_allows` → 403 `DENIED`；`GET /opportunities` 列表补 scope 过滤。
 3. **掩码字段名错误**：商机/合同的币种列是 `currency`，`mask_entity_json` 删的是不存在的 `amount_currency`。改为随金额一起移除，与写路径 `hidden_write_fields` 同口径。
 4. **denied 审计缺字段明细**：`audit_denied` 原先覆盖调用方 `reason`；改为「通用原因：字段明细」，denied 行可区分角色拒绝与字段级忽略。
 5. **冲突裁决可盲写不可见字段**：`resolve_conflict` 的「保留客户端 / 逐字段选择」直接应用冲突快照，绕过 push 的可见性过滤。补 `hidden_write_fields` 过滤 + denied 审计，并加 `test_s4_conflict_resolution_cannot_write_hidden_fields`；只含不可见字段的裁决仍先过 M7。
 
-## 本次交接复跑结果（2026-12-13，S6 收口）
+## 本次交接复跑结果（2026-12-13，S7 收口）
 
 | 检查 | 命令 | 结果 |
 |---|---|---|
-| Rust 全量测试 | `cargo test --workspace` | **133 passed / 0 failed**（exit 0；S6 新增 15 条：`s6_followup` 12 + r018 扩 3） |
-| S6 门禁脚本 | `bash scripts/s6_evidence.sh` | **S6 定向 36 条全绿 + 静态审计 ok=true**；`deliverables/evidence/s6-gate.txt` |
-| S6 定向用例 | r006 4 / r018 7 / s6_followup 12 / r015 6 / s5_master_data 7 | 36 passed（状态机 C/D、明细差、BR-03/04/05） |
-| S5 回归 | `cargo test --workspace` 内 s5 用例 | 7 passed（S6 改动后仍绿） |
-| S4 回归 | `bash scripts/s4_evidence.sh`（交接复跑） | 19 PASS / 0 FAIL |
-| S3 回归 | `bash scripts/s3_evidence.sh`（S4 交接时复跑） | 68 PASS / 0 FAIL（S6 未改同步层） |
-| Web 测试 | `pnpm --dir web test` | 10 passed / 0 failed / 3 个测试文件 |
-| 静态审计 | `python3 scripts/static_check.py --repo .` | `ok=true`，`checked=14`，`failures=[]` |
-| 报告自检 | `python3 kit/scripts/verify.py --report deliverables/施工与验收报告.md --repo .` | 报告 44714 字符（12000–45000 内）、§1–§6 已收口、R 矩阵 18 行；**硬错误 1 项**：`必含：导出裁剪与 BOM`（S7 §7 未收口，非 S6 出口项）；警告 1 项：`存在可执行测试`（启发式计数） |
+| Rust 全量测试 | `cargo test --workspace` | **151 passed / 0 failed**（exit 0；S7 新增 18 条：s7_extensions 13 + s7_extensions_api 5） |
+| S7 门禁脚本 | `bash scripts/s7_evidence.sh` | **S7 定向 39 条全绿 + Web 13 条 + 静态审计 ok=true + verify 硬错误 0**；`deliverables/evidence/s7-gate.txt` |
+| S7 定向用例 | r001 3 / s7_extensions 13 / r011 4 / r017 4 / r015 6 / r008 4 / s7_extensions_api 5 | 39 passed（12 型/BR-16、视图/搜索、附件、导入导出、批量） |
+| S6 回归 | `cargo test --workspace` 内 s6 用例 | `s6_followup` 12 passed（S7 改动后仍绿） |
+| S5 回归 | `cargo test --workspace` 内 s5 用例 | 7 passed |
+| S4 回归 | `bash scripts/s4_evidence.sh`（S7 交接复跑） | 19 PASS / 0 FAIL |
+| S3 回归 | `bash scripts/s3_evidence.sh`（S4 交接时复跑） | 68 PASS / 0 FAIL（S7 未改同步层） |
+| Web 测试 | `pnpm --dir web test` | **13 passed / 0 failed / 4 个测试文件** |
+| Web 类型 | `pnpm --dir web exec tsc --noEmit` | 无输出（通过） |
+| 静态审计 | `python3 scripts/static_check.py --repo .` | `ok=true`，`failures=[]` |
+| 报告自检 | `python3 kit/scripts/verify.py --report deliverables/施工与验收报告.md --repo .` | 报告 44990 字符（12000–45000 内）、§1–§7 已收口、R 矩阵 18 行；**硬错误 0**；警告 1 项：`存在可执行测试`（启发式计数） |
 | 脚本自检 | `python3 kit/scripts/verify.py --selftest` | `{"ok": true, "selftest": "good accepted / bad rejected"}` |
 
-收口复核（2026-12-13 03:20）：`cargo test --workspace` 退出码 0，34 个测试目标全部 `ok`，累计 **133 passed / 0 failed**；`bash scripts/s6_evidence.sh` 复跑后 S6 定向 36 条全绿、静态审计 `ok=true`，原始输出见 `deliverables/evidence/s6-gate.txt`。
+收口复核（2026-12-13 03:50）：`cargo test --workspace && python3 kit/scripts/verify.py --report deliverables/施工与验收报告.md --repo .` 退出码 0，**151 passed / 0 failed**；verify.py `ok=true`、`hard_failures=[]`（警告 1 项：`存在可执行测试` 启发式计数）。S7 定向 39 条全绿、静态审计 `ok=true`，原始输出见 `deliverables/evidence/s7-gate.txt`。
 
 ## S5 出口核对
 
@@ -103,15 +118,34 @@
 | STATUS 更新 | 完成 | 本文件 |
 | git tag s6 | 已打（指向本次提交） | `git tag s6` |
 
+## S7 出口核对
+
+| 出口项 | 结果 | 证据 |
+|---|---|---|
+| 12 种自定义字段可建可用（正反例/按类型校验） | 通过 | `test_s7_custom_field_type_validation_matrix`（12 型合法值 + 12 型非法值）、`test_r001_custom_field_all_types` |
+| BR-16：仅 indexed、单次 ≤3、第 4 个给可用字段清单 | 通过 | `test_s7_br16_filter_limit_returns_available_fields`（`details.available_fields` 仅含 indexed） |
+| 视图私有/team/all、无权列剔除、字段删除 invalid | 通过 | `test_s7_saved_view_scope_columns_and_field_delete_invalid`、`test_s7_custom_values_api_visibility_and_delete_invalidates_view` |
+| 搜索 BR-11：前缀+包含、权重、单字符、50 条、降级、提示 | 通过 | `test_s7_search_*` 3 条 + server `/search` 用例 |
+| 附件 blob：hash 去重/引用、200MB、内部 403、7 天清理 | 通过 | `test_s7_attachment_dedupe_size_guard_and_cleanup`、`test_s7_blob_api_dedupe_and_internal_denied` |
+| 导入预检不写库 | 通过 | `test_s7_import_preview_writes_no_business_rows`、`test_s7_import_api_preview_commit_and_errors_csv`（预检后 account 计数不变） |
+| 导入整批回滚/四键判重/update 保留字段/错误回流 | 通过 | `test_s7_import_chunk_failure_rolls_back_earlier_chunks`（5000 行已写块回滚）、`test_s7_import_dedupe_by_domain_and_update`、`test_s7_import_update_preserves_owner_status_created_at`、`test_s7_import_error_ratio_abort_and_mapping_reuse` |
+| 导出 UTF-8 BOM + 服务层掩码（BR-13） | 通过 | `test_r008_csv_bom_and_mask`、`test_s7_export_custom_filter_and_column`（BOM、税号 `********789X`、自定义列/过滤）、`test_r008_large_export_confirmation`、`test_r008_export_no_blob_binary` |
+| 批量 200/201/越权/被引用跳过 + 四动作 | 通过 | `test_r011_batch_*` 4 条 + `test_s7_batch_add_tag_and_change_status` |
+| Web 接线 | 通过 | `web/src/s7.test.ts` 3 条；搜索走 `/search`、视图自定义过滤、导入/错误行/导出确认参数 |
+| 报告 §7 完成 | 完成 | `deliverables/施工与验收报告.md` §7（7.1–7.10） |
+| 证据落盘 | 完成 | `deliverables/evidence/s7-gate.txt`（全量 151 passed / S7 定向 39 条 / Web 13 条 / 静态审计 ok=true / verify 硬错误 0） |
+| STATUS 更新 | 完成 | 本文件 |
+| git tag s7 | 已打（指向本次提交） | `git tag s7` |
+
 ## 未完成项（交接清单）
 
-1. **报告 §7–§11 未完成**：S7–S8 逐阶段补；当前 §1–§6 已收口。
-2. **验收矩阵**：R-002、R-003、R-004、R-005、R-006、R-009、R-010、R-013、R-014、R-016、R-018 为 `PASS`；R-015 第 5/6 条已过，整行因第 7 条（自定义字段，S7）仍 `未测`；其余 6 条保持 `未测（对应阶段收口）`，不提前宣称。
-3. **verify.py 仍余 1 项硬错误**：`必含：导出裁剪与 BOM`（S7 §7），S7 收口时补证据后应清零。
+1. **报告 §8–§11 未完成**：S8 逐阶段补；当前 §1–§7 已收口。
+2. **验收矩阵**：R-001、R-002、R-003、R-004、R-005、R-006、R-007、R-008、R-009、R-010、R-011、R-013、R-014、R-015、R-016、R-017、R-018 为 `PASS`；仅 R-012（流失率 M-11）保持 `未测（S8 收口）`。
+3. **verify.py 硬错误 0**：`导出裁剪与 BOM` 已由 §7 命中；唯一警告是「存在可执行测试」启发式计数（测试文件名 `r0xx_*.rs` 不匹配脚本的 `test_*` 前缀），不影响交付。
 4. **真实多用户 TCP 联调未做**：真实 server 只内置 admin 引导账号；viewer/rep 的 403/掩码在 axum Router 全栈用例覆盖（同一 `router`，不经过 TCP）。跨进程双端联调留 S8。
-5. **per-user 字段可见性覆盖未接线**：`PATCH /admin/users/{id}/permissions` 的 `field_visibility` 只写 `settings` 并进审计，裁剪仍按角色矩阵；自定义字段 `visible_roles` 属 S7/R-001。
-6. **联系人无独立 HTTP 端点**：手机号掩码只在 rules 与 sync 层验证；Web 展示与联系 CRUD 留 S7。
-7. **离线创建仅支持 `account`**：`contact/opportunity/contract/task/activity` 在实体不存在时 push 返回 `rejected`；S6 未扩此范围，待 S7。
+5. **per-user 字段可见性覆盖未接线**：`PATCH /admin/users/{id}/permissions` 的 `field_visibility` 只写 `settings` 并进审计，裁剪仍按角色矩阵；自定义字段 `visible_roles` 已在 S7 接入。
+6. **联系人无独立 HTTP 端点**：手机号掩码只在 rules 与 sync 层验证；Web 展示与联系 CRUD 留 S8。
+7. **离线创建仅支持 `account`**：`contact/opportunity/contract/task/activity` 在实体不存在时 push 返回 `rejected`，留 S8。
 8. **删除为最后写入生效**：`op=delete` 不校验 `base_row_version`，并发「更新 vs 删除」不生成 conflict；S5 未收紧，留 S8 统一。
 9. **冲突 UI 逐字段裁决未接线**：API 支持 `fields`，`ConflictsPage` 只有整单两个按钮；未做 UI 截图（S8）。
 10. **`sync_status.server_time` 用系统时钟**：未走注入 `Clock` 端口（S8 统一）。
@@ -119,20 +153,20 @@
 12. **Secret Service login collection**：无 PAM 登录时降级 session collection，生产解锁路径未实测。
 13. **rustfmt 未安装**：`cargo fmt --check` 无法运行；如需 CI 先 `rustup component add rustfmt`。
 14. **报表性能差距**：`scripts/perf.sh` 实测 6369ms > 2000ms，S8 优化或写明差距。
-15. **BR-01 导入创建判重只按 norm_name**：四类键扩面与 BR-08 一起留 S7；S5 只对 create_account 路径宣称四类键。
+15. **导入/导出只支持 CSV**：XLSX 解析与导出未实现（未引入表格库）；BR-08/BR-13 的 CSV 路径已覆盖，XLSX 列入 S8 或有需求时补。
 16. **合并撤销不回收归属确认任务**：撤销后任务仍为 open，可由用户关闭；S8 联调观察。
 17. **提醒/停滞扫描未接调度器与托盘**：`App::run_due_reminders`、`App::mark_stale_opportunities` 已提供，但宿主未接系统定时器/托盘通知；S8 桌面联调补齐。
-18. **BR-15 提醒合并未实现**：同一 owner 24h ≥20 条合并摘要属 S7/S8 治理范围，S6 只做 BR-03 单任务去重。
+18. **BR-15 提醒合并未实现**：同一 owner 24h ≥20 条合并摘要留 S8，当前只做 BR-03 单任务去重。
 19. **提醒去重存储依赖 audit_log**：若通知成功后审计写入失败，24h 内可能重复提醒；未做 exactly-once，S8 评估。
 20. **停滞扫描规模未压测**：当前按全表候选扫描，未在 30 万商机规模验证耗时；S8 性能阶段补。
 
 ## 下次第一条命令
 
 ```bash
-python3 kit/scripts/verify.py --selftest && cargo test --workspace && bash scripts/s6_evidence.sh && bash scripts/s4_evidence.sh && pnpm --dir web test && python3 scripts/static_check.py --repo .
+python3 kit/scripts/verify.py --selftest && cargo test --workspace && bash scripts/s7_evidence.sh && pnpm --dir web test && python3 scripts/static_check.py --repo . && python3 kit/scripts/verify.py --report deliverables/施工与验收报告.md --repo .
 ```
 
-确认基线仍全绿后，按 `AGENTS.md` §3 进入 **S7 扩展治理**（自定义字段 12 型、视图、搜索、附件 blob、导入导出、批量），不要跳阶段；`verify.py` 的 `导出裁剪与 BOM` 硬错误应在 S7 清零。
+确认基线仍全绿后，按 `AGENTS.md` §3 进入 **S8 分析验收**（12 指标/10 图表、双端同步、加密、性能、备份恢复、报告 §8–§11），不要跳阶段。
 
 ## 阶段记录
 
@@ -145,7 +179,7 @@ python3 kit/scripts/verify.py --selftest && cargo test --workspace && bash scrip
 | S4 横切 | 完成 | `bash scripts/s4_evidence.sh` + `cargo test --workspace` | 104 全量测试绿；S4 脚本真实 TCP 19 PASS/0 FAIL；审计失败回滚/denied/only-append/401/403/device token 有断言；修复 5 处横切缺口；证据落盘 |
 | S5 主数据 | 完成 | `bash scripts/s5_evidence.sh` + `cargo test --workspace` | 118 全量测试绿；S5 定向 40 条全绿；层级/禁环/删除保护、状态机 A/B、BR-01/02/05/06、E04 只追加有断言；修复 6 处守卫缺口；报告 §6 收口；证据落盘 |
 | S6 合同跟进 | 完成 | `bash scripts/s6_evidence.sh` + `cargo test --workspace` | 133 全量测试绿；S6 定向 36 条全绿；状态机 C/D、明细行 0.01、BR-03/04/05 有断言；修复 2 处实现缺口 + 1 处分层；报告 §6 收口；证据落盘 |
-| S7 扩展治理 | 未收口 | 12 类型/导入预检/导出掩码 | 核心与 server 测试已有；报告未登记；verify.py 余 `导出裁剪与 BOM` |
+| S7 扩展治理 | 完成 | `bash scripts/s7_evidence.sh` + `cargo test --workspace` | 151 全量测试绿；S7 定向 39 条全绿；Web 13 条；12 型/BR-16、视图/搜索、附件、导入预检不写库与整批回滚、导出 BOM/掩码、批量四动作有断言；报告 §7 收口；verify.py 硬错误 0；证据落盘 |
 | S8 分析验收 | 未收口 | `verify.py` + 六项 P95 | 指标/性能已测得；报表超标，报告未完成 |
 
 ## 可复现命令
@@ -162,6 +196,12 @@ bash scripts/s6_evidence.sh
 cargo test -p crm-core --test s6_followup
 cargo test -p crm-core --test r006_contract_state
 cargo test -p crm-core --test r018_contract_lines
+# S7 门禁
+bash scripts/s7_evidence.sh
+cargo test -p crm-core --test r001_custom_fields
+cargo test -p crm-core --test s7_extensions
+cargo test -p crm-server --test r008_export
+cargo test -p crm-server --test s7_extensions_api
 # S5 门禁
 bash scripts/s5_evidence.sh
 cargo test -p crm-core --test s5_master_data

@@ -30,14 +30,30 @@ fn team_path_of(db: &Db, team_id: &Id) -> CoreResult<String> {
 
 fn masked_account(db: &Db, actor: &Actor, account: &Account) -> Value {
     let path = team_path_of(db, &account.team_id).unwrap_or_else(|_| "/".into());
-    let value = serde_json::to_value(account).unwrap_or_else(|_| json!({}));
-    rules::mask_entity_json("account", value, actor, &account.owner_id, &path)
+    let mut value = serde_json::to_value(account).unwrap_or_else(|_| json!({}));
+    value = rules::mask_entity_json("account", value, actor, &account.owner_id, &path);
+    attach_custom_values(db, actor, "account", &account.id, &mut value);
+    value
 }
 
 fn masked_opportunity(db: &Db, actor: &Actor, opp: &Opportunity) -> Value {
     let path = team_path_of(db, &opp.team_id).unwrap_or_else(|_| "/".into());
-    let value = serde_json::to_value(opp).unwrap_or_else(|_| json!({}));
-    rules::mask_entity_json("opportunity", value, actor, &opp.owner_id, &path)
+    let mut value = serde_json::to_value(opp).unwrap_or_else(|_| json!({}));
+    value = rules::mask_entity_json("opportunity", value, actor, &opp.owner_id, &path);
+    attach_custom_values(db, actor, "opportunity", &opp.id, &mut value);
+    value
+}
+
+/// 列表/详情附上当前角色可见的自定义字段值（扁平列 + custom_values 映射）。
+fn attach_custom_values(db: &Db, actor: &Actor, entity: &str, id: &Id, value: &mut Value) {
+    if let Ok(map) = store::custom_values_for(db.conn(), actor, entity, id) {
+        if let Some(obj) = value.as_object_mut() {
+            for (k, v) in &map {
+                obj.entry(k.clone()).or_insert_with(|| v.clone());
+            }
+            obj.insert("custom_values".into(), Value::Object(map));
+        }
+    }
 }
 
 fn masked_contract(account_owner: &Id, actor: &Actor, team_path: &str, contract: &Contract) -> Value {
@@ -54,6 +70,7 @@ pub fn router(state: ServerState) -> Router {
         .route("/auth/change-password", post(change_password))
         .route("/auth/me", get(me))
         .route("/accounts", get(list_accounts).post(create_account))
+        .route("/search", get(search))
         .route("/accounts/:id", get(get_account).patch(update_account).delete(delete_account))
         .route("/accounts/:id/transfer", post(transfer_account))
         .route("/accounts/merge", post(merge_accounts))
@@ -70,12 +87,14 @@ pub fn router(state: ServerState) -> Router {
         .route("/tasks", get(list_tasks).post(create_task))
         .route("/tasks/:id/transition", post(transition_task))
         .route("/custom-fields", get(list_custom_fields).post(define_custom_field))
+        .route("/custom-fields/:id", axum::routing::delete(delete_custom_field))
         .route("/custom-fields/:id/values", post(set_custom_value))
-        .route("/views", post(create_view))
+        .route("/views", get(list_views).post(create_view))
         .route("/views/:id", patch(update_view))
         .route("/batch", post(run_batch))
         .route("/import/preview", post(import_preview))
         .route("/import/:id/commit", post(import_commit))
+        .route("/import/:id/errors.csv", get(import_errors))
         .route("/export/accounts.csv", get(export_accounts))
         .route("/metrics", get(metrics))
         .route("/charts/:code", get(chart))
@@ -86,6 +105,8 @@ pub fn router(state: ServerState) -> Router {
         .route("/conflicts/:id/resolve", post(resolve_conflict))
         .route("/blob", post(upload_blob))
         .route("/blob/:id", get(download_blob))
+        .route("/attachments", get(list_attachments))
+        .route("/tags", get(list_tags))
         .route("/admin/users/:id/permissions", patch(update_user_permissions))
         .with_state(state)
 }
@@ -136,6 +157,25 @@ async fn list_accounts(State(state): State<ServerState>, headers: HeaderMap) -> 
     let accounts = store::list_accounts(db.conn(), &ctx.actor, 200, 0)?;
     let items: Vec<Value> = accounts.iter().map(|a| masked_account(&db, &ctx.actor, a)).collect();
     Ok(Json(json!({"items": items, "total": items.len()})))
+}
+
+/// BR-11：服务端关键词搜索（前缀+包含、权重排序、前 50、500ms 降级）。
+async fn search(State(state): State<ServerState>, headers: HeaderMap, Query(q): Query<HashMap<String, String>>) -> ApiResult<Json<Value>> {
+    let ctx = auth(&state, &headers)?;
+    ctx.require_ready()?;
+    let query = q.get("q").cloned().unwrap_or_default();
+    let limit = q.get("limit").and_then(|v| v.parse::<usize>().ok()).unwrap_or(crm_core::search::SEARCH_LIMIT);
+    let db = lock(&state);
+    let out = crm_core::search::search_accounts(db.conn(), &ctx.actor, &query, limit, crm_core::search::DEGRADE_BUDGET_MS)?;
+    let items: Vec<Value> = out.items.iter().map(|a| masked_account(&db, &ctx.actor, a)).collect();
+    Ok(Json(json!({
+        "query": query,
+        "items": items,
+        "total": items.len(),
+        "degraded": out.degraded,
+        "took_ms": out.took_ms,
+        "hint": out.hint,
+    })))
 }
 
 async fn get_account(State(state): State<ServerState>, headers: HeaderMap, Path(id): Path<String>) -> ApiResult<Json<Value>> {
@@ -532,6 +572,15 @@ async fn define_custom_field(State(state): State<ServerState>, headers: HeaderMa
     Ok(Json(serde_json::to_value(def).unwrap_or(json!({}))))
 }
 
+async fn delete_custom_field(State(state): State<ServerState>, headers: HeaderMap, Path(id): Path<String>) -> ApiResult<Json<Value>> {
+    let ctx = auth(&state, &headers)?;
+    ctx.require_ready()?;
+    let mut db = lock(&state);
+    let now = state.now();
+    store::delete_custom_field(&mut db, &ctx.actor, &now, &Id::from_str_checked(&id)?)?;
+    Ok(Json(json!({"ok": true, "invalidated_views": true})))
+}
+
 async fn set_custom_value(State(state): State<ServerState>, headers: HeaderMap, Path(id): Path<String>, Json(req): Json<Value>) -> ApiResult<Json<Value>> {
     let ctx = auth(&state, &headers)?;
     ctx.require_ready()?;
@@ -552,6 +601,17 @@ struct NewViewRequest {
     #[serde(default)]
     sort: Value,
     columns: Value,
+}
+
+async fn list_views(State(state): State<ServerState>, headers: HeaderMap, Query(q): Query<HashMap<String, String>>) -> ApiResult<Json<Value>> {
+    let ctx = auth(&state, &headers)?;
+    ctx.require_ready()?;
+    let db = lock(&state);
+    let mut items = store::list_saved_views(db.conn(), &ctx.actor)?;
+    if let Some(entity) = q.get("entity_type") {
+        items.retain(|v| &v.entity_type == entity);
+    }
+    Ok(Json(json!({"items": items})))
 }
 
 async fn create_view(State(state): State<ServerState>, headers: HeaderMap, Json(req): Json<NewViewRequest>) -> ApiResult<Json<Value>> {
@@ -665,6 +725,17 @@ async fn import_commit(State(state): State<ServerState>, headers: HeaderMap, Pat
     Ok(Json(out))
 }
 
+/// BR-09 错误回流：errors.csv（原始行 + error_code + 建议值），带 UTF-8 BOM 便于 Excel。
+async fn import_errors(State(state): State<ServerState>, headers: HeaderMap, Path(id): Path<String>) -> ApiResult<Response> {
+    let ctx = auth(&state, &headers)?;
+    ctx.require_ready()?;
+    let db = lock(&state);
+    let csv = crm_core::import::errors_csv(&db, &Id::from_str_checked(&id)?)?;
+    let mut body = vec![0xEF, 0xBB, 0xBF];
+    body.extend_from_slice(&csv);
+    Ok(([(header::CONTENT_TYPE, "text/csv; charset=utf-8"), (header::CONTENT_DISPOSITION, "attachment; filename=\"import-errors.csv\"")], body).into_response())
+}
+
 async fn export_accounts(State(state): State<ServerState>, headers: HeaderMap, Query(q): Query<HashMap<String, String>>) -> ApiResult<Response> {
     let ctx = auth(&state, &headers)?;
     ctx.require_ready()?;
@@ -672,7 +743,7 @@ async fn export_accounts(State(state): State<ServerState>, headers: HeaderMap, Q
     let view_id = q.get("view_id").ok_or_else(|| ApiError::new(crm_core::ErrorCode::Validation, "view_id 必填"))?;
     let confirmed = q.get("confirm").map(|v| v == "1" || v == "true").unwrap_or(false);
     let include_attachments = q.get("include_attachments").map(|v| v == "1").unwrap_or(false);
-    let csv = crate::export::export_accounts_csv(&state, &mut db, &ctx.actor, &Id::from_str_checked(view_id)?, confirmed, include_attachments)?;
+    let csv = crate::export::export_accounts_csv(&mut db, &ctx.actor, &Id::from_str_checked(view_id)?, confirmed, include_attachments)?;
     Ok(([(header::CONTENT_TYPE, "text/csv; charset=utf-8"), (header::CONTENT_DISPOSITION, "attachment; filename=\"accounts.csv\"")], csv).into_response())
 }
 
@@ -813,6 +884,28 @@ async fn download_blob(State(state): State<ServerState>, headers: HeaderMap, Pat
     let db = lock(&state);
     let bytes = store::download_attachment(&db, state.files.as_ref(), &state.key, &ctx.actor, &Id::from_str_checked(&id)?)?;
     Ok((StatusCode::OK, [(header::CONTENT_TYPE, "application/octet-stream")], bytes).into_response())
+}
+
+async fn list_attachments(State(state): State<ServerState>, headers: HeaderMap, Query(q): Query<HashMap<String, String>>) -> ApiResult<Json<Value>> {
+    let ctx = auth(&state, &headers)?;
+    ctx.require_ready()?;
+    let entity_type = q.get("entity_type").cloned().unwrap_or_else(|| "account".into());
+    let entity_id = q.get("entity_id").ok_or_else(|| ApiError::new(crm_core::ErrorCode::Validation, "entity_id 必填"))?;
+    let db = lock(&state);
+    let items = store::list_attachments(db.conn(), &ctx.actor, &entity_type, &Id::from_str_checked(entity_id)?)?;
+    Ok(Json(json!({"items": items})))
+}
+
+async fn list_tags(State(state): State<ServerState>, headers: HeaderMap, Query(q): Query<HashMap<String, String>>) -> ApiResult<Json<Value>> {
+    let ctx = auth(&state, &headers)?;
+    ctx.require_ready()?;
+    let db = lock(&state);
+    let scope = q.get("scope").cloned().unwrap_or_else(|| "account".into());
+    let mut stmt = db.conn().prepare("SELECT id, name, color FROM tag WHERE scope=?1 AND deleted_at IS NULL ORDER BY name")?;
+    let items: Vec<Value> = stmt
+        .query_map([scope.as_str()], |r| Ok(json!({"id": r.get::<_, String>(0)?, "name": r.get::<_, String>(1)?, "color": r.get::<_, String>(2)?})))?
+        .collect::<std::result::Result<Vec<_>, _>>()?;
+    Ok(Json(json!({"items": items})))
 }
 
 // ---------------------------------------------------------------------------

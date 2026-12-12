@@ -21,6 +21,7 @@ pub mod metrics;
 pub mod models;
 pub mod ports;
 pub mod rules;
+pub mod search;
 pub mod store;
 pub mod sync;
 pub mod testkit;

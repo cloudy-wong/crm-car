@@ -162,7 +162,7 @@ Tauri 的 DB 连接放 Rust 侧单例；SQLCipher 先 `PRAGMA key` 再设 journa
 
 ### 10.5 会话提示词模板
 
-通用模板在 `kit/templates/session-start.md` 与 `session-end.md`，复制替换 `<...>` 即可；每个阶段的入口复跑、出口门禁、报告节见 `session-start.md` 的「阶段速查」。
+通用模板在 `kit/templates/session-start.md` 与 `session-end.md`；需要现成提示词时直接跑 `python3 kit/scripts/stage_prompt.py --next`（或 `--all` / `--stage S4`），它按 git tag 判断已收口阶段并打印开始/结束两段。
 
 最简开场：
 
@@ -183,3 +183,21 @@ Tauri 的 DB 连接放 Rust 侧单例；SQLCipher 先 `PRAGMA key` 再设 journa
 ### 10.6 报告骨架
 
 S0 结束前就要建 `deliverables/施工与验收报告.md`（用 `kit/templates/report-template.md`），之后每阶段填一节。空报告是交付风险信号。
+
+### 10.7 编排模式（用户离开时：一个会话跑完剩余阶段）
+
+适用：用户要求"尽量不动手"、质量优先、允许高 token。做法是把主会话当**编排器**，每阶段起一个**新子代理**（fresh context）干活。
+
+- 角色：主会话只做编排与验收，**不亲自写业务代码**；子代理只按阶段提示词执行。
+- 每阶段流程：`stage_prompt.py --stage S<n>` 生成提示词 → 起新子代理 → 等完成 → 主代理**亲自**跑门禁命令、看证据 → 合格：更新 STATUS/报告、git commit、tag `s<n>` → 下一阶段；不合格：退回子代理一次，两次失败停并报告。
+- 硬规则：主代理不得口头采信子代理的"完成"；不得跳过门禁；不得把多个阶段塞给同一个子代理；子代理不得改 `requirements/`；每阶段必须 commit + tag。
+- 停止条件：S8 收口；门禁连续两次失败；需要用户决策（范围/口径/数据）；用户喊停。
+- 即使在同一会话里连续跑，每阶段结束也要写 STATUS 的「下次第一条命令」，保证随时可退化为单阶段会话。
+
+最简编排开场：
+
+```text
+用 AGENTS.md 工作，进入编排模式（§10.7），从 S<n> 跑到 S8 收口，尽量不打扰我。
+你只做编排与验收；每阶段用 stage_prompt.py 生成提示词交给新子代理；你亲自跑门禁、看证据，合格才 commit+tag。
+门禁连续失败两次、或需要我决策时，才停下问我。
+```

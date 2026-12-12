@@ -332,6 +332,21 @@ pub fn validate_parent_depth(parent_depth: i32) -> Result<i32> {
     Ok(depth)
 }
 
+/// 子树移动：节点本身到新深度后，其最深后代也必须仍 ≤5 层。
+///
+/// `current_node_depth` 是移动前节点自身的 depth，`deepest_descendant_depth`
+/// 是移动前子树（含自身）中最深的 depth；两者之差即子树高度。
+pub fn validate_subtree_depth(new_node_depth: i32, current_node_depth: i32, deepest_descendant_depth: i32) -> Result<()> {
+    let height = deepest_descendant_depth.saturating_sub(current_node_depth).max(0);
+    let new_deepest = new_node_depth + height;
+    if new_deepest > 5 {
+        return Err(AppError::validation(format!(
+            "客户层级深度不得超过 5 层：移动后子树最深为第 {new_deepest} 层"
+        )));
+    }
+    Ok(())
+}
+
 /// 环检测：把 parent 链拉平成 id 列表（从 parent 往根），若包含 child 即环。
 pub fn ensure_no_cycle(child: &Id, ancestor_chain: &[String]) -> Result<()> {
     if ancestor_chain.iter().any(|id| id == child.as_str()) {
@@ -357,6 +372,9 @@ pub struct AccountGuard {
 pub fn validate_account_transition(from: AccountStatus, to: AccountStatus, guard: &AccountGuard) -> Result<()> {
     if from == to {
         return Err(AppError::validation("客户状态未变化"));
+    }
+    if to == AccountStatus::Merged {
+        return Err(AppError::validation("merged 只能由合并操作产生，不允许直接迁移"));
     }
     match from {
         AccountStatus::Merged => return Err(AppError::denied("merged 客户只读，不可再迁移")),

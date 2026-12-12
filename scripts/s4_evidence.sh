@@ -262,6 +262,6 @@ fi
   echo "- 不可见字段：rep 对 \`internal_note\` 的 PATCH 与 sync push 均静默忽略（HTTP 200 / applied），业务列不变，并写 \`audit(result=denied)\`。"
   echo "- 只追加：\`audit_log/stage_history/change_log/merge_log\` 的 UPDATE/DELETE 均被 \`append_only\` 触发器拒绝；\`saved_view\` 仅禁 DELETE（E18 裁定允许改 filter/sort/columns）。"
   echo "- 认证：无 token/伪造 token=401；跨用户/范围=403；device token 绑定 user；refresh 轮换旧 access 失效；登出后 401。"
-  echo "- 断言计数：真实 TCP PASS=${pass}、FAIL=${fail}（19 条）；全量 104 条 Rust 测试 0 failed，S4 定向用例 19 条（6+3+5+2+3）全绿。"
+  echo "- 断言计数：真实 TCP PASS=${pass}、FAIL=${fail}（19 条）；全量 Rust 测试 0 failed（计数见第 1 节），S4 定向用例 19 条（6+3+5+2+3）全绿。"
   echo
 } | tee -a "$OUT"

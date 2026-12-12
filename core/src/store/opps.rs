@@ -387,7 +387,7 @@ pub fn transition_contract(db: &mut Db, actor: &Actor, now: &str, id: &Id, to: C
         },
     )?;
     if to == ContractStatus::Effective {
-        auto_promote_account_on_contract(db, actor, now, &contract.account_id)?;
+        auto_promote_account_on_contract(db, actor, now, &contract.account_id, &contract.id, contract.amount_cents)?;
     }
     get_contract(db.conn(), id)
 }

@@ -239,3 +239,15 @@
 | C3 | R-013 要求 Windows DPAPI | 本期 Arch 用 libsecret / Secret Service；DPAPI 仅留接口 | 报告 §1/§8 |
 | C4 | 只追加表清单与公共列冲突 | E04/E18/E19/E22/change_log 无 row_version/deleted_at；E18 允许改 filter/sort/columns 并记审计 | 报告 §3 |
 | C5 | 性能口径曾统一按 1 万客户 | 按 §13.5 六项各自规模 | 报告 §10 |
+
+## 5 S5 补充守卫用例（R-003/004/005/009 的额外证据）
+
+| 守卫 | 用例 | 文件 |
+|---|---|---|
+| 子树移动后最深后代 ≤5、自环拒绝 | `test_s5_subtree_depth_guard` | `core/tests/s5_master_data.rs` |
+| 状态机 A 允许/禁止迁移矩阵、禁止手工迁入 merged | `test_s5_account_transition_matrix` | `core/tests/s5_master_data.rs` |
+| 状态机 B S0→S1→S2→S3→W、跳级 reason、S0→W 拒绝、L 撤销 | `test_s5_opportunity_forward_skip_and_undo` | `core/tests/s5_master_data.rs` |
+| E04 阶段历史 INSERT 可、UPDATE/DELETE 拒绝 | `test_s5_stage_history_append_only` | `core/tests/s5_master_data.rs` |
+| BR-01 四类命中键、空值反例、候选排序 | `test_br01_four_keys_and_empty_values`、`test_br01_candidates_ranked_by_hit_count` | `core/tests/r009_dedupe_merge.rs` |
+| BR-02 逐字段裁决、七类引用、归属任务、只读/重复源、撤销恢复 | `test_br02_*` 5 条 | `core/tests/r009_dedupe_merge.rs` |
+| BR-05 active→customer、churned 复活任务、金额 0 不触发 | `test_s5_br05_*` 3 条 | `core/tests/s5_master_data.rs` |

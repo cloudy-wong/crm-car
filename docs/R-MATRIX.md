@@ -8,6 +8,8 @@
 
 > **S3 收口（2026-12-13）**：同步服务由 `scripts/s3_evidence.sh`（68 PASS，证据 `deliverables/evidence/s3-gate.txt`）、`server/tests/sync_api.rs`、`core/tests/sync_protocol.rs` 覆盖（设备注册、push/pull、`change_id` 幂等、`limit=2` 游标、字段级合并、冲突裁决、墓碑、字段裁剪）。S3 对应 `requirements/端与同步补充.md` 与施工手册 §5/§10，不新增 R 编号，也不改变 R-001…R-018 的阶段归属。
 
+> **S4 收口（2026-12-13）**：`bash scripts/s4_evidence.sh`（真实 TCP 19 PASS / 0 FAIL，证据 `deliverables/evidence/s4-gate.txt`）、`core/tests/s4_cross_cutting.rs`（6 条）、`server/tests/s4_auth_scope.rs`（5 条）、`core/tests/r002_write_chain.rs`、`server/tests/r015_auth.rs`、`server/tests/r016_permissions.rs` 覆盖写入链/掩码/只追加/认证。R-002 第 1–3 条与 R-016 第 1–3 条全部跑绿，报告矩阵标 `PASS`；R-015 第 6 条（首登强制改密）跑绿，但 R-015 其余条目属 S5/S6/S7，整行仍为 `未测`。本阶段补的实现缺口：sync push 与冲突裁决对不可见字段静默忽略并记 denied、机会/合同详情补 scope 403 与列表 scope 过滤、掩码币种字段名 `currency` 修正。
+
 ## 0 登记总览
 
 | R | 优先级 | 验收条目数 | 用例数 | 主要落点 | 阶段 |

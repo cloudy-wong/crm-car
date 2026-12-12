@@ -48,9 +48,14 @@ impl Ctx {
     }
 
     pub async fn call(&self, method: Method, uri: &str, token: Option<&str>, body: Option<Value>) -> (StatusCode, Vec<u8>) {
+        let headers: Vec<(String, String)> = token.map(|t| vec![("authorization".to_string(), format!("Bearer {t}"))]).unwrap_or_default();
+        self.call_with_headers(method, uri, &headers, body).await
+    }
+
+    pub async fn call_with_headers(&self, method: Method, uri: &str, headers: &[(String, String)], body: Option<Value>) -> (StatusCode, Vec<u8>) {
         let mut builder = Request::builder().method(method).uri(uri);
-        if let Some(t) = token {
-            builder = builder.header(header::AUTHORIZATION, format!("Bearer {t}"));
+        for (name, value) in headers {
+            builder = builder.header(name.as_str(), value.as_str());
         }
         let body = match body {
             Some(v) => {

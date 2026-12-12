@@ -151,7 +151,10 @@ fn push_one(db: &mut Db, actor: &Actor, now: &str, change: &PushChange) -> Resul
             }
 
             let to_apply: Vec<String> = if base_rv == server_rv { change.fields.keys().cloned().collect() } else { client_changed.into_iter().collect() };
+            let (owner, tpath) = owner_team_path(db.conn(), &change.entity, &server)?;
+            let hidden = rules::hidden_write_fields(&change.entity, actor, &owner);
             let mut apply: BTreeMap<String, Value> = BTreeMap::new();
+            let mut ignored: Vec<String> = Vec::new();
             for key in &to_apply {
                 if !allowed_fields(&change.entity).contains(&key.as_str()) {
                     continue;
@@ -159,15 +162,38 @@ fn push_one(db: &mut Db, actor: &Actor, now: &str, change: &PushChange) -> Resul
                 if key == "owner_id" || key == "team_id" || key == "created_at" || key == "created_by" {
                     continue; // 客户端不得自报归属与创建信息
                 }
+                if hidden.contains(&key.as_str()) {
+                    ignored.push(key.clone());
+                    continue; // 不可见字段：静默忽略，另记 denied
+                }
                 if let Some(v) = change.fields.get(key) {
                     apply.insert(key.clone(), v.clone());
                 }
             }
             if apply.is_empty() {
-                return Ok(PushResult { change_id: change.change_id.clone(), status: PushStatus::Applied, row_version: server_rv, conflict_fields: vec![], reason: Some("无字段变化".into()) });
+                if ignored.is_empty() {
+                    return Ok(PushResult { change_id: change.change_id.clone(), status: PushStatus::Applied, row_version: server_rv, conflict_fields: vec![], reason: Some("无字段变化".into()) });
+                }
+                // 只有不可见字段：仍走 M7（角色/scope）校验，越权则整体 denied，不得因忽略而放行。
+                write(
+                    db,
+                    WriteCtx::new(actor, "M1", AuditAction::Update, change.entity.clone(), change.entity_id.as_str())
+                        .at(now)
+                        .reason(Some(format!("sync {} from {}", change.change_id.as_str(), actor.device_id))),
+                    'U',
+                    Some(ScopeRecord { owner_id: &owner, team_path: &tpath }),
+                    |_tx| Ok(()),
+                )?;
+                audit_denied_fields(db.conn_mut(), actor, now, &change.entity, change.entity_id.as_str(), &ignored);
+                return Ok(PushResult {
+                    change_id: change.change_id.clone(),
+                    status: PushStatus::Applied,
+                    row_version: server_rv,
+                    conflict_fields: vec![],
+                    reason: Some("不可见字段已忽略".into()),
+                });
             }
             validate_sync_fields(db.conn(), &change.entity, &server, &apply)?;
-            let (owner, tpath) = owner_team_path(db.conn(), &change.entity, &server)?;
             let applied_fields: Vec<(String, Value)> = apply.iter().map(|(k, v)| (k.clone(), v.clone())).collect();
             let status = if base_rv == server_rv { PushStatus::Applied } else { PushStatus::Merged };
             let audit_changes: Vec<(&str, Value, Value)> = applied_fields.iter().map(|(k, v)| (k.as_str(), server.get(k).cloned().unwrap_or(Value::Null), v.clone())).collect();
@@ -203,9 +229,21 @@ fn push_one(db: &mut Db, actor: &Actor, now: &str, change: &PushChange) -> Resul
                     Ok(())
                 },
             )?;
+            if !ignored.is_empty() {
+                audit_denied_fields(db.conn_mut(), actor, now, &change.entity, change.entity_id.as_str(), &ignored);
+            }
             Ok(PushResult { change_id: change.change_id.clone(), status, row_version: server_rv + 1, conflict_fields: vec![], reason: None })
         }
     }
+}
+
+fn audit_denied_fields(conn: &mut rusqlite::Connection, actor: &Actor, now: &str, entity: &str, entity_id: &str, fields: &[String]) {
+    let changes: Vec<(&str, Value, Value)> = fields.iter().map(|f| (f.as_str(), Value::Null, json!("ignored"))).collect();
+    let ctx = WriteCtx::new(actor, "M1", AuditAction::Update, entity, entity_id)
+        .at(now)
+        .reason(Some(format!("不可见字段被忽略：{}", fields.join(","))))
+        .changes(changes_json(changes));
+    crate::store::audit_denied(conn, &ctx, "字段不可见，写操作静默忽略");
 }
 
 fn create_from_sync(db: &mut Db, actor: &Actor, now: &str, change: &PushChange, table: &str) -> Result<PushResult> {
@@ -494,6 +532,30 @@ pub fn resolve_conflict(db: &mut Db, actor: &Actor, now: &str, conflict_id: &Id,
     let owner_str = server.get("owner_id").and_then(|v| v.as_str()).unwrap_or("");
     let owner = Id::from_str_checked(owner_str).unwrap_or_else(|_| actor.user_id.clone());
     let path = team_of(db.conn(), &owner).and_then(|t| team_path(db.conn(), &t)).unwrap_or_else(|_| "/".into());
+    // 裁决同样受字段级可见性约束：不可见字段不得借「保留客户端」绕过。
+    let hidden = rules::hidden_write_fields(&entity, actor, &owner);
+    let mut ignored: Vec<String> = Vec::new();
+    if !hidden.is_empty() {
+        let keys: Vec<String> = apply.keys().cloned().collect();
+        for key in keys {
+            if hidden.contains(&key.as_str()) {
+                apply.remove(&key);
+                ignored.push(key);
+            }
+        }
+    }
+    if apply.is_empty() && !ignored.is_empty() {
+        // 只含不可见字段：仍过 M7，避免越权方靠空裁决绕过角色检查。
+        write(
+            db,
+            WriteCtx::new(actor, "M1", AuditAction::Update, &entity, &entity_id)
+                .at(now)
+                .reason(Some(format!("conflict {conflict_id} resolved by {resolution}"))),
+            'U',
+            Some(ScopeRecord { owner_id: &owner, team_path: &path }),
+            |_tx| Ok(()),
+        )?;
+    }
     if !apply.is_empty() {
         let audit_changes: Vec<(&str, Value, Value)> = apply.iter().map(|(k, v)| (k.as_str(), server.get(k).cloned().unwrap_or(Value::Null), v.clone())).collect();
         write(
@@ -524,6 +586,9 @@ pub fn resolve_conflict(db: &mut Db, actor: &Actor, now: &str, conflict_id: &Id,
                 Ok(())
             },
         )?;
+    }
+    if !ignored.is_empty() {
+        audit_denied_fields(db.conn_mut(), actor, now, &entity, &entity_id, &ignored);
     }
     db.conn().execute("UPDATE conflict SET status='resolved', resolution=?2, resolved_by=?3, resolved_at=?4 WHERE id=?1", params![conflict_id.as_str(), resolution, actor.user_id.as_str(), now])?;
     Ok(())

@@ -237,7 +237,13 @@ async fn list_opportunities(State(state): State<ServerState>, headers: HeaderMap
     ctx.require_ready()?;
     let db = lock(&state);
     let account_id = q.get("account_id").map(|s| Id::from_str_checked(s)).transpose()?;
-    let items: Vec<Value> = store::list_opportunities(db.conn(), account_id.as_ref())?.iter().map(|o| masked_opportunity(&db, &ctx.actor, o)).collect();
+    let mut items: Vec<Value> = Vec::new();
+    for opp in store::list_opportunities(db.conn(), account_id.as_ref())? {
+        let path = team_path_of(&db, &opp.team_id)?;
+        if rules::scope_allows(&ctx.actor, &opp.owner_id, &path) {
+            items.push(masked_opportunity(&db, &ctx.actor, &opp));
+        }
+    }
     Ok(Json(json!({"items": items, "total": items.len()})))
 }
 
@@ -246,6 +252,10 @@ async fn get_opportunity(State(state): State<ServerState>, headers: HeaderMap, P
     ctx.require_ready()?;
     let db = lock(&state);
     let opp = store::get_opportunity(db.conn(), &Id::from_str_checked(&id)?)?;
+    let path = team_path_of(&db, &opp.team_id)?;
+    if !rules::scope_allows(&ctx.actor, &opp.owner_id, &path) {
+        return Err(ApiError::new(crm_core::ErrorCode::Denied, "记录不在数据范围内"));
+    }
     Ok(Json(masked_opportunity(&db, &ctx.actor, &opp)))
 }
 
@@ -323,6 +333,9 @@ async fn get_contract(State(state): State<ServerState>, headers: HeaderMap, Path
     let contract = store::get_contract(db.conn(), &Id::from_str_checked(&id)?)?;
     let account = store::get_account(db.conn(), &contract.account_id)?;
     let path = team_path_of(&db, &account.team_id)?;
+    if !rules::scope_allows(&ctx.actor, &account.owner_id, &path) {
+        return Err(ApiError::new(crm_core::ErrorCode::Denied, "记录不在数据范围内"));
+    }
     Ok(Json(masked_contract(&account.owner_id, &ctx.actor, &path, &contract)))
 }
 

@@ -214,7 +214,11 @@ pub fn audit_denied(conn: &mut Connection, ctx: &WriteCtx, reason: &str) {
         Err(_) => return,
     };
     let mut c = WriteCtx::new(&ctx.actor, ctx.module, ctx.action, ctx.entity.clone(), ctx.entity_id.clone());
-    c.reason = Some(reason.to_string());
+    // 保留调用方给的细节（例如被忽略的字段名），便于审计复核。
+    c.reason = Some(match ctx.reason.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+        Some(detail) => format!("{reason}：{detail}"),
+        None => reason.to_string(),
+    });
     c.field_changes = ctx.field_changes.clone();
     c.batch_id = ctx.batch_id.clone();
     c.now = ctx.now.clone();

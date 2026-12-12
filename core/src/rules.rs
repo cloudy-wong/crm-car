@@ -164,18 +164,18 @@ pub fn mask_entity_json(entity: &str, mut value: Value, actor: &Actor, owner_id:
         "opportunity" => {
             if !can_view_field(actor, Field::OpportunityAmount) {
                 obj.remove("amount_cents");
-                obj.remove("amount_currency");
+                obj.remove("currency");
                 hidden.push("amount".into());
             } else if actor.role == RoleCode::Rep && !is_owner {
                 obj.remove("amount_cents");
-                obj.remove("amount_currency");
+                obj.remove("currency");
                 hidden.push("amount".into());
             }
         }
         "contract" => {
             if !can_view_field(actor, Field::ContractAmount) {
                 obj.remove("amount_cents");
-                obj.remove("amount_currency");
+                obj.remove("currency");
                 hidden.push("amount".into());
             }
         }
@@ -188,6 +188,20 @@ pub fn mask_entity_json(entity: &str, mut value: Value, actor: &Actor, owner_id:
         obj.insert("_hidden".into(), json!(hidden));
     }
     value
+}
+
+/// 写路径上「完全不可见」的字段：命中即静默忽略，并另记 `audit(result=denied)`。
+/// 与 `mask_entity_json` 的移除口径一致；「部分掩码」（如 rep 看税号尾 4 位）不在此列，
+/// 因为写入完整新值是合法操作。`owner_id` 用于 rep 看他人商机金额时的隐藏判定。
+pub fn hidden_write_fields(entity: &str, actor: &Actor, owner_id: &Id) -> &'static [&'static str] {
+    match entity {
+        "account" if !can_view_field(actor, Field::AccountInternalNote) => &["internal_note"],
+        "opportunity" if !can_view_field(actor, Field::OpportunityAmount) || (actor.role == RoleCode::Rep && owner_id != &actor.user_id) => {
+            &["amount_cents", "currency"]
+        }
+        "contract" if !can_view_field(actor, Field::ContractAmount) => &["amount_cents", "currency"],
+        _ => &[],
+    }
 }
 
 // ---------------------------------------------------------------------------

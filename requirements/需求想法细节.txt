@@ -1,0 +1,637 @@
+# 需求规格 R — Windows 桌面 B2B CRM（v0.1 需求与模型冻结版）
+
+# 我的需求想法
+想法总纲：「想做一个 Windows 端的 CRM 客户管理程序，包含 UI、数据库、业务逻辑库、数据分析整理等 CRM 该有的功能。」
+
+想法细节如下：
+> 本规格介绍了「系统是什么」，不介绍「怎么排着做」。技术选型结论仅存于附录 A。
+
+## 1 目标与非目标
+
+**目标（可判定）**
+
+| 编号 | 目标 | 判定依据 |
+|---|---|---|
+| G1 | 在 Windows 桌面承载 5–30 名销售对客户/联系人/商机/合同/跟进记录的录入、变更、查询、留痕 | 12 类业务实体字段级可写；数据上限 10 万客户 / 30 万商机 / 200 万活动（5 年） |
+| G2 | 领域模型与业务逻辑不依赖 UI 与操作系统 | 6 个端口接口（仓储/通知/时钟/文件/身份/汇率）与 0 处 UI 内业务判断 |
+| G3 | 管理员可扩展字段与视图，不需改代码 | 12 种自定义字段类型 + 保存视图持久化 |
+| G4 | 分析层口径固定、可复算 | 10 项指标全部给出公式、时间窗、边界情况 |
+| G5 | 数据可整体迁出 | 全实体 CSV/JSON 导出；附件按内容哈希寻址，导出即可重建 |
+
+**非目标（本轮明确不做，且不得以任何附录形式变相纳入）**
+
+| 编号 | 不做 | 说明 |
+|---|---|---|
+| N1 | 邮件/短信群发、呼叫中心/CTI 集成 | 提醒仅应用内 + 系统托盘通知 |
+| N2 | 财务记账、开票、回款核销 | 合同只记金额与状态，不做凭证 |
+| N3 | 营销自动化流程编排、审批流引擎 | 合同审批为 3 段状态，不做可配置流程 |
+| N4 | BI 自助建模、数据仓库 | 分析层为固定指标 + 固定图表 |
+| N5 | 第三方 ERP 双向实时集成 | 仅 CSV 交换 |
+| N6 | Android/Linux 端实现 | 仅做「不能做死」的模型让步（见 §9） |
+
+**取舍对（交用户裁决，本规格按「推荐侧」写作）**
+
+| 冲突 | 左 | 右 | 推荐侧 | 理由 |
+|---|---|---|---|---|
+| T1 | 单机简单性（零部署） | 多人协作（需服务端） | 左 | C1/C3 未定协作强度；模型层用 row_version + change_log 保留右侧改造空间（§9） |
+| T2 | 字段自由扩展 | 查询性能 | 左，但限制条件 | 自定义字段可索引，但单次过滤最多 3 个自定义字段（BR-16） |
+| T3 | 全功能离线 | 冲突解决简单 | 左 | 本地库为唯一真相源；多端冲突用字段级合并 + 墓碑（§8、§9） |
+| T4 | 数据安全（加密/掩码） | 操作便捷 | 左 | 字段级可见性与库加密不可配置关闭 |
+
+---
+
+## 2 角色与核心场景
+
+**角色表**
+
+| 角色 | 数据范围 | 典型操作 | 硬限制 |
+|---|---|---|---|
+| 系统管理员 admin | 全公司 | 用户/角色/自定义字段/备份/审计查询/强制合并 | 不可查看明文密码；不可物理删审计 |
+| 销售总监 director | 全公司（team_tree） | 全部业务读写、导出、批量转交、共享视图 | 不可改自定义字段定义 |
+| 销售经理 manager | 本团队及子团队 | 团队内读写、转交、批量、建共享视图、查看团队金额 | 不可跨团队导出 |
+| 销售代表 rep | 本人负责 | 本人记录读写、本人视图、附件上传 | 不可删客户、不可改 owner、字段掩码（§5.3） |
+| 只读观察者 viewer | 全公司只读 | 读列表/详情、看图表 | 不可导出、不可见联系方式明文与金额（§5.3） |
+
+**主流程（6 条）**
+
+| 编号 | 流程 | 关键实体 |
+|---|---|---|
+| P1 | 客户建档：录入公司 → 去重校验 → 建联系人 → 指派 owner | E01/E02 |
+| P2 | 商机推进：建商机 → 阶段前进 → 记录活动 → 赢单/输单 | E03/E04/E08 |
+| P3 | 合同登记：商机转合同 → 明细行 → 状态生效 → 触发客户转「成交」 | E05/E06/E07 |
+| P4 | 跟进闭环：规则生成任务 → 提醒 → 完成/取消 → 回写 last_activity_at | E09/E08 |
+| P5 | 台账导入：映射 → 预检 → 提交 → 错误行回流修正 | E19/E20 |
+| P6 | 管道复盘：按视图筛选 → 指标计算 → 图表导出 | E17/E11 |
+
+**异常流（3 条）**
+
+| 编号 | 异常 | 处理归属 |
+|---|---|---|
+| E1 | 建档命中疑似重复，用户坚持新建 | BR-01 例外分支 |
+| E2 | 两名用户并发编辑同一客户 | BR-07 字段级合并 |
+| E3 | 导入中途脏数据/映射错误 | BR-09 中止与整批回滚 |
+
+---
+
+## 3 能力地图（模块 × 边界 × 实体 × 数据流）
+
+| 模块 | 做什么 | 不做什么 | 涉及实体 | 数据流方向 |
+|---|---|---|---|---|
+| M1 客户与联系人主数据 | 建档、去重、合并、分级、状态流转、层级（集团/子公司） | 不做客户门户、不做外部工商信息自动拉取 | E01/E02/E21 | 写 E01/E02；被 M2–M6 引用 |
+| M2 商机与阶段 | 阶段管理、金额/概率、停滞识别、赢输原因、阶段历史 | 不做报价单审批、不做产品配置器（CPQ） | E03/E04 | 引用 E01；产出给 M3 |
+| M3 合同与金额 | 合同头/明细行、状态机、到期提醒 | 不做开票、不做回款核销、不做电子签章 | E05/E06/E07 | 引用 E01/E03/E07；回写 M1 状态 |
+| M4 跟进活动与任务 | 活动记录、任务生成/完成、提醒与抑制 | 不做日历双向同步、不做邮件收发 | E08/E09 | 引用 E01/E02/E03/E05；回写 E01.last_activity_at |
+| M5 标签/分组/视图/搜索 | 标签、保存视图、条件过滤、关键词搜索 | 不做自然语言查询、不做跨实体全文索引引擎 | E10/E11(标签)/E17 | 读取全部业务实体 |
+| M6 附件与文档 | 内容哈希存储、引用计数、软删清理 | 不做在线预览编辑、不做 OCR | E11(附件) | 引用任意实体 |
+| M7 用户/角色/权限 | 账号、角色、数据范围、字段可见性 | 不做 AD/LDAP/SSO 集成 | E12/E13/E14 | 被全部模块引用 |
+| M8 自定义字段与布局 | 字段定义、类型校验、按角色可见、索引 | 不做页面拖拽设计器、不做公式字段 | E15/E16 | 扩展全部业务实体 |
+| M9 导入导出与治理 | 字段映射、预检、错误回流、整批回滚、导出掩码 | 不做增量 CDC、不做数据库直连 | E19/E20 | 写全部业务实体 |
+| M10 审计与留痕 | 操作日志、字段变更 diff、导出/合并/权限留痕 | 不做 SIEM 对接、不做日志外发 | E18 | 旁路记录全部写操作 |
+| M11 分析报表 | 10 指标 + 10 图表、缓存刷新、图表导出 | 不做自定义指标编辑器、不做预测算法 | 只读全部 | 单向读出 |
+| M12 系统设置与备份 | 备份/恢复、汇率表、免打扰时段、字典维护 | 不做高可用集群、不做异地容灾 | E12/E14 等 | 全局 |
+
+**统一数据流规则**：所有写入必须经 M7 鉴权 → M10 记审计 → 触发 M11 缓存失效；跨模块引用只允许「id 外键 + 端口接口」，禁止跨模块直接改对方表。
+
+---
+
+## 4 数据模型
+
+**实体总表（21 张，字段级明细见附录 B.1）**
+
+| 编号 | 实体 | 关键字段 | 归属 |
+|---|---|---|---|
+| E01 | 客户/公司 account | name, norm_name, domain, tax_no, status, owner_id, parent_id, merged_into_id | M1 |
+| E02 | 联系人 contact | account_id, name, mobile, email, is_primary, decision_role | M1 |
+| E03 | 商机 opportunity | account_id, stage, amount, probability, expected_close_date, actual_close_date | M2 |
+| E04 | 商机阶段历史 stage_history | opportunity_id, from_stage, to_stage, changed_at（只追加） | M2 |
+| E05 | 合同 contract | contract_no, account_id, amount, sign_date, status | M3 |
+| E06 | 合同明细行 contract_line | contract_id, product_id, qty, unit_price, amount | M3 |
+| E07 | 产品目录 product | name, code, category, list_price | M3 |
+| E08 | 活动/跟进 activity | type, account_id, contact_id, opportunity_id, occurred_at, result | M4 |
+| E09 | 任务提醒 task | title, due_at, remind_at, status, urgency, rule_key, related_* | M4 |
+| E10 | 标签 tag | name, scope, color | M5 |
+| E11 | 标签关联 tag_link | tag_id, entity_type, entity_id | M5 |
+| E12 | 用户 user | login, password_hash, role_id, team_id, manager_id, status | M7 |
+| E13 | 团队 team | name, parent_id, leader_id, path | M7 |
+| E14 | 角色 role | code, scope, permissions(json) | M7 |
+| E15 | 附件 attachment | entity_type, entity_id, content_hash, storage_key, storage_kind | M6 |
+| E16 | 自定义字段定义 custom_field_def | entity_type, field_key, data_type, required, visible_roles, indexed | M8 |
+| E17 | 自定义字段值 custom_field_value | field_def_id, entity_id, value_* | M8 |
+| E18 | 保存视图 saved_view | entity_type, filter_json, sort_json, columns_json, scope | M5 |
+| E19 | 审计日志 audit_log | action, entity_type, field_changes, result（只追加） | M10 |
+| E20 | 导入批次 import_batch | file_hash, mapping_json, total/ok/error_rows, status | M9 |
+| E21 | 导入错误行 import_row_error | batch_id, row_no, error_code, resolution | M9 |
+| E22 | 合并记录 merge_log | entity_type, target_id, source_ids, field_decision, undo_deadline | M1 |
+
+> 编号校正：共 22 张（E01–E22）。
+
+**关系与基数**
+
+| 关系 | 基数 | 约束 |
+|---|---|---|
+| account–contact | 1:N | 删除客户前必须无未终结商机 |
+| account–account | 1:N（parent_id） | 层级深度 ≤5，禁止环 |
+| account–opportunity | 1:N | — |
+| opportunity–stage_history | 1:N | 只追加，禁改禁删 |
+| opportunity–contract | 1:0..1 | 一份合同最多对应一个商机；一个商机可多份合同（补充协议） |
+| contract–contract_line | 1:N | 明细行金额合计须等于合同金额（差异 >0.01 阻断保存） |
+| 任意实体–attachment | N:M（多态） | entity_type ∈ 白名单 |
+| 任意实体–tag | N:M（经 tag_link） | 唯一(tag_id, entity_type, entity_id) |
+| role–user | 1:N | 一个用户仅一个角色 |
+| team–team | 1:N（树） | path 物化路径，用于 team_tree 数据范围 |
+| custom_field_def–custom_field_value | 1:N | 唯一(field_def_id, entity_id) |
+
+**状态机 A：客户状态（E01.status）**
+
+| 当前 | 允许迁往 | 禁止迁往 | 附加条件 |
+|---|---|---|---|
+| lead 线索 | active, churned | customer, dormant | 转 churned 需 loss_reason |
+| active 跟进中 | customer, dormant, churned | lead | →customer 需存在 effective 及以上合同（BR-05） |
+| customer 成交 | dormant, churned, active | lead | →churned 需 churn_reason |
+| dormant 沉睡 | active, churned | customer | 唤醒需 reason；12 个月无活动自动打 archived_at |
+| churned 流失 | active | customer, lead, dormant | 复活需 reason，且强制生成「复活确认」任务 |
+| merged（合并态） | — | 全部 | 由合并产生，只读，不可迁出 |
+
+**状态机 B：商机阶段（E03.stage）**
+
+| 当前 | 允许迁往 | 禁止迁往 | 附加条件 |
+|---|---|---|---|
+| S0 初步接触 | S1, S2, S3, L | W | 跳级前进需 reason；amount 可为 0 |
+| S1 需求确认 | S0, S2, S3, W, L | — | 后退需 reason 并清空 actual_close_date |
+| S2 方案报价 | S0, S1, S3, W, L | — | →W 需 amount>0 |
+| S3 商务谈判 | S0, S1, S2, W, L | — | →W 需 amount>0 且 expected_close_date 非空 |
+| W 赢单 | —（撤销除外） | 任意阶段, L | 撤销限管理员且距变更 ≤24h，撤销后回 S3 并留审计 |
+| L 输单 | —（撤销除外） | 任意阶段, W | →L 必填 win_loss_reason；撤销规则同 W |
+| 任意 | 相邻前一级 | 跨级后退（须 reason） | 每次迁移写 E04 |
+
+**状态机 C：合同（E05.status）**：draft → pending_approval →（驳回回 draft | effective）→ performing →（completed | terminated）。禁止 draft→performing、pending_approval→performing、completed→任意、terminated→任意；terminated 仅允许自 effective/performing 迁出，且必填 terminate_reason。
+**状态机 D：任务（E09.status）**：open →（done | cancelled | expired）；done 可在 24h 内由本人撤销回 open；expired 由 due_at+3 天自动置位，不可回 open。
+**状态机 E：导入批次（E20.status）**：pending → running →（committed | failed）；failed → rolled_back（回滚已写入块）。
+
+**软删除 / 归档 / 合并策略**
+
+| 策略 | 规则 |
+|---|---|
+| 软删除 | 全部业务实体置 deleted_at；软删记录不进列表/搜索/统计；回收站仅管理员与 owner 可见；30 天内可恢复，之后物理删除，但 E18/E22 保留 |
+| 引用保护 | 被商机/合同/活动引用的客户与联系人禁止物理删除，仅可软删或合并 |
+| 归档 | status ∈ {dormant, churned} 且 12 个月无活动 → archived_at 置位，整体只读；owner 或管理员可解锁 |
+| 合并范围 | 仅 E01/E02/E10 支持合并；源记录 status=merged、merged_into_id 指向目标、全部引用重指向目标、7 天内可撤销（BR-02） |
+| 唯一约束与软删 | 所有唯一索引均为「条件唯一」：WHERE deleted_at IS NULL |
+
+---
+
+## 5 权限与共享模型
+
+**符号**：C 建｜R 读｜U 改｜D 删（软）｜X 导出｜B 批量｜F 配置
+
+| 模块 | admin | director | manager | rep | viewer |
+|---|---|---|---|---|---|
+| M1 客户/联系人 | CRUDXB | CRUDXB | CRUDXB(团队) | CRUX(本人) | R |
+| M2 商机 | CRUDXB | CRUDXB | CRUDXB(团队) | CRUX(本人) | R |
+| M3 合同/产品 | CRUDXB F(产品) | CRUDXB | CRUX(团队) | CRUX(本人，金额掩码) | R(金额掩码) |
+| M4 活动/任务 | CRUDXB | CRUDXB | CRUDXB | CRUD(本人) | R |
+| M5 标签/视图/搜索 | CRUDXB | CRUDXB | CRUDB(共享视图) | CRU(私有视图) | R |
+| M6 附件 | CRUDXB | CRUDXB | CRUDXB | CRU(本人记录) | R(仅列表名，可下载否见 5.3) |
+| M7 用户/角色 | CRUDF | R | R(团队) | — | — |
+| M8 自定义字段 | CRUDF | RF | R | — | — |
+| M9 导入导出 | CRUXB | CRUXB | CRUX(团队) | CX(本人视图) | — |
+| M10 审计 | R X | R X(本公司) | R(团队) | R(本人操作) | — |
+| M11 分析 | R X | R X | R X(团队) | R(本人) | R |
+| M12 设置/备份 | CRUDF | R | — | — | — |
+
+**数据归属与转交**
+
+| 规则 | 内容 |
+|---|---|
+| 归属字段 | 每实体必带 owner_id + team_id（由 owner 的 team 派生，不可手填） |
+| 数据范围 | self（owner_id=当前用户）／team（team_id=本团队或子团队）／team_tree／all；由 E14.scope 决定 |
+| 转交条件 | 目标用户须与转交人同团队，或转交人 scope ≥ team_tree；跨团队转交仅 director/admin |
+| 转交连带 | 客户有未终结商机时，提示是否连带转交商机；不连带则原 owner 保留并生成「协作确认」任务 |
+| 离职转交 | user.status→disabled 时，名下记录进入 7 天待转交池，逾期自动转给 manager；商机强制连带 |
+| 共享视图 | scope=team/all 的视图仅 manager+ 可建；视图不改变数据权限，只保存过滤条件 |
+
+**字段级可见性（V4 关键格）**
+
+| 字段 | admin | director | manager | rep | viewer | 掩码方式 |
+|---|---|---|---|---|---|---|
+| account.tax_no 税号 | 全 | 全 | 全 | 后 4 位 | 全掩码 | `********1234` |
+| contact.mobile 手机 | 全 | 全 | 全 | 全（仅本人负责客户）/ 后 4 位（其他） | 全掩码 | 同上 |
+| opportunity.amount 金额 | 全 | 全 | 全（团队） | 全（本人） | 掩码 | 显示「—」 |
+| contract.amount 合同额 | 全 | 全 | 全（团队） | 掩码 | 掩码 | 显示「—」 |
+| account.internal_note 内部备注 | 全 | 全 | 全 | 不可见 | 不可见 | 字段不渲染 |
+| E15.is_internal 附件 | 全 | 全 | 全 | 不可见 | 不可见 | 列表不出现 |
+| 自定义字段 | 由 E15.visible_roles 决定（默认：创建者角色 + admin） | | | | | 不可见即不渲染且 API 不返回 |
+| 导出 | 掩码在后端裁剪，前端只收裁剪后数据；viewer 禁止导出联系方式与金额 |
+
+**审计留痕范围**
+
+| 类别 | 记录内容 | 留存 |
+|---|---|---|
+| 认证 | 登录/失败/锁定/解锁、密码变更 | 1 年 |
+| 权限 | 角色变更、scope 变更、字段可见性变更、自定义字段定义变更 | 5 年 |
+| 数据 | 创建/更新（字段级 before-after）/软删/恢复/合并/撤销合并 | 字段变更 180 天；金额与状态变更 5 年 |
+| 出口 | 导出（条件+行数+字段集）、导入（文件哈希+批次）、批量操作（id 清单） | 3 年 |
+| 审计自身 | 只追加，无 U/D 权限；查询行为本身也记一条 | 同数据类 |
+
+---
+
+## 6 业务规则（条件 → 动作 → 例外）
+
+| 编号 | 条件 | 动作 | 例外 |
+|---|---|---|---|
+| BR-01 客户去重 | 新建或导入 account，且满足任一：norm_name 完全相等／domain 非空且相等／tax_no 非空且相等／(phone 相等 且 name 相似度≥0.85) | 阻止直接落库，进入「疑似重复」队列，返回候选（按命中键数降序，最多 10 条），用户三选一：合并到已有／新建并标记 override／取消 | admin 可强制新建，必填 reason；导入批次按 BR-08 的 update 模式走更新而非新建 |
+| BR-02 合并 | 用户确认 A←B（目标 A，源 B） | 逐字段裁决（默认保留 A 的非空值，冲突字段由用户点选）；E02/E03/E05/E08/E15/E17/E11 的引用重指向 A；B 置 merged 只读；写 E22，undo_deadline=now+7d | B 名下存在 stage∉{W,L} 的商机时，商机 owner 保持原 owner 并生成「归属确认」任务；超过 7 天不可撤销；已合并记录不可再作为源 |
+| BR-03 提醒触发 | task.status=open 且 remind_at ≤ now 且 rule_key 在抑制窗口外 | 发系统托盘通知 + 站内提醒条目，写 audit（action=notify） | 落在免打扰时段（默认 20:00–08:00 与周六日）顺延至下一工作时段起点；同一 rule_key 24h 内只提醒 1 次；任务已 done/cancelled/expired 不提醒 |
+| BR-04 商机停滞 | stage∈{S1,S2,S3} 且 now−stage_entered_at > 阈值（S1=14d, S2=21d, S3=14d） | 置 is_stale=true，为 owner 生成任务（rule_key=`stale:{opp_id}:{stage}`，urgency=normal） | 阈值按阶段可配置；amount=0 或 stage 被冻结（frozen=true）时不生成；同一商机同一阶段只生成一次 |
+| BR-05 客户状态自动流转 | 合同 status→effective 且该 account.status=active | account.status→customer，source=system，写状态历史 | account 已是 churned 时不自动改，改为生成「客户复活确认」任务；合同 amount≤0 或为空时不触发 |
+| BR-06 赢单校验 | stage→W | 阻断条件：amount≤0 或 expected_close_date 为空；放行后 actual_close_date=now，写 E04，重算 M11 缓存 | admin 可豁免 amount 校验并写 reason；W 需 win/loss 原因时为空则置「未填写」并计入缺失率，不阻断 |
+| BR-07 并发编辑 | 提交更新时 row_version ≠ 库中值 | 拒绝提交，返回字段级 diff（本次 vs 现状），用户选「覆盖／放弃／逐字段保留」；选定后 row_version+1 | 变更字段集不相交时自动字段级合并，不报冲突；附件与审计不参与版本校验；离线同步冲突走 §8 同规则 |
+| BR-08 导入 | 上传 CSV/XLSX ≤5 万行 | 三段：①映射（列→字段，必填校验）②预检 dry_run 只产出 E21 不写库 ③提交按 5000 行/块单事务写入 | 重复键按用户策略 skip/update/create；update 只覆盖映射中的字段，永不覆盖 owner_id/status/created_at；任一块失败整批 rolled_back |
+| BR-09 错误回流 | 预检或提交产生错误行 | 导出 errors.csv（原始行+error_code+message+建议修正值），保留原文件 SHA-256 | 错误行 >总数 50% 时中止并只提示检查映射，不写库；同一文件哈希 24h 内重复提交提示复用上次映射 |
+| BR-10 批量边界 | 列表勾选 N 条执行改 owner／加标签／改状态／软删 | N≤200 同步执行并返回逐条结果；N>200 转后台作业，显示进度与失败清单 | 勾选集含当前用户数据范围外记录 → 整批拒绝并列出越权 id；批量改 owner 要求目标用户同团队或有 team_tree；批量软删跳过被引用记录并报告跳过原因 |
+| BR-11 搜索 | 关键词长度 ≥1 | 在 name/norm_name/phone/email/contact.name/contract_no 上前缀+包含匹配；排序=命中字段权重 + last_activity_at 降序；返回前 50 条 | 单字符查询仅前缀匹配（避免全表扫描）；耗时达 500 ms 降级为仅前缀并提示；无结果显示「按标签/自定义字段精确查询」入口 |
+| BR-12 保存视图 | 用户保存 filter/sort/columns | 持久化 E18；私有视图仅本人可见；共享视图 scope=team/all | 视图引用的自定义字段被删除 → 视图置 invalid，打开时提示重建；视图列含无权字段时该列自动剔除 |
+| BR-13 导出 | 触发导出 | 按当前视图列+过滤导出 CSV(UTF-8 BOM)/XLSX；字段级掩码在服务层裁剪 | 单次 >5 万行需 admin 二次确认并写 audit；viewer 不可导出；导出文件不含附件二进制，只含 storage_key |
+| BR-14 附件 | 上传文件 | 计算 SHA-256，已存在则只建引用不重复存储；storage_key=hash，保留原名 | 单文件 >200 MB 拒绝；同名不同内容并存；软删后 7 天且无引用才物理清理 |
+| BR-15 提醒抑制 | 同一 owner 24h 内已收 ≥20 条系统提醒 | 合并为 1 条摘要（含条数与最早 3 条标题） | 商机赢单/合同到期/权限变更类不参与合并 |
+| BR-16 自定义字段过滤 | 查询条件含自定义字段 | 仅允许对 indexed=true 的字段做过滤，单次过滤最多 3 个自定义字段 | 超出时返回「请减少自定义字段条件」并给可用字段清单；枚举与日期类型不受 3 个限制约束外的额外放开需配置 |
+
+---
+
+## 7 分析层
+
+**指标字典（时间窗默认：自然日/周/月/自定义区间；时区 Asia/Shanghai）**
+
+| 编号 | 指标 | 公式 | 时间窗口径 | 数据来源 | 边界情况 |
+|---|---|---|---|---|---|
+| M-01 | 新增客户数 | count(account) | created_at ∈ 窗 | E01 | 合并产生的源记录不计；导入创建的单独标注 source=import；跨窗按 created_at 归属一次 |
+| M-02 | 活跃客户数 | count(distinct account_id) | 窗内存在 activity.occurred_at | E08 | 系统生成（source=system）的活动不计；同客户多次只计 1 |
+| M-03 | 管道金额 | Σ opportunity.amount，stage∈{S0–S3} | expected_close_date ∈ 窗 | E03 | amount=0 计入 0 并单列「未填金额商机数」；多币种按窗口末日汇率折算（汇率表手工维护） |
+| M-04 | 加权管道额 | Σ amount × probability/100 | 同 M-03 | E03 | probability 缺省按阶段 S0=10/S1=25/S2=50/S3=75，手工覆盖值优先；覆盖值 >100 或 <0 视为脏数据并计 1 条告警 |
+| M-05 | 赢单率 | count(stage=W) ÷ count(stage∈{W,L}) | actual_close_date ∈ 窗 | E03 | 分母为 0 显示「—」不显示 0%；窗口归属用 actual_close_date 而非 created_at |
+| M-06 | 平均销售周期（天） | avg(actual_close_date − created_at) over W | 同 M-05 | E03 | 排除 actual_close_date<created_at 的脏数据并上报条数；结果四舍五入到整日 |
+| M-07 | 签单额 | Σ contract.amount，status∈{effective,performing,completed} | sign_date ∈ 窗 | E05 | terminated 剔除；同 contract_no 去重；币种折算同 M-03 |
+| M-08 | 平均客单价 | M-07 分子 ÷ count(distinct account_id)（有上述合同者） | 同 M-07 | E05 | 一客户多合同合并计 1 单；同一客户同期签约与续签不合并计数 |
+| M-09 | 阶段停留天数（中位数） | median(阶段退出时间 − 进入时间)，按 stage 分组 | 窗内发生迁移的商机 | E04 | 未结束阶段用 now 计算并标注「进行中」；中位数取 p50，偶数样本取中间两值均值 |
+| M-10 | 跟进及时率 | count(task 完成且 completed_at ≤ due_at) ÷ count(task 进入 done/cancelled/expired 且 due_at ∈ 窗) | due_at ∈ 窗 | E09 | 手工取消不计入分母；补录活动（occurred_at 比 created_at 早 >7 天）标记「补录」，按 created_at 判定 |
+| M-11 | 客户流失率 | count(窗内 status→churned) ÷ 期初活跃客户数 | 窗起点状态快照 | E01 + E18(状态历史需扩展) | 期初=窗口首日 00:00 时 status∈{active,customer}；合并导致的 churned 不计 |
+| M-12 | 数据完整率 | count(记录满足必填业务字段+≥1 联系方式) ÷ count(全部未删记录) | 当前快照 | E01/E02 | 自定义必填字段计入分子分母判定；viewer 看到的完整率与 admin 一致（掩码不影响判定） |
+
+> M-11 依赖客户状态历史，模型层以 E18 审计日志的 status 变更记录实现，不新增表。
+
+**图表清单**
+
+| 编号 | 图表 | 类型 | 维度 | 度量 |
+|---|---|---|---|---|
+| C-01 | 管道漏斗 | 漏斗 | stage | 商机数、M-03 |
+| C-02 | 阶段停留分布 | 箱线 | stage | M-09 |
+| C-03 | 赢/输原因分布 | 横向条形 | win_loss_reason | 商机数、金额 |
+| C-04 | 新增客户趋势 | 折线 | 日/周/月 | M-01 |
+| C-05 | 活跃客户趋势 | 折线 | 日/周/月 | M-02 |
+| C-06 | 销售业绩排行 | 条形（Top 10） | owner | M-07 |
+| C-07 | 跟进及时率趋势 | 折线 | 周/月 | M-10 |
+| C-08 | 客户分级分布 | 饼/环 | level | 客户数 |
+| C-09 | 行业分布 | 条形 | industry | 客户数、M-07 |
+| C-10 | 数据质量看板 | 卡片 + 条形 | — | M-12、重复候选数、脏数据条数 |
+
+**刷新与导出**：打开面板即算（缓存 5 分钟内复用，超时重算）；任一相关实体写入触发对应指标缓存失效；图表可导出 PNG，底层数据可导出 CSV（受 §5.3 掩码约束）；所有图表点击下钻到列表视图并带上同等过滤条件。
+
+---
+
+## 8 非功能指标（量化）
+
+| 类别 | 指标 | 目标值 | 条件 |
+|---|---|---|---|
+| 性能 | 客户列表首屏（默认 50 行） | ≤1.5 s（P95） | 1 万客户、本地库、SSD、冷缓存 |
+| 性能 | 关键词搜索 | ≤500 ms（P95） | 10 万 account + 20 万 contact |
+| 性能 | 表单保存 | ≤300 ms（P95） | 含审计写入 |
+| 性能 | 导入 5 万行 | ≤10 min | 含预检 + 提交，4 列映射，无外键查找 |
+| 性能 | 报表计算 | ≤2 s | 10 万客户 / 30 万商机 / 5 年数据 |
+| 性能 | 启动至可操作 | ≤5 s | 首次登录后 |
+| 容量 | 单库上限 | 10 万客户 / 30 万商机 / 200 万活动 / 附件 200 GB | 超出后导入拒绝并提示归档 |
+| 并发 | 单机模式 | 1 进程 | 多开检测：第二个实例只读并提示 |
+| 并发 | C/S 模式 | ≥20 并发写，无死锁 | 乐观锁重试≤3 次 |
+| 离线 | 可用范围 | 全部业务功能离线可用；本地库为唯一真相源 | 仅汇率表与时钟可依赖外部 |
+| 同步 | 冲突策略 | 记录级乐观锁（row_version）+ 字段级不相交自动合并；删除用墓碑（deleted_at + change_log op=delete） | 冲突未决时保留双方值于 conflict 表，UI 强制裁决 |
+| 备份 | RPO / RTO | RPO ≤24 h（开启增量日志后 ≤15 min）；RTO ≤4 h | 每日全量 + 每小时增量；备份文件 AES-256 加密 |
+| 恢复 | 验证 | 恢复后校验行数与最新 audit 序号一致 | 差异即报错并保留原库 |
+| 加密 | 静态数据 | 库文件 AES-256 页级加密；附件 AES-256-GCM；密钥由 Windows DPAPI 保护 | 密钥不落盘明文；更换机器需导出恢复码 |
+| 密码 | 策略 | Argon2id（m=64 MB, t=3, p=4）；长度 ≥12；90 天轮换可配置；5 次失败锁 15 min | 首登强制改密；不可复用最近 3 次 |
+| 审计 | 留存 | 认证 1 年 / 数据变更 180 天 / 金额与状态 5 年 / 导出 3 年 | 超期归档为只读压缩包，不可改 |
+| 国际化 | 范围 | zh-CN 首发，en-US 预留；日期存 ISO-8601，显示按 locale；金额 dec(18,2)+currency 分离存储 | 文案外置资源文件，禁止硬编码 |
+| 可维护性 | 扩展点 | 6 个：导入解析器、图表渲染器、提醒渠道、去重匹配器、权限策略、指标计算器 | 均为接口实现注册，不改核心代码 |
+| 可维护性 | 自定义字段 | 12 种类型；单实体上限 50 个；索引字段上限 8 个 | 超限拒绝并提示 |
+
+---
+
+## 9 平台与多端演进
+
+**(a) Windows 首发形态**：见附录 A（3 个候选 + 取舍标准 + 切换成本）。正文不拍定。
+
+**(b) 「现在不做但不能做死」清单（3 条，逐条落到具体让步）**
+
+| 编号 | 让步对象 | 今天必须遵守的具体规则 | 若不让路的返工代价 |
+|---|---|---|---|
+| K1 | 文件与路径 | 业务表禁止出现任何绝对路径。附件只存 `content_hash` + `storage_key`（逻辑键，如 `blob/ab/cd/abcd…`）+ `storage_kind ∈ {local_blob, remote_blob}`；导出模板只存模板定义 JSON，不存文件路径；备份只存相对根 + 清单 | Linux/Android 迁移需重写 E15 并回溯全量附件建立新映射，历史断链无法自动修复，只能人工重挂 |
+| K2 | UI 与逻辑解耦 | 领域层不引用任何 UI 类型；UI 只调用应用服务；禁在 UI 事件内写 SQL 或业务判断；6 个端口（仓储/通知/时钟/文件/身份/汇率）由宿主注入；所有金额与日期计算在领域层 | Android 端需重写全部业务逻辑，双端行为漂移（同一商机在两端算出不同加权额），且无法用同一套规则做数据校验 |
+| K3 | 同步协议与标识 | 全部业务表带 `updated_at`、`row_version`、`origin_device_id`、`deleted_at`（墓碑）；主键由客户端生成 ULID（禁自增/禁数据库序列）；独立 `change_log(seq, entity, entity_id, op, payload_hash, device_id, at)` 只追加；删除必须写墓碑，禁物理删除业务行 | 若按单机 last-write-wins 设计，接入服务端时无法判定「删除 vs 未同步新增」，需重做删除语义、补主键、补变更日志，且历史数据无法还原删除来源 |
+
+**(c) 多端数据契约（今天即固定，避免返工）**：跨端交换一律走「实体 + 字段 + 值 + row_version + 时间戳」的增量包，禁止传 UI 结构；附件跨端只传 storage_key 与 hash，由各端自行解析本地存储；字段级权限在同步层裁剪（不可见字段不出现在增量包中）。
+
+---
+
+## 10 风险与未决项
+
+| 编号 | 风险/未决 | 触发条件 | 影响面 | 当前处理 |
+|---|---|---|---|---|
+| R1 | 多人协作强度未知 | 30 人共用一套数据 | 单机 SQLite 无法通过共享目录并发写 | 模型层已留 row_version + change_log；部署形态见 Q1 |
+| R2 | 去重阈值误判 | norm_name 相似度高但实为不同法人 | 错误合并导致引用重指向 | 合并 7 天可撤销；override 需 reason；合并前强制展示候选差异 |
+| R3 | 字段级权限 × 离线 | 离线缓存含无权字段 | 越权泄露 | 同步层裁剪 + 本地库按角色分表视图（§9c） |
+| R4 | Android 端范围未定 | 若要求全功能编辑 | 同步协议粒度与冲突 UI 复杂度上升 | 默认按「外勤录入（客户/活动/任务）」设计，见 Q8 |
+| R5 | 多币种汇率缺失 | 汇率表未维护 | M-03/M-07 汇总不可信 | 汇率缺失时该币种单独列出，不并入合计 |
+| R6 | 导入源无唯一编号 | Excel 台账重名/重号 | 去重键失效，产生大量重复 | 预检强制输出重复候选清单，人工复核后提交 |
+| R7 | 审计留存与外部合规冲突 | 合规要求 >5 年 | 需外置归档 | 归档包为只读加密文件，可延长保留 |
+| R8 | 状态机与业务实际不符 | 客户存在「暂停合作」等中间态 | 状态机需扩展枚举 | 中间态先用标签 + dormant 承载，枚举扩展需版本化迁移 |
+
+---
+
+## 附录 A 可回退技术草案（候选方案，非结论）
+
+| 维度 | A1：.NET 8 + WPF + SQLite（本地优先） | A2：Tauri 2（Rust 核心 + WebView2/React）+ SQLite | A3：WinUI 3 客户端 + ASP.NET Core 服务 + PostgreSQL |
+|---|---|---|---|
+| 形态 | 单进程桌面，应用服务进程内 | 单进程桌面，Rust 领域库 + WebView 渲染 | 客户端/服务端分离，单机时服务随客户端自启 |
+| 离线 | 天然全离线 | 天然全离线 | 需本地缓存层才能离线 |
+| 多人协作改造 | 需替换仓储实现为远程 API | 同 A1 | 零改造 |
+| Linux 演进 | 领域层可复用，UI 需换 Avalonia 重写 | UI 与领域层均可复用（同一套代码编译三端） | 客户端需重写，服务端复用 |
+| Android 演进 | 领域层可复用，需另建 UI 与本地库 | 同一 Rust 库编译到 Android，UI 复用 | 通过 HTTP API 接入，客户端重写 |
+| 关键风险 | 仅 Windows UI 栈；XAML 大数据表格需虚拟化 | 依赖系统 WebView2 组件；Rust + TS 双栈技能要求 | 单机安装需服务进程与端口，部署复杂度上升 |
+| 迁移成本（定性） | 低（单机）→ 高（C/S） | 低 | 中（需部署服务） |
+
+**取舍标准（权重为 [假设]，需用户裁决）**
+
+| 标准 | 权重 | A1 | A2 | A3 |
+|---|---|---|---|---|
+| 三端代码复用率 | 30% | 中（领域层复用） | 高 | 低（仅服务端复用） |
+| 离线可用性 | 25% | 高 | 高 | 中 |
+| 单机安装复杂度 | 20% | 低 | 低 | 高 |
+| 多人协作改造成本 | 15% | 中 | 中 | 低 |
+| 团队技能匹配 | 10% | 中 | 低 | 中 |
+
+**切换成本（以「需重写的层 + 数据动作」表述，不给工期）**
+
+| 从 → 到 | 需重写 | 数据动作 |
+|---|---|---|
+| A1 → A2 | UI 层全量、应用服务宿主 | 库结构不变（SQLite→SQLite）；附件 storage_key 不变 |
+| A1 → A3 | 仓储实现改为远程、加缓存层与冲突 UI | 需 ETL 到 PostgreSQL；ULID 主键可直接迁移 |
+| A2 → A1 | UI 层全量 | 库结构不变 |
+| 任意 → 任意 | 领域层可保留（K2 已保证不依赖 UI） | change_log 保留，可重放 |
+
+---
+
+## 附录 B 明细与假设台账
+
+### B.0 公共列（适用于 E01–E03、E05–E17、E19–E22）
+
+| 字段 | 类型 | 必填 | 唯一 | 默认 | 约束 |
+|---|---|---|---|---|---|
+| id | str(26) ULID | 是 | 是 | 客户端生成 | 主键，禁自增 |
+| created_at | dt(tz) | 是 | 否 | now() | 不可改 |
+| created_by | ref(E12) | 是 | 否 | 当前用户 | 系统写入用 system |
+| updated_at | dt(tz) | 是 | 否 | now() | 每次更新刷新 |
+| updated_by | ref(E12) | 是 | 否 | 当前用户 | — |
+| row_version | int | 是 | 否 | 1 | 每次更新 +1，乐观锁 |
+| origin_device_id | str(36) | 是 | 否 | 本机 | 多端溯源 |
+| deleted_at | dt(tz) | 否 | 否 | null | 软删标记 |
+
+E04、E18 为只追加表，仅含 id、业务列、at、actor_id，无 updated/row_version/deleted_at。
+
+### B.1 逐实体字段表
+
+**E01 account 客户/公司**
+
+| 字段 | 类型 | 必填 | 唯一 | 默认 | 约束/枚举 |
+|---|---|---|---|---|---|
+| name | str(200) | 是 | 否 | — | 长度 2–200 |
+| norm_name | str(200) | 是 | 是（条件） | 派生 | 去空白/全半角统一/去「有限公司」等后缀/小写 |
+| short_name | str(50) | 否 | 否 | null | — |
+| domain | str(120) | 否 | 是（条件，非空） | null | 只存主机名，去 www |
+| tax_no | str(32) | 否 | 是（条件，非空） | null | 15–20 位字母数字 |
+| industry | enum | 是 | 否 | 其他 | 制造/信息技术/批发零售/建筑/医药/金融/教育/政府/其他 |
+| scale | enum | 否 | 否 | null | 1-50/51-200/201-1000/1000+ |
+| province / city | str(30) | 否 | 否 | null | 取自字典表 |
+| phone | str(32) | 否 | 否 | null | 允许 `-` |
+| email | str(120) | 否 | 否 | null | 格式校验 |
+| address | str(300) | 否 | 否 | null | — |
+| source | enum | 是 | 否 | 自建 | 自建/Excel导入/转介绍/展会/官网/电话/其他 |
+| level | enum | 是 | 否 | C | A/B/C/D |
+| status | enum | 是 | 否 | lead | lead/active/customer/dormant/churned/merged |
+| owner_id | ref(E12) | 是 | 否 | 当前用户 | 必须 active |
+| team_id | ref(E13) | 是 | 否 | 派生自 owner | 不可手填 |
+| parent_id | ref(E01) | 否 | 否 | null | 层级 ≤5，禁环 |
+| merged_into_id | ref(E01) | 否 | 否 | null | 仅 status=merged 时非空 |
+| internal_note | text | 否 | 否 | null | 字段级可见（§5.3） |
+| last_activity_at | dt(tz) | 否 | 否 | null | 由 M4 回写 |
+| next_follow_at | dt(tz) | 否 | 否 | null | 由未完成任务最小 due_at 派生 |
+| archived_at | dt(tz) | 否 | 否 | null | 归档标记 |
+| loss_reason / churn_reason | str(120) | 否 | 否 | null | 状态迁移时必填 |
+
+**E02 contact 联系人**
+
+| 字段 | 类型 | 必填 | 唯一 | 默认 | 约束/枚举 |
+|---|---|---|---|---|---|
+| account_id | ref(E01) | 是 | 否 | — | 目标客户未删 |
+| name | str(60) | 是 | 否 | — | — |
+| title / dept | str(60) | 否 | 否 | null | — |
+| mobile | str(32) | 否 | 是（条件） | null | 11 位手机格式或含国际区号 |
+| phone | str(32) | 否 | 否 | null | — |
+| email | str(120) | 否 | 是（条件） | null | 格式校验 |
+| wechat | str(64) | 否 | 否 | null | — |
+| is_primary | bool | 是 | 部分唯一 | false | 每客户最多 1 个 true |
+| decision_role | enum | 是 | 否 | 未知 | 决策者/影响者/使用者/守门人/未知 |
+| birthday | date | 否 | 否 | null | — |
+| status | enum | 是 | 否 | active | active/left/invalid/merged |
+| last_contact_at | dt(tz) | 否 | 否 | null | 由活动回写 |
+
+**E03 opportunity 商机**
+
+| 字段 | 类型 | 必填 | 唯一 | 默认 | 约束/枚举 |
+|---|---|---|---|---|---|
+| code | str(32) | 是 | 是 | 规则生成 `OPP-yyyyMMdd-####` | — |
+| name | str(200) | 是 | 否 | — | — |
+| account_id | ref(E01) | 是 | 否 | — | — |
+| stage | enum | 是 | 否 | S0 | S0/S1/S2/S3/W/L |
+| amount | dec(18,2) | 是 | 否 | 0 | ≥0；→W 时须 >0 |
+| currency | enum | 是 | 否 | CNY | CNY/USD/EUR |
+| probability | int | 否 | 否 | 阶段默认 | 0–100；覆盖值优先 |
+| expected_close_date | date | 是 | 否 | 本月末 | →W 时非空 |
+| actual_close_date | date | 否 | 否 | null | 仅 W/L 有值，且 ≥created_at |
+| win_loss_reason | enum | 否 | 否 | null | 价格/功能/关系/交付/预算/取消/其他 |
+| competitor | str(120) | 否 | 否 | null | — |
+| owner_id / team_id | ref | 是 | 否 | 派生 | — |
+| source | enum | 是 | 否 | 自建 | 自建/导入/转介绍/其他 |
+| stage_entered_at | dt(tz) | 是 | 否 | now() | 阶段迁移时刷新 |
+| is_stale / frozen | bool | 是 | 否 | false | 由 BR-04 置位；frozen 抑制提醒 |
+| stage_weight | int | 否 | 否 | 派生 | 用于 M-04 的默认概率快照 |
+
+**E04 stage_history（只追加）**：id, opportunity_id(必填), from_stage(enum, 首条为 null), to_stage(必填), amount_at_change(dec), probability_at_change(int), reason(text, 跳级/后退必填), changed_by, changed_at。
+
+**E05 contract 合同**
+
+| 字段 | 类型 | 必填 | 唯一 | 默认 | 约束/枚举 |
+|---|---|---|---|---|---|
+| contract_no | str(40) | 是 | 是 | 规则生成 | 允许手工改，改后留审计 |
+| title | str(200) | 是 | 否 | — | — |
+| account_id | ref(E01) | 是 | 否 | — | — |
+| opportunity_id | ref(E03) | 否 | 否 | null | 关联商机 |
+| amount | dec(18,2) | 是 | 否 | 0 | = 明细行合计（差 >0.01 阻断） |
+| currency | enum | 是 | 否 | CNY | — |
+| sign_date | date | 是 | 否 | 今天 | 不得晚于 today+1 年 |
+| start_date / end_date | date | 是 | 否 | 派生 | end ≥ start |
+| status | enum | 是 | 否 | draft | draft/pending_approval/effective/performing/completed/terminated |
+| payment_terms | enum | 是 | 否 | 一次性 | 一次性/分期/里程碑 |
+| terminate_reason | str(120) | 否 | 否 | null | terminated 时必填 |
+| attachment_id | ref(E15) | 否 | 否 | null | 扫描件 |
+
+**E06 contract_line**：id, contract_id(是), seq(int, 唯一于合同内), product_id(ref E07, 否), item_name(str200, 是), qty(dec(18,3), 是, >0), unit_price(dec(18,2), 是, ≥0), discount_rate(dec(5,2), 是, 默认 0, 0–100), amount(dec(18,2), 是, = qty×unit_price×(1−discount/100), 四舍五入 2 位)。
+
+**E07 product**：id, code(str32, 是, 唯一), name(str200, 是), category(enum: 硬件/软件/服务/订阅/其他, 是), list_price(dec(18,2), 是, ≥0), unit(str16, 是, 默认「套」), active(bool, 是, 默认 true), description(text, 否)。
+
+**E08 activity 活动/跟进**
+
+| 字段 | 类型 | 必填 | 唯一 | 默认 | 约束/枚举 |
+|---|---|---|---|---|---|
+| type | enum | 是 | 否 | 电话 | 电话/拜访/邮件/微信/会议/演示/其他 |
+| subject | str(200) | 是 | 否 | — | — |
+| account_id | ref(E01) | 是 | 否 | — | 必填（活动必须挂客户） |
+| contact_id | ref(E02) | 否 | 否 | null | 若填，须属同一客户 |
+| opportunity_id | ref(E03) | 否 | 否 | null | 若填，须属同一客户 |
+| contract_id | ref(E05) | 否 | 否 | null | 若填，须属同一客户 |
+| occurred_at | dt(tz) | 是 | 否 | now() | 允许补录；早于 created_at 7 天以上标「补录」 |
+| duration_min | int | 否 | 否 | null | 0–1440 |
+| content | text | 是 | 否 | — | 长度 ≤5000 |
+| result | enum | 是 | 否 | 待跟进 | 有效/无效/待跟进/已成交/已拒绝 |
+| next_action | text | 否 | 否 | null | — |
+| source | enum | 是 | 否 | 手工 | 手工/导入/系统生成 |
+
+**E09 task 任务提醒**
+
+| 字段 | 类型 | 必填 | 唯一 | 默认 | 约束/枚举 |
+|---|---|---|---|---|---|
+| title | str(200) | 是 | 否 | — | — |
+| type | enum | 是 | 否 | 回访 | 回访/报价/合同/内部/其他 |
+| due_at | dt(tz) | 是 | 否 | 今天 18:00 | — |
+| remind_at | dt(tz) | 否 | 否 | due_at−1h | ≤due_at |
+| status | enum | 是 | 否 | open | open/done/cancelled/expired |
+| urgency | enum | 是 | 否 | normal | low/normal/high |
+| owner_id | ref(E12) | 是 | 否 | 当前用户 | — |
+| related_type | enum | 是 | 否 | account | account/contact/opportunity/contract |
+| related_id | str(26) | 是 | 否 | — | 与 related_type 联查存在性 |
+| rule_key | str(64) | 否 | 否 | null | 规则生成时唯一标识，用于抑制去重 |
+| source | enum | 是 | 否 | 手工 | 手工/规则生成 |
+| completed_at | dt(tz) | 否 | 否 | null | done 时写入 |
+
+**E10 tag**：id, name(str40, 是, 唯一于 scope), scope(enum: account/contact/opportunity/contract/activity, 是), color(str7, 否, 默认 #6B7280, 格式 #RRGGBB), is_system(bool, 是, 默认 false)。
+**E11 tag_link**：id, tag_id(是), entity_type(enum 白名单, 是), entity_id(是), 唯一(tag_id, entity_type, entity_id)。
+
+**E12 user**
+
+| 字段 | 类型 | 必填 | 唯一 | 默认 | 约束/枚举 |
+|---|---|---|---|---|---|
+| login | str(64) | 是 | 是 | — | 字母数字下划线，3–64 |
+| display_name | str(60) | 是 | 否 | — | — |
+| email | str(120) | 是 | 是 | — | 格式校验 |
+| password_hash | str(255) | 是 | 否 | — | Argon2id 编码串 |
+| password_algo | enum | 是 | 否 | argon2id | argon2id/pbkdf2（兼容存量） |
+| must_change_pwd | bool | 是 | 否 | true | 首登与重置后为 true |
+| pwd_changed_at | dt(tz) | 是 | 否 | now() | 用于 90 天轮换 |
+| role_id | ref(E14) | 是 | 否 | rep | — |
+| team_id | ref(E13) | 是 | 否 | — | — |
+| manager_id | ref(E12) | 否 | 否 | null | 层级 ≤5 |
+| status | enum | 是 | 否 | active | active/disabled/locked |
+| failed_attempts | int | 是 | 否 | 0 | ≥5 触发锁定 |
+| locked_until | dt(tz) | 否 | 否 | null | 15 min |
+| last_login_at | dt(tz) | 否 | 否 | null | — |
+| locale | enum | 是 | 否 | zh-CN | zh-CN/en-US |
+
+**E13 team**：id, name(str60, 是, 唯一), parent_id(ref E13, 否), leader_id(ref E12, 否), path(str255, 是, 物化路径 `/1/4/9/`), active(bool, 是, 默认 true)。
+**E14 role**：id, code(enum: admin/director/manager/rep/viewer, 是, 唯一), name(str40, 是), scope(enum: self/team/team_tree/all, 是), permissions(json, 是, 结构 `{module: [ops]}`, 见 §5), is_system(bool, 是, 默认 false)。
+
+**E15 attachment**
+
+| 字段 | 类型 | 必填 | 唯一 | 默认 | 约束/枚举 |
+|---|---|---|---|---|---|
+| entity_type | enum | 是 | 否 | — | account/contact/opportunity/contract/activity |
+| entity_id | str(26) | 是 | 否 | — | 存在性校验 |
+| file_name | str(255) | 是 | 否 | — | 保留原名，禁路径分隔符 |
+| mime | str(100) | 是 | 否 | application/octet-stream | — |
+| size_bytes | int | 是 | 否 | — | ≤200 MB |
+| content_hash | str(64) | 是 | 是 | — | SHA-256 十六进制 |
+| storage_key | str(255) | 是 | 否 | — | 逻辑键，禁绝对路径（K1） |
+| storage_kind | enum | 是 | 否 | local_blob | local_blob/remote_blob |
+| is_internal | bool | 是 | 否 | false | 字段级可见（§5.3） |
+
+**E16 custom_field_def**：id, entity_type(enum, 是), field_key(str40, 是, 唯一于 entity_type, 正则 `^[a-z][a-z0-9_]{1,39}$`), label(str60, 是), data_type(enum: text/multiline/number/decimal/date/datetime/bool/enum/ref_user/ref_account, 是), enum_options(json, 否, 仅 enum 类型必填), required(bool, 是, 默认 false), default_value(str255, 否), max_len(int, 否, 1–4000), min_value/max_value(dec, 否), visible_roles(json, 是, 默认 `["admin"]`), editable_roles(json, 是), indexed(bool, 是, 默认 false), sort_order(int, 是, 默认 100)。
+**E17 custom_field_value**：id, field_def_id(ref E16, 是), entity_type(enum, 是), entity_id(str26, 是), value_text(text, 否), value_num(dec18,2, 否), value_date(dt, 否), value_bool(bool, 否), 唯一(field_def_id, entity_id)；校验：按 data_type 只填对应列，其余必须为 null。
+
+**E18 saved_view**：id, name(str60, 是, 唯一于 owner+scope), entity_type(enum, 是), owner_id(ref E12, 是), scope(enum: private/team/all, 是, 默认 private), filter_json(json, 是), sort_json(json, 否), columns_json(json, 是), is_invalid(bool, 是, 默认 false)。
+
+**E19 audit_log（只追加）**：id, at(dt, 是), actor_id(ref E12, 是, 系统动作用 system), actor_device(str36, 是), action(enum: create/update/delete/restore/merge/merge_undo/export/import/batch/login/login_fail/permission_change/notify, 是), entity_type(enum, 否), entity_id(str26, 否), field_changes(json, 否, `[{field, before, after}]`, 值做掩码), before_hash(str64, 否), after_hash(str64, 否), result(enum: success/denied/error, 是), batch_id(str26, 否), reason(text, 否)。
+
+**E20 import_batch**：id, file_name(str255, 是), file_hash(str64, 是), entity_type(enum, 是), mapping_json(json, 是), dup_strategy(enum: skip/update/create, 是, 默认 skip), total_rows(int, 是), ok_rows(int, 是, 默认 0), error_rows(int, 是, 默认 0), status(enum: pending/running/committed/failed/rolled_back, 是, 默认 pending), dry_run(bool, 是, 默认 true), operator_id(ref E12, 是), started_at/finished_at(dt, 否)。
+**E21 import_row_error**：id, batch_id(ref E20, 是), row_no(int, 是), raw_json(json, 是), error_code(enum: E_DUP/E_REQUIRED/E_ENUM/E_TYPE/E_REF/E_TOO_LONG/E_RULE, 是), message(str255, 是), suggestion(str255, 否), resolution(enum: pending/skip/update/create/fixed, 是, 默认 pending)。
+
+**E22 merge_log**：id, entity_type(enum: account/contact/tag, 是), target_id(str26, 是), source_ids(json, 是), field_decision(json, 是, `[{field, kept_from, discarded}]`), merged_by(ref E12, 是), merged_at(dt, 是), undo_deadline(dt, 是, merged_at+7d), undone_at(dt, 否), undone_by(ref E12, 否)。
+
+### B.2 权限矩阵补充说明
+
+| 情形 | 规则 |
+|---|---|
+| 角色的 permissions 缺省 | 未列出的模块即无权限，不继承 |
+| scope 与 owner 冲突 | 取交集：scope=team 且记录 owner 已转出团队 → 变为只读 |
+| 字段不可见时的写操作 | 提交含不可见字段的更新 → 该字段静默忽略并记 audit（result=denied），不整单失败 |
+| 权限变更生效 | 立即生效，需重新登录才刷新本地缓存 |
+
+### B.3 枚举字典（关键项）
+
+| 字典 | 取值 |
+|---|---|
+| 客户状态 | lead / active / customer / dormant / churned / merged |
+| 商机阶段 | S0 初步接触 / S1 需求确认 / S2 方案报价 / S3 商务谈判 / W 赢单 / L 输单 |
+| 合同状态 | draft / pending_approval / effective / performing / completed / terminated |
+| 任务状态 | open / done / cancelled / expired |
+| 活动类型 | 电话 / 拜访 / 邮件 / 微信 / 会议 / 演示 / 其他 |
+| 客户分级 | A / B / C / D |
+| 币种 | CNY / USD / EUR |
+| 导入错误码 | E_DUP / E_REQUIRED / E_ENUM / E_TYPE / E_REF / E_TOO_LONG / E_RULE |
+
+### B.4 假设台账
+
+| 编号 | 假设内容 | 依据 | 若不成立的影响面 | 替代方案 |
+|---|---|---|---|---|
+| 假设-1 | 团队 5–30 人，3–5 个角色 | 输入契约默认 | 权限矩阵角色数、并发策略 | >100 人时改 C/S + 游标分页 + 团队树查询 |
+| 假设-2 | 首发单机部署，预留 C/S | C1 未定 + C3 | 数据访问层与并发模型 | 直接 A3 形态 |
+| 假设-3 | 通用 B2B，项目型销售约占 30% | 行业默认 | 商机阶段与合同明细粒度 | 增加「项目」实体与招投标字段 |
+| 假设-4 | 存量数据为 Excel/CSV，单文件 ≤5 万行 | 现有数据默认 | M9 导入器与去重键 | 直连旧库做一次性迁移 |
+| 假设-5 | 报表打开即算，允许 5 分钟缓存 | 无外部 BI | M11 计算层实现 | 建预聚合表 + 定时重算 |
+| 假设-6 | Linux 端 12 个月内、Android 端 18 个月内 | C2 未给时间窗 | 解耦深度与端口设计 | 提前则 K1–K3 先行落地 |
+| 假设-7 | CNY 为主，USD/EUR 少量，汇率手工维护 | 无财务系统 | M-03/M-07 多币种口径 | 接汇率 API + 日快照 |
+| 假设-8 | 附件单文件 ≤200 MB，总量 ≤200 GB | 桌面存储常识 | E15 与备份策略 | 外置对象存储 + storage_kind=remote_blob |
+| 假设-9 | 无审批流引擎需求，合同审批为状态机三段 | N3 | E05 状态机 | 引入可配置审批流 |
+| 假设-10 | 单一时区 Asia/Shanghai，多时区仅展示 | 国内团队 | 时间字段存储与统计窗口 | 全量 UTC 存储 + 用户时区 |
+| 假设-11 | 每人独立 Windows 账号登录，不共享账号 | 审计可归属前提 | E19 actor 可信度 | 强制一人一号 + 设备绑定 |
+| 假设-12 | 不接企业 AD/SSO | 规模默认 | E12 认证实现 | 接 LDAP/OIDC |
+| 假设-13 | 数据上限 10 万客户 / 30 万商机 / 200 万活动（5 年） | 规模推算 [假设] | 索引与分页策略 | 分库/归档冷存 |
+| 假设-14 | 通知仅应用内 + 系统托盘，不发邮件短信 | N1 | E09 提醒渠道 | 增加邮件/短信通道实现 |
+
+### B.5 未决项（按阻塞程度降序）
+
+| 编号 | 问题 | 为什么阻塞 | 采用的默认取值 | 选默认的后果 |
+|---|---|---|---|---|
+| Q1 | 部署形态：单机 / 局域网 C/S / 远程服务端？ | 决定数据访问层、并发模型、备份边界 | 单机优先，预留 C/S（假设-2） | 30 人共享受阻；后续需加服务端并做数据迁移 |
+| Q2 | 多人是否同时编辑同一客户/商机？共享范围到团队还是全公司？ | 决定 row_version 策略与冲突 UI 是否存在 | 乐观锁 + 字段级合并（BR-07） | 若实际是「一人一客户」，冲突 UI 为多余成本；若高频并发，需加记录级锁 |
+| Q3 | 权限是否必须字段级 + 记录级？ | 决定 E14.permissions 结构与查询裁剪层 | 需要字段级（§5.3） | 若只需角色级，M8 visible_roles 与掩码层为冗余 |
+| Q4 | 存量台账的列名、是否有唯一编号、重复率？ | 决定导入映射模板与去重主键 | 按 name+domain+phone+tax_no 去重（BR-01） | 若源无唯一编号，导入需大量人工复核 |
+| Q5 | 是否要求断网可用 + 多端离线编辑？ | 决定 change_log 粒度与冲突表 | 单机全离线；多端仅轻编辑（§9c） | 若要求全功能离线编辑，需扩展冲突表与合并 UI |
+| Q6 | 指标口径：赢单率按赢单时间还是创建时间？金额含税还是不含税？ | 决定 M-05/M-07 分母与 E05.amount 语义 | 按赢单时间；金额不含税 | 与财务报表对不上，需加含税字段并重算 |
+| Q7 | 行业是否需「项目编号/招投标/回款计划」等专有字段？ | 决定是否新增实体或仅用自定义字段 | 用自定义字段承载，不建实体 | 若强依赖项目维度，商机与合同需挂项目实体 |
+| Q8 | Android 端形态：只读看板 / 外勤录入 / 全功能？ | 决定同步协议粒度与 UI 分层深度 | 外勤录入（客户/活动/任务） | 若要求全功能，K2/K3 需立即落地并扩展冲突 UI |

@@ -1,0 +1,827 @@
+use crate::auth::{self, AuthContext};
+use crate::error::{ApiError, ApiResult};
+use crate::state::ServerState;
+use axum::extract::{Multipart, Path, Query, State};
+use axum::http::{header, HeaderMap, StatusCode};
+use axum::response::{IntoResponse, Response};
+use axum::routing::{get, patch, post};
+use axum::{Json, Router};
+use crm_core::foundation::{Currency, Id, Result as CoreResult};
+use crm_core::models::*;
+use crm_core::rules;
+use crm_core::store::{self, Db};
+use crm_core::sync;
+use serde::Deserialize;
+use serde_json::{json, Map, Value};
+use std::collections::HashMap;
+use std::sync::{Arc, MutexGuard};
+
+fn lock(state: &ServerState) -> MutexGuard<'_, Db> {
+    state.db.lock().expect("db mutex")
+}
+
+fn auth(state: &ServerState, headers: &HeaderMap) -> ApiResult<AuthContext> {
+    auth::authenticate(state, headers)
+}
+
+fn team_path_of(db: &Db, team_id: &Id) -> CoreResult<String> {
+    store::team_path(db.conn(), team_id)
+}
+
+fn masked_account(db: &Db, actor: &Actor, account: &Account) -> Value {
+    let path = team_path_of(db, &account.team_id).unwrap_or_else(|_| "/".into());
+    let value = serde_json::to_value(account).unwrap_or_else(|_| json!({}));
+    rules::mask_entity_json("account", value, actor, &account.owner_id, &path)
+}
+
+fn masked_opportunity(db: &Db, actor: &Actor, opp: &Opportunity) -> Value {
+    let path = team_path_of(db, &opp.team_id).unwrap_or_else(|_| "/".into());
+    let value = serde_json::to_value(opp).unwrap_or_else(|_| json!({}));
+    rules::mask_entity_json("opportunity", value, actor, &opp.owner_id, &path)
+}
+
+fn masked_contract(account_owner: &Id, actor: &Actor, team_path: &str, contract: &Contract) -> Value {
+    let value = serde_json::to_value(contract).unwrap_or_else(|_| json!({}));
+    rules::mask_entity_json("contract", value, actor, account_owner, team_path)
+}
+
+pub fn router(state: ServerState) -> Router {
+    Router::new()
+        .route("/health", get(health))
+        .route("/auth/login", post(login))
+        .route("/auth/refresh", post(refresh))
+        .route("/auth/logout", post(logout))
+        .route("/auth/change-password", post(change_password))
+        .route("/auth/me", get(me))
+        .route("/accounts", get(list_accounts).post(create_account))
+        .route("/accounts/:id", get(get_account).patch(update_account).delete(delete_account))
+        .route("/accounts/:id/transfer", post(transfer_account))
+        .route("/accounts/merge", post(merge_accounts))
+        .route("/accounts/merge/:id/undo", post(undo_merge))
+        .route("/opportunities", get(list_opportunities).post(create_opportunity))
+        .route("/opportunities/:id", get(get_opportunity))
+        .route("/opportunities/:id/transition", post(transition_opportunity))
+        .route("/opportunities/:id/undo-win", post(undo_win))
+        .route("/contracts", get(list_contracts).post(create_contract))
+        .route("/contracts/:id", get(get_contract))
+        .route("/contracts/:id/lines", patch(replace_contract_lines))
+        .route("/contracts/:id/transition", post(transition_contract))
+        .route("/contracts/:id/opportunity", post(link_contract_opportunity))
+        .route("/tasks", get(list_tasks).post(create_task))
+        .route("/tasks/:id/transition", post(transition_task))
+        .route("/custom-fields", get(list_custom_fields).post(define_custom_field))
+        .route("/custom-fields/:id/values", post(set_custom_value))
+        .route("/views", post(create_view))
+        .route("/views/:id", patch(update_view))
+        .route("/batch", post(run_batch))
+        .route("/import/preview", post(import_preview))
+        .route("/import/:id/commit", post(import_commit))
+        .route("/export/accounts.csv", get(export_accounts))
+        .route("/metrics", get(metrics))
+        .route("/charts/:code", get(chart))
+        .route("/sync/devices", post(register_device))
+        .route("/sync/changes", get(pull_changes).post(push_changes))
+        .route("/sync/status", get(sync_status))
+        .route("/conflicts", get(list_conflicts))
+        .route("/conflicts/:id/resolve", post(resolve_conflict))
+        .route("/blob", post(upload_blob))
+        .route("/blob/:id", get(download_blob))
+        .route("/admin/users/:id/permissions", patch(update_user_permissions))
+        .with_state(state)
+}
+
+async fn health() -> Json<Value> {
+    Json(json!({"ok": true, "service": "crm-server", "protocol": "sync-v1"}))
+}
+
+// ---------------------------------------------------------------------------
+// auth handlers
+// ---------------------------------------------------------------------------
+
+async fn login(State(state): State<ServerState>, Json(req): Json<auth::LoginRequest>) -> ApiResult<Json<Value>> {
+    let out = auth::login(&state, req)?;
+    Ok(Json(serde_json::to_value(out).unwrap_or(json!({}))))
+}
+
+async fn refresh(State(state): State<ServerState>, Json(req): Json<auth::RefreshRequest>) -> ApiResult<Json<Value>> {
+    let out = auth::refresh(&state, req)?;
+    Ok(Json(serde_json::to_value(out).unwrap_or(json!({}))))
+}
+
+async fn logout(State(state): State<ServerState>, headers: HeaderMap) -> ApiResult<Json<Value>> {
+    let ctx = auth(&state, &headers)?;
+    auth::logout(&state, &ctx)?;
+    Ok(Json(json!({"ok": true})))
+}
+
+async fn change_password(State(state): State<ServerState>, headers: HeaderMap, Json(req): Json<auth::ChangePasswordRequest>) -> ApiResult<Json<Value>> {
+    let ctx = auth(&state, &headers)?;
+    auth::change_password(&state, &ctx, req)?;
+    Ok(Json(json!({"ok": true})))
+}
+
+async fn me(State(state): State<ServerState>, headers: HeaderMap) -> ApiResult<Json<Value>> {
+    let ctx = auth(&state, &headers)?;
+    Ok(Json(auth::me(&state, &ctx)?))
+}
+
+// ---------------------------------------------------------------------------
+// accounts
+// ---------------------------------------------------------------------------
+
+async fn list_accounts(State(state): State<ServerState>, headers: HeaderMap) -> ApiResult<Json<Value>> {
+    let ctx = auth(&state, &headers)?;
+    ctx.require_ready()?;
+    let db = lock(&state);
+    let accounts = store::list_accounts(db.conn(), &ctx.actor, 200, 0)?;
+    let items: Vec<Value> = accounts.iter().map(|a| masked_account(&db, &ctx.actor, a)).collect();
+    Ok(Json(json!({"items": items, "total": items.len()})))
+}
+
+async fn get_account(State(state): State<ServerState>, headers: HeaderMap, Path(id): Path<String>) -> ApiResult<Json<Value>> {
+    let ctx = auth(&state, &headers)?;
+    ctx.require_ready()?;
+    let db = lock(&state);
+    let account = store::get_account(db.conn(), &Id::from_str_checked(&id)?)?;
+    let path = team_path_of(&db, &account.team_id)?;
+    if !rules::scope_allows(&ctx.actor, &account.owner_id, &path) {
+        return Err(ApiError::new(crm_core::ErrorCode::Denied, "记录不在数据范围内"));
+    }
+    Ok(Json(masked_account(&db, &ctx.actor, &account)))
+}
+
+async fn create_account(State(state): State<ServerState>, headers: HeaderMap, Json(input): Json<NewAccount>) -> ApiResult<Json<Value>> {
+    let ctx = auth(&state, &headers)?;
+    ctx.require_ready()?;
+    let mut db = lock(&state);
+    let now = state.now();
+    match store::create_account(&mut db, &ctx.actor, &now, input)? {
+        store::CreateAccountOutcome::Created(account) => Ok(Json(json!({"status": "created", "account": masked_account(&db, &ctx.actor, &account)}))),
+        store::CreateAccountOutcome::Duplicates(candidates) => Ok(Json(json!({"status": "duplicates", "candidates": candidates}))),
+    }
+}
+
+#[derive(Debug, Deserialize)]
+struct UpdateEnvelope {
+    patch: AccountPatch,
+    #[serde(default)]
+    expected_row_version: Option<i64>,
+}
+
+async fn update_account(State(state): State<ServerState>, headers: HeaderMap, Path(id): Path<String>, Json(req): Json<UpdateEnvelope>) -> ApiResult<Json<Value>> {
+    let ctx = auth(&state, &headers)?;
+    ctx.require_ready()?;
+    let mut db = lock(&state);
+    let now = state.now();
+    let account = store::update_account(&mut db, &ctx.actor, &now, &Id::from_str_checked(&id)?, req.patch, req.expected_row_version)?;
+    Ok(Json(masked_account(&db, &ctx.actor, &account)))
+}
+
+async fn delete_account(State(state): State<ServerState>, headers: HeaderMap, Path(id): Path<String>) -> ApiResult<Json<Value>> {
+    let ctx = auth(&state, &headers)?;
+    ctx.require_ready()?;
+    let mut db = lock(&state);
+    let now = state.now();
+    store::delete_account(&mut db, &ctx.actor, &now, &Id::from_str_checked(&id)?)?;
+    Ok(Json(json!({"ok": true})))
+}
+
+#[derive(Debug, Deserialize)]
+struct TransferRequest {
+    target_user_id: Id,
+    #[serde(default)]
+    transfer_opportunities: bool,
+}
+
+async fn transfer_account(State(state): State<ServerState>, headers: HeaderMap, Path(id): Path<String>, Json(req): Json<TransferRequest>) -> ApiResult<Json<Value>> {
+    let ctx = auth(&state, &headers)?;
+    ctx.require_ready()?;
+    let mut db = lock(&state);
+    let now = state.now();
+    let account = store::transfer_account(&mut db, &ctx.actor, &now, &Id::from_str_checked(&id)?, &req.target_user_id, req.transfer_opportunities)?;
+    Ok(Json(masked_account(&db, &ctx.actor, &account)))
+}
+
+#[derive(Debug, Deserialize)]
+struct MergeRequest {
+    target_id: Id,
+    source_ids: Vec<Id>,
+    #[serde(default)]
+    field_decision: Option<Value>,
+}
+
+async fn merge_accounts(State(state): State<ServerState>, headers: HeaderMap, Json(req): Json<MergeRequest>) -> ApiResult<Json<Value>> {
+    let ctx = auth(&state, &headers)?;
+    ctx.require_ready()?;
+    let mut db = lock(&state);
+    let now = state.now();
+    let out = store::merge_accounts(&mut db, &ctx.actor, &now, &req.target_id, &req.source_ids, req.field_decision)?;
+    Ok(Json(json!({"merge_id": out.merge_id.as_str(), "undo_deadline": out.undo_deadline})))
+}
+
+async fn undo_merge(State(state): State<ServerState>, headers: HeaderMap, Path(id): Path<String>) -> ApiResult<Json<Value>> {
+    let ctx = auth(&state, &headers)?;
+    ctx.require_ready()?;
+    let mut db = lock(&state);
+    let now = state.now();
+    store::undo_merge(&mut db, &ctx.actor, &now, &Id::from_str_checked(&id)?)?;
+    Ok(Json(json!({"ok": true})))
+}
+
+// ---------------------------------------------------------------------------
+// opportunities
+// ---------------------------------------------------------------------------
+
+async fn list_opportunities(State(state): State<ServerState>, headers: HeaderMap, Query(q): Query<HashMap<String, String>>) -> ApiResult<Json<Value>> {
+    let ctx = auth(&state, &headers)?;
+    ctx.require_ready()?;
+    let db = lock(&state);
+    let account_id = q.get("account_id").map(|s| Id::from_str_checked(s)).transpose()?;
+    let items: Vec<Value> = store::list_opportunities(db.conn(), account_id.as_ref())?.iter().map(|o| masked_opportunity(&db, &ctx.actor, o)).collect();
+    Ok(Json(json!({"items": items, "total": items.len()})))
+}
+
+async fn get_opportunity(State(state): State<ServerState>, headers: HeaderMap, Path(id): Path<String>) -> ApiResult<Json<Value>> {
+    let ctx = auth(&state, &headers)?;
+    ctx.require_ready()?;
+    let db = lock(&state);
+    let opp = store::get_opportunity(db.conn(), &Id::from_str_checked(&id)?)?;
+    Ok(Json(masked_opportunity(&db, &ctx.actor, &opp)))
+}
+
+async fn create_opportunity(State(state): State<ServerState>, headers: HeaderMap, Json(input): Json<NewOpportunity>) -> ApiResult<Json<Value>> {
+    let ctx = auth(&state, &headers)?;
+    ctx.require_ready()?;
+    let mut db = lock(&state);
+    let now = state.now();
+    let opp = store::create_opportunity(&mut db, &ctx.actor, &now, input)?;
+    Ok(Json(masked_opportunity(&db, &ctx.actor, &opp)))
+}
+
+#[derive(Debug, Deserialize)]
+struct OppTransitionRequest {
+    to: OppStage,
+    #[serde(default)]
+    reason: Option<String>,
+    #[serde(default)]
+    win_loss_reason: Option<String>,
+    #[serde(default)]
+    waiver_amount: bool,
+}
+
+async fn transition_opportunity(State(state): State<ServerState>, headers: HeaderMap, Path(id): Path<String>, Json(req): Json<OppTransitionRequest>) -> ApiResult<Json<Value>> {
+    let ctx = auth(&state, &headers)?;
+    ctx.require_ready()?;
+    let mut db = lock(&state);
+    let now = state.now();
+    let opp = store::transition_opportunity(
+        &mut db,
+        &ctx.actor,
+        &now,
+        &Id::from_str_checked(&id)?,
+        store::OpportunityTransition { to: req.to, reason: req.reason, win_loss_reason: req.win_loss_reason, waiver_amount: req.waiver_amount },
+    )?;
+    Ok(Json(masked_opportunity(&db, &ctx.actor, &opp)))
+}
+
+async fn undo_win(State(state): State<ServerState>, headers: HeaderMap, Path(id): Path<String>, Json(req): Json<Value>) -> ApiResult<Json<Value>> {
+    let ctx = auth(&state, &headers)?;
+    ctx.require_ready()?;
+    let mut db = lock(&state);
+    let now = state.now();
+    let reason = req.get("reason").and_then(|v| v.as_str()).map(|s| s.to_string());
+    let opp = store::undo_win(&mut db, &ctx.actor, &now, &Id::from_str_checked(&id)?, reason)?;
+    Ok(Json(masked_opportunity(&db, &ctx.actor, &opp)))
+}
+
+// ---------------------------------------------------------------------------
+// contracts / tasks
+// ---------------------------------------------------------------------------
+
+async fn list_contracts(State(state): State<ServerState>, headers: HeaderMap) -> ApiResult<Json<Value>> {
+    let ctx = auth(&state, &headers)?;
+    ctx.require_ready()?;
+    let db = lock(&state);
+    let mut stmt = db.conn().prepare(&format!("SELECT {} FROM contract WHERE deleted_at IS NULL ORDER BY updated_at DESC LIMIT 200", store::CONTRACT_COLS))?;
+    let rows = stmt.query_map([], store::map_contract)?;
+    let mut items = Vec::new();
+    for row in rows {
+        let contract = row?;
+        let account = store::get_account(db.conn(), &contract.account_id)?;
+        let path = team_path_of(&db, &account.team_id)?;
+        if rules::scope_allows(&ctx.actor, &account.owner_id, &path) {
+            items.push(masked_contract(&account.owner_id, &ctx.actor, &path, &contract));
+        }
+    }
+    Ok(Json(json!({"items": items, "total": items.len()})))
+}
+
+async fn get_contract(State(state): State<ServerState>, headers: HeaderMap, Path(id): Path<String>) -> ApiResult<Json<Value>> {
+    let ctx = auth(&state, &headers)?;
+    ctx.require_ready()?;
+    let db = lock(&state);
+    let contract = store::get_contract(db.conn(), &Id::from_str_checked(&id)?)?;
+    let account = store::get_account(db.conn(), &contract.account_id)?;
+    let path = team_path_of(&db, &account.team_id)?;
+    Ok(Json(masked_contract(&account.owner_id, &ctx.actor, &path, &contract)))
+}
+
+#[derive(Debug, Deserialize)]
+struct NewContractRequest {
+    #[serde(default)]
+    contract_no: Option<String>,
+    title: String,
+    account_id: Id,
+    #[serde(default)]
+    opportunity_id: Option<Id>,
+    #[serde(default)]
+    amount_cents: i64,
+    #[serde(default)]
+    currency: Currency,
+    sign_date: String,
+    #[serde(default)]
+    start_date: Option<String>,
+    #[serde(default)]
+    end_date: Option<String>,
+    #[serde(default)]
+    payment_terms: Option<String>,
+    #[serde(default)]
+    lines: Vec<ContractLineInput>,
+}
+
+async fn create_contract(State(state): State<ServerState>, headers: HeaderMap, Json(req): Json<NewContractRequest>) -> ApiResult<Json<Value>> {
+    let ctx = auth(&state, &headers)?;
+    ctx.require_ready()?;
+    let mut db = lock(&state);
+    let now = state.now();
+    let contract = store::create_contract(
+        &mut db,
+        &ctx.actor,
+        &now,
+        store::NewContract {
+            contract_no: req.contract_no,
+            title: req.title,
+            account_id: req.account_id,
+            opportunity_id: req.opportunity_id,
+            amount_cents: req.amount_cents,
+            currency: req.currency,
+            sign_date: req.sign_date,
+            start_date: req.start_date,
+            end_date: req.end_date,
+            payment_terms: req.payment_terms,
+            lines: req.lines,
+        },
+    )?;
+    Ok(Json(serde_json::to_value(contract).unwrap_or(json!({}))))
+}
+
+async fn replace_contract_lines(State(state): State<ServerState>, headers: HeaderMap, Path(id): Path<String>, Json(req): Json<Value>) -> ApiResult<Json<Value>> {
+    let ctx = auth(&state, &headers)?;
+    ctx.require_ready()?;
+    let mut db = lock(&state);
+    let now = state.now();
+    let lines: Vec<ContractLineInput> = serde_json::from_value(req.get("lines").cloned().unwrap_or(json!([])))?;
+    let contract = store::replace_contract_lines(&mut db, &ctx.actor, &now, &Id::from_str_checked(&id)?, lines)?;
+    Ok(Json(serde_json::to_value(contract).unwrap_or(json!({}))))
+}
+
+#[derive(Debug, Deserialize)]
+struct ContractTransitionRequest {
+    to: ContractStatus,
+    #[serde(default)]
+    terminate_reason: Option<String>,
+}
+
+async fn transition_contract(State(state): State<ServerState>, headers: HeaderMap, Path(id): Path<String>, Json(req): Json<ContractTransitionRequest>) -> ApiResult<Json<Value>> {
+    let ctx = auth(&state, &headers)?;
+    ctx.require_ready()?;
+    let mut db = lock(&state);
+    let now = state.now();
+    let contract = store::transition_contract(&mut db, &ctx.actor, &now, &Id::from_str_checked(&id)?, req.to, req.terminate_reason)?;
+    Ok(Json(serde_json::to_value(contract).unwrap_or(json!({}))))
+}
+
+async fn link_contract_opportunity(State(state): State<ServerState>, headers: HeaderMap, Path(id): Path<String>, Json(req): Json<Value>) -> ApiResult<Json<Value>> {
+    let ctx = auth(&state, &headers)?;
+    ctx.require_ready()?;
+    let mut db = lock(&state);
+    let now = state.now();
+    let opp = req.get("opportunity_id").and_then(|v| v.as_str()).map(|s| Id::from_str_checked(s)).transpose()?;
+    let contract = store::link_contract_opportunity(&mut db, &ctx.actor, &now, &Id::from_str_checked(&id)?, opp.as_ref())?;
+    Ok(Json(serde_json::to_value(contract).unwrap_or(json!({}))))
+}
+
+async fn list_tasks(State(state): State<ServerState>, headers: HeaderMap) -> ApiResult<Json<Value>> {
+    let ctx = auth(&state, &headers)?;
+    ctx.require_ready()?;
+    let db = lock(&state);
+    let tasks = store::list_tasks(db.conn(), Some(&ctx.actor.user_id), None)?;
+    Ok(Json(json!({"items": tasks})))
+}
+
+#[derive(Debug, Deserialize)]
+struct NewTaskRequest {
+    title: String,
+    due_at: String,
+    #[serde(default)]
+    remind_at: Option<String>,
+    #[serde(default)]
+    owner_id: Option<Id>,
+    #[serde(default)]
+    related_type: Option<RelatedType>,
+    #[serde(default)]
+    related_id: Option<Id>,
+    #[serde(default)]
+    rule_key: Option<String>,
+}
+
+async fn create_task(State(state): State<ServerState>, headers: HeaderMap, Json(req): Json<NewTaskRequest>) -> ApiResult<Json<Value>> {
+    let ctx = auth(&state, &headers)?;
+    ctx.require_ready()?;
+    let mut db = lock(&state);
+    let now = state.now();
+    let owner = req.owner_id.unwrap_or_else(|| ctx.actor.user_id.clone());
+    let related_type = req.related_type.unwrap_or(RelatedType::Account);
+    let related_id = req.related_id.ok_or_else(|| ApiError::new(crm_core::ErrorCode::Validation, "related_id 必填"))?;
+    let task = store::create_task(&mut db, &ctx.actor, &now, &req.title, &req.due_at, req.remind_at.as_deref(), &owner, related_type, &related_id, req.rule_key.as_deref())?;
+    Ok(Json(serde_json::to_value(task).unwrap_or(json!({}))))
+}
+
+#[derive(Debug, Deserialize)]
+struct TaskTransitionRequest {
+    to: TaskStatus,
+}
+
+async fn transition_task(State(state): State<ServerState>, headers: HeaderMap, Path(id): Path<String>, Json(req): Json<TaskTransitionRequest>) -> ApiResult<Json<Value>> {
+    let ctx = auth(&state, &headers)?;
+    ctx.require_ready()?;
+    let mut db = lock(&state);
+    let now = state.now();
+    let task = store::transition_task(&mut db, &ctx.actor, &now, &Id::from_str_checked(&id)?, req.to)?;
+    Ok(Json(serde_json::to_value(task).unwrap_or(json!({}))))
+}
+
+// ---------------------------------------------------------------------------
+// custom fields / views / batch
+// ---------------------------------------------------------------------------
+
+async fn list_custom_fields(State(state): State<ServerState>, headers: HeaderMap, Query(q): Query<HashMap<String, String>>) -> ApiResult<Json<Value>> {
+    let ctx = auth(&state, &headers)?;
+    let db = lock(&state);
+    let entity = q.get("entity_type").map(|s| s.as_str()).unwrap_or("account");
+    let mut items = store::list_custom_fields(db.conn(), entity)?;
+    items.retain(|f| f.visible_roles.iter().any(|r| r == ctx.actor.role.as_str()) || ctx.actor.is_admin());
+    Ok(Json(json!({"items": items})))
+}
+
+#[derive(Debug, Deserialize)]
+struct NewCustomFieldRequest {
+    entity_type: String,
+    field_key: String,
+    label: String,
+    data_type: CustomDataType,
+    #[serde(default)]
+    enum_options: Option<Vec<String>>,
+    #[serde(default)]
+    required: bool,
+    #[serde(default)]
+    max_len: Option<i32>,
+    #[serde(default)]
+    visible_roles: Option<Vec<String>>,
+    #[serde(default)]
+    editable_roles: Option<Vec<String>>,
+    #[serde(default)]
+    indexed: bool,
+}
+
+async fn define_custom_field(State(state): State<ServerState>, headers: HeaderMap, Json(req): Json<NewCustomFieldRequest>) -> ApiResult<Json<Value>> {
+    let ctx = auth(&state, &headers)?;
+    ctx.require_ready()?;
+    let mut db = lock(&state);
+    let now = state.now();
+    let def = store::define_custom_field(
+        &mut db,
+        &ctx.actor,
+        &now,
+        store::NewCustomField {
+            entity_type: req.entity_type,
+            field_key: req.field_key,
+            label: req.label,
+            data_type: req.data_type,
+            enum_options: req.enum_options,
+            required: req.required,
+            max_len: req.max_len,
+            visible_roles: req.visible_roles,
+            editable_roles: req.editable_roles,
+            indexed: req.indexed,
+        },
+    )?;
+    Ok(Json(serde_json::to_value(def).unwrap_or(json!({}))))
+}
+
+async fn set_custom_value(State(state): State<ServerState>, headers: HeaderMap, Path(id): Path<String>, Json(req): Json<Value>) -> ApiResult<Json<Value>> {
+    let ctx = auth(&state, &headers)?;
+    ctx.require_ready()?;
+    let mut db = lock(&state);
+    let now = state.now();
+    let entity_id = req.get("entity_id").and_then(|v| v.as_str()).ok_or_else(|| ApiError::new(crm_core::ErrorCode::Validation, "entity_id 必填"))?;
+    let value = req.get("value").cloned().unwrap_or(Value::Null);
+    let out = store::set_custom_value(&mut db, &ctx.actor, &now, &Id::from_str_checked(&id)?, &Id::from_str_checked(entity_id)?, value)?;
+    Ok(Json(out))
+}
+
+#[derive(Debug, Deserialize)]
+struct NewViewRequest {
+    name: String,
+    entity_type: String,
+    scope: ViewScope,
+    filter: Value,
+    #[serde(default)]
+    sort: Value,
+    columns: Value,
+}
+
+async fn create_view(State(state): State<ServerState>, headers: HeaderMap, Json(req): Json<NewViewRequest>) -> ApiResult<Json<Value>> {
+    let ctx = auth(&state, &headers)?;
+    ctx.require_ready()?;
+    let mut db = lock(&state);
+    let now = state.now();
+    let view = store::create_saved_view(&mut db, &ctx.actor, &now, &req.name, &req.entity_type, req.scope, req.filter, req.sort, req.columns)?;
+    Ok(Json(serde_json::to_value(view).unwrap_or(json!({}))))
+}
+
+async fn update_view(State(state): State<ServerState>, headers: HeaderMap, Path(id): Path<String>, Json(req): Json<Value>) -> ApiResult<Json<Value>> {
+    let ctx = auth(&state, &headers)?;
+    ctx.require_ready()?;
+    let mut db = lock(&state);
+    let now = state.now();
+    let view = store::update_saved_view(
+        &mut db,
+        &ctx.actor,
+        &now,
+        &Id::from_str_checked(&id)?,
+        req.get("filter").cloned(),
+        req.get("sort").cloned(),
+        req.get("columns").cloned(),
+    )?;
+    Ok(Json(serde_json::to_value(view).unwrap_or(json!({}))))
+}
+
+#[derive(Debug, Deserialize)]
+struct BatchRequest {
+    ids: Vec<Id>,
+    action: store::BatchAction,
+}
+
+async fn run_batch(State(state): State<ServerState>, headers: HeaderMap, Json(req): Json<BatchRequest>) -> ApiResult<Json<Value>> {
+    let ctx = auth(&state, &headers)?;
+    ctx.require_ready()?;
+    let mut db = lock(&state);
+    let now = state.now();
+    let out = store::run_batch(&mut db, &ctx.actor, &now, &req.ids, req.action)?;
+    Ok(Json(serde_json::to_value(out).unwrap_or(json!({}))))
+}
+
+// ---------------------------------------------------------------------------
+// import / export / metrics
+// ---------------------------------------------------------------------------
+
+#[derive(Debug, Deserialize)]
+struct ImportPreviewRequest {
+    file_name: String,
+    file_hash: String,
+    entity_type: String,
+    csv_base64: String,
+    mapping: Value,
+    #[serde(default = "default_strategy")]
+    dup_strategy: DupStrategy,
+}
+
+fn default_strategy() -> DupStrategy {
+    DupStrategy::Skip
+}
+
+fn decode_base64(raw: &str) -> ApiResult<Vec<u8>> {
+    // 服务端只接受 base64（避免 multipart 中的路径/文件名进入业务记录）
+    base64_decode(raw).map_err(|_| ApiError::new(crm_core::ErrorCode::Validation, "csv_base64 无效"))
+}
+
+fn base64_decode(raw: &str) -> std::result::Result<Vec<u8>, ()> {
+    const TABLE: &[u8] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    let mut out = Vec::new();
+    let mut buf: u32 = 0;
+    let mut bits = 0;
+    for c in raw.bytes().filter(|b| !b.is_ascii_whitespace() && *b != b'=') {
+        let v = TABLE.iter().position(|t| *t == c).ok_or(())? as u32;
+        buf = (buf << 6) | v;
+        bits += 6;
+        if bits >= 8 {
+            bits -= 8;
+            out.push(((buf >> bits) & 0xff) as u8);
+        }
+    }
+    Ok(out)
+}
+
+async fn import_preview(State(state): State<ServerState>, headers: HeaderMap, Json(req): Json<ImportPreviewRequest>) -> ApiResult<Json<Value>> {
+    let ctx = auth(&state, &headers)?;
+    ctx.require_ready()?;
+    let bytes = decode_base64(&req.csv_base64)?;
+    let mut db = lock(&state);
+    let now = state.now();
+    let out = crm_core::import::preview_import(&mut db, &ctx.actor, &now, &req.file_name, &req.file_hash, &req.entity_type, &bytes, &req.mapping, req.dup_strategy)?;
+    Ok(Json(json!({
+        "batch_id": out.batch_id.as_str(),
+        "total_rows": out.total_rows,
+        "ok_rows": out.ok_rows,
+        "error_rows": out.error_rows,
+        "errors": out.errors,
+        "reused_mapping": out.reused_mapping,
+        "aborted": out.aborted,
+        "message": out.message,
+    })))
+}
+
+async fn import_commit(State(state): State<ServerState>, headers: HeaderMap, Path(id): Path<String>, Json(req): Json<Value>) -> ApiResult<Json<Value>> {
+    let ctx = auth(&state, &headers)?;
+    ctx.require_ready()?;
+    let bytes = decode_base64(req.get("csv_base64").and_then(|v| v.as_str()).unwrap_or(""))?;
+    let mut db = lock(&state);
+    let now = state.now();
+    let out = crm_core::import::commit_import(&mut db, &ctx.actor, &now, &Id::from_str_checked(&id)?, &bytes)?;
+    Ok(Json(out))
+}
+
+async fn export_accounts(State(state): State<ServerState>, headers: HeaderMap, Query(q): Query<HashMap<String, String>>) -> ApiResult<Response> {
+    let ctx = auth(&state, &headers)?;
+    ctx.require_ready()?;
+    let mut db = lock(&state);
+    let view_id = q.get("view_id").ok_or_else(|| ApiError::new(crm_core::ErrorCode::Validation, "view_id 必填"))?;
+    let confirmed = q.get("confirm").map(|v| v == "1" || v == "true").unwrap_or(false);
+    let include_attachments = q.get("include_attachments").map(|v| v == "1").unwrap_or(false);
+    let csv = crate::export::export_accounts_csv(&state, &mut db, &ctx.actor, &Id::from_str_checked(view_id)?, confirmed, include_attachments)?;
+    Ok(([(header::CONTENT_TYPE, "text/csv; charset=utf-8"), (header::CONTENT_DISPOSITION, "attachment; filename=\"accounts.csv\"")], csv).into_response())
+}
+
+async fn metrics(State(state): State<ServerState>, headers: HeaderMap, Query(q): Query<HashMap<String, String>>) -> ApiResult<Json<Value>> {
+    let ctx = auth(&state, &headers)?;
+    let db = lock(&state);
+    let start = q.get("start").cloned().unwrap_or_else(|| "2026-01-01T00:00:00Z".into());
+    let end = q.get("end").cloned().unwrap_or_else(|| "2026-12-31T23:59:59Z".into());
+    let value = crm_core::metrics::compute_all(db.conn(), &start, &end)?;
+    let _ = ctx;
+    Ok(Json(json!({"metrics": value})))
+}
+
+async fn chart(State(state): State<ServerState>, headers: HeaderMap, Path(code): Path<String>, Query(q): Query<HashMap<String, String>>) -> ApiResult<Json<Value>> {
+    let _ctx = auth(&state, &headers)?;
+    let db = lock(&state);
+    let start = q.get("start").cloned().unwrap_or_else(|| "2026-01-01T00:00:00Z".into());
+    let end = q.get("end").cloned().unwrap_or_else(|| "2026-12-31T23:59:59Z".into());
+    Ok(Json(crm_core::metrics::chart_data(db.conn(), &code, &start, &end)?))
+}
+
+// ---------------------------------------------------------------------------
+// sync / conflicts
+// ---------------------------------------------------------------------------
+
+#[derive(Debug, Deserialize)]
+struct DeviceRequest {
+    name: String,
+    platform: String,
+    #[serde(default)]
+    device_id: Option<String>,
+}
+
+async fn register_device(State(state): State<ServerState>, headers: HeaderMap, Json(req): Json<DeviceRequest>) -> ApiResult<Json<Value>> {
+    let ctx = auth(&state, &headers)?;
+    let out = auth::register_device(&state, &ctx, &req.name, &req.platform, req.device_id)?;
+    Ok(Json(out))
+}
+
+async fn pull_changes(State(state): State<ServerState>, headers: HeaderMap, Query(q): Query<HashMap<String, String>>) -> ApiResult<Json<Value>> {
+    let ctx = auth(&state, &headers)?;
+    ctx.require_ready()?;
+    let since: i64 = q.get("since").and_then(|s| s.parse().ok()).unwrap_or(0);
+    let limit: i64 = q.get("limit").and_then(|s| s.parse().ok()).unwrap_or(500);
+    let db = lock(&state);
+    let page = sync::pull(&db, &ctx.actor, since, limit)?;
+    Ok(Json(json!({"changes": page.changes, "next_since": page.next_since, "has_more": page.has_more})))
+}
+
+#[derive(Debug, Deserialize)]
+struct PushRequest {
+    #[serde(default)]
+    base_seq: i64,
+    changes: Vec<PushChange>,
+}
+
+async fn push_changes(State(state): State<ServerState>, headers: HeaderMap, Json(req): Json<PushRequest>) -> ApiResult<Json<Value>> {
+    let ctx = auth(&state, &headers)?;
+    ctx.require_ready()?;
+    let mut db = lock(&state);
+    let now = state.now();
+    let results = sync::push(&mut db, &ctx.actor, &now, &req.changes)?;
+    let _ = req.base_seq;
+    Ok(Json(json!({"results": results})))
+}
+
+async fn sync_status(State(state): State<ServerState>, headers: HeaderMap) -> ApiResult<Json<Value>> {
+    let ctx = auth(&state, &headers)?;
+    let db = lock(&state);
+    Ok(Json(sync::sync_status(&db, &ctx.actor)?))
+}
+
+async fn list_conflicts(State(state): State<ServerState>, headers: HeaderMap) -> ApiResult<Json<Value>> {
+    let ctx = auth(&state, &headers)?;
+    let db = lock(&state);
+    Ok(Json(json!({"items": sync::open_conflicts(&db, &ctx.actor)?})))
+}
+
+#[derive(Debug, Deserialize)]
+struct ResolveConflictRequest {
+    resolution: String,
+    #[serde(default)]
+    fields: Option<Map<String, Value>>,
+}
+
+async fn resolve_conflict(State(state): State<ServerState>, headers: HeaderMap, Path(id): Path<String>, Json(req): Json<ResolveConflictRequest>) -> ApiResult<Json<Value>> {
+    let ctx = auth(&state, &headers)?;
+    ctx.require_ready()?;
+    let mut db = lock(&state);
+    let now = state.now();
+    sync::resolve_conflict(&mut db, &ctx.actor, &now, &Id::from_str_checked(&id)?, &req.resolution, req.fields)?;
+    Ok(Json(json!({"ok": true})))
+}
+
+// ---------------------------------------------------------------------------
+// blobs
+// ---------------------------------------------------------------------------
+
+async fn upload_blob(State(state): State<ServerState>, headers: HeaderMap, mut multipart: Multipart) -> ApiResult<Json<Value>> {
+    let ctx = auth(&state, &headers)?;
+    ctx.require_ready()?;
+    let mut entity_type = "account".to_string();
+    let mut entity_id: Option<Id> = None;
+    let mut is_internal = false;
+    let mut file_name = "upload.bin".to_string();
+    let mut mime = "application/octet-stream".to_string();
+    let mut bytes: Option<Vec<u8>> = None;
+    while let Some(field) = multipart.next_field().await.map_err(|e| ApiError::new(crm_core::ErrorCode::Validation, format!("multipart 解析失败：{e}")))? {
+        let name = field.name().unwrap_or("").to_string();
+        match name.as_str() {
+            "entity_type" => entity_type = field.text().await.map_err(|e| ApiError::new(crm_core::ErrorCode::Validation, e.to_string()))?,
+            "entity_id" => entity_id = Some(Id::from_str_checked(&field.text().await.map_err(|e| ApiError::new(crm_core::ErrorCode::Validation, e.to_string()))?)?),
+            "is_internal" => is_internal = field.text().await.unwrap_or_default() == "1",
+            "file_name" => file_name = field.text().await.unwrap_or_default(),
+            "mime" => mime = field.text().await.unwrap_or_default(),
+            "file" => bytes = Some(field.bytes().await.map_err(|e| ApiError::new(crm_core::ErrorCode::Validation, e.to_string()))?.to_vec()),
+            _ => {}
+        }
+    }
+    let bytes = bytes.ok_or_else(|| ApiError::new(crm_core::ErrorCode::Validation, "缺少 file 字段"))?;
+    let entity_id = entity_id.ok_or_else(|| ApiError::new(crm_core::ErrorCode::Validation, "缺少 entity_id"))?;
+    let mut db = lock(&state);
+    let now = state.now();
+    let meta = store::upload_attachment(&mut db, state.files.as_ref(), &state.key, &ctx.actor, &now, &entity_type, &entity_id, &file_name, &mime, &bytes, is_internal)?;
+    Ok(Json(json!({
+        "id": meta.id.as_str(),
+        "content_hash": meta.content_hash,
+        "storage_key": meta.storage_key,
+        "storage_kind": meta.storage_kind,
+        "size_bytes": meta.size_bytes,
+        "ref_count": meta.ref_count,
+    })))
+}
+
+async fn download_blob(State(state): State<ServerState>, headers: HeaderMap, Path(id): Path<String>) -> ApiResult<Response> {
+    let ctx = auth(&state, &headers)?;
+    ctx.require_ready()?;
+    let db = lock(&state);
+    let bytes = store::download_attachment(&db, state.files.as_ref(), &state.key, &ctx.actor, &Id::from_str_checked(&id)?)?;
+    Ok((StatusCode::OK, [(header::CONTENT_TYPE, "application/octet-stream")], bytes).into_response())
+}
+
+// ---------------------------------------------------------------------------
+// 权限变更（R-016）
+// ---------------------------------------------------------------------------
+
+#[derive(Debug, Deserialize)]
+struct PermissionRequest {
+    role_code: RoleCode,
+    #[serde(default)]
+    field_visibility: Option<Value>,
+}
+
+async fn update_user_permissions(State(state): State<ServerState>, headers: HeaderMap, Path(id): Path<String>, Json(req): Json<PermissionRequest>) -> ApiResult<Json<Value>> {
+    let ctx = auth(&state, &headers)?;
+    ctx.require_ready()?;
+    if !ctx.actor.is_admin() {
+        return Err(ApiError::new(crm_core::ErrorCode::Denied, "仅 admin 可改角色"));
+    }
+    let target = Id::from_str_checked(&id)?;
+    let mut db = lock(&state);
+    let now = state.now();
+    store::set_user_role(&mut db, &ctx.actor, &now, &target, req.role_code, req.field_visibility)?;
+    Ok(Json(json!({"ok": true, "role": req.role_code.as_str()})))
+}

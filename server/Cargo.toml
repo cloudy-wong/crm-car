@@ -1,0 +1,39 @@
+[package]
+name = "crm-server"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+description = "CRM-Car 自托管同步与 Web API（axum + SQLCipher）"
+
+[lib]
+name = "crm_server"
+path = "src/lib.rs"
+
+[[bin]]
+name = "crm-server"
+path = "src/main.rs"
+
+[dependencies]
+crm-core = { path = "../core" }
+serde.workspace = true
+serde_json.workspace = true
+chrono.workspace = true
+thiserror.workspace = true
+ulid.workspace = true
+rusqlite.workspace = true
+sha2.workspace = true
+hex.workspace = true
+rand.workspace = true
+argon2.workspace = true
+csv.workspace = true
+tokio.workspace = true
+axum.workspace = true
+tower.workspace = true
+tower-http.workspace = true
+http-body-util.workspace = true
+tracing.workspace = true
+tracing-subscriber.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true

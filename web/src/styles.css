@@ -1,0 +1,34 @@
+:root {
+  font-family: "Noto Sans SC", "Inter", system-ui, sans-serif;
+  color: #1f2937;
+  background: #f5f6f8;
+}
+* { box-sizing: border-box; }
+body { margin: 0; }
+.layout { display: grid; grid-template-columns: 240px 1fr; min-height: 100vh; }
+.sidebar { background: #111827; color: #f9fafb; padding: 20px; display: flex; flex-direction: column; gap: 12px; }
+.sidebar h1 { font-size: 18px; margin: 0 0 12px; }
+.sidebar nav { display: flex; flex-direction: column; gap: 6px; }
+.sidebar nav button, .locale-switch button { background: transparent; border: 1px solid #374151; color: #e5e7eb; text-align: left; padding: 8px 10px; border-radius: 6px; cursor: pointer; }
+.sidebar nav button.active { background: #2563eb; border-color: #2563eb; }
+.locale-switch { display: flex; gap: 6px; }
+.logout { margin-top: auto; background: #374151; color: #fff; border: 0; padding: 8px; border-radius: 6px; cursor: pointer; }
+.content { padding: 20px 28px; }
+.sync-badge { display: flex; gap: 16px; font-size: 12px; background: #fff; padding: 8px 12px; border-radius: 8px; margin-bottom: 16px; color: #4b5563; }
+.sync-badge .warn { color: #b91c1c; font-weight: 600; }
+table { width: 100%; border-collapse: collapse; background: #fff; border-radius: 8px; overflow: hidden; }
+th, td { padding: 8px 10px; border-bottom: 1px solid #e5e7eb; text-align: left; font-size: 13px; }
+th { background: #f9fafb; color: #6b7280; }
+tr:hover td { background: #f3f4f6; cursor: pointer; }
+.toolbar { display: flex; gap: 8px; margin: 12px 0; flex-wrap: wrap; }
+input, select, textarea, button { font: inherit; padding: 6px 8px; border: 1px solid #d1d5db; border-radius: 6px; background: #fff; }
+button { cursor: pointer; }
+.duplicates, .view-editor, .conflict { margin: 12px 0; padding: 12px; background: #fff7ed; border: 1px solid #fdba74; border-radius: 8px; }
+.drawer { position: fixed; right: 0; top: 0; width: 420px; height: 100vh; background: #fff; border-left: 1px solid #e5e7eb; padding: 16px; overflow: auto; box-shadow: -8px 0 24px rgba(0,0,0,.08); }
+.metrics { display: grid; grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); gap: 12px; }
+.metric { background: #fff; border-radius: 8px; padding: 12px; display: flex; flex-direction: column; gap: 4px; }
+.metric strong { font-size: 20px; }
+.login { max-width: 360px; margin: 12vh auto; background: #fff; padding: 28px; border-radius: 12px; display: flex; flex-direction: column; gap: 12px; }
+.login label { display: flex; flex-direction: column; gap: 4px; font-size: 13px; }
+.login button { background: #2563eb; color: #fff; border: 0; padding: 10px; border-radius: 6px; }
+pre { background: #f3f4f6; padding: 10px; border-radius: 6px; overflow: auto; font-size: 12px; }

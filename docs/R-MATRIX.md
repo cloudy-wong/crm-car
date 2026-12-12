@@ -1,0 +1,235 @@
+# R-MATRIX · R-001…R-018 → 验收用例登记表（S0 出口）
+
+> 依据：`requirements/X-brief.md`（R 条目与逐条验收）+ `requirements/需求想法细节.txt`（原件）+ `requirements/端与同步补充.md` + `specs/施工手册.md` §13.8。
+> 规则：每个 R 的**每条验收条目**（1) 2) 3)…）各一条用例；happy path 与反例都要有。用例 ID 即测试函数名，可用 `cargo test <id>` / `pnpm vitest -t <id>` 精确复现。
+> 状态列：`已登记` → 实现后由主代理跑测试改为 `PASS` 或 `未测（原因）`，最终同步到报告验收矩阵。
+
+## 0 登记总览
+
+| R | 优先级 | 验收条目数 | 用例数 | 主要落点 | 阶段 |
+|---|---|---|---|---|---|
+| R-001 | P1 | 3 | 3 | core custom_field + web 表单/视图 | S7 |
+| R-002 | P0 | 3 | 3 | core store 写入链 + 静态检查 | S4 |
+| R-003 | P0 | 4 | 4 | core account 层级/删除保护 | S5 |
+| R-004 | P1 | 7 | 7 | core 状态机 A | S5 |
+| R-005 | P1 | 6 | 6 | core 状态机 B | S5 |
+| R-006 | P1 | 4 | 4 | core 状态机 C | S6 |
+| R-007 | P0 | 5 | 5 | core 转交规则 + 审计 | S4/S5 |
+| R-008 | P1 | 4 | 4 | server 导出 API | S7 |
+| R-009 | P0 | 4 | 4 | core 去重/合并 | S5 |
+| R-010 | P0 | 5 | 5 | core 赢单校验 BR-06 | S5 |
+| R-011 | P1 | 4 | 4 | core 批量边界 | S7 |
+| R-012 | P2 | 5 | 5 | core 指标 M-11 | S8 |
+| R-013 | P0 | 4 | 4 | core 加密 + key provider | S2/S8 |
+| R-014 | P1 | 4 | 4 | 全仓 K1–K3 静态检查 | S4 |
+| R-015 | P1 | 7 | 7 | core 校验 + server 认证 | S4/S5 |
+| R-016 | P1 | 3 | 3 | server 权限即时生效 | S4 |
+| R-017 | P2 | 4 | 4 | core i18n + web 资源文件 | S7 |
+| R-018 | P1 | 4 | 4 | core 合同明细校验 | S6 |
+| **合计** | — | **80** | **80** | — | — |
+
+## 1 逐条登记
+
+### R-002 统一写入链（P0）
+
+| # | 验收条目 | 用例 ID | 文件 | 阶段 |
+|---|---|---|---|---|
+| 1 | rep 写入 account，依次经 M7 鉴权、M10 审计、M11 失效，audit_log 有记录 | `test_r002_write_chain_audit` | `core/tests/r002_write_chain.rs` | S4 |
+| 2 | 跨模块直接 UPDATE 对方表，静态检查/代码评审拒绝 | `test_r002_cross_module_update_rejected` | `core/tests/r002_write_chain.rs` | S4 |
+| 3 | 无权限写入返回 denied 并写 audit(result=denied)，业务表不变 | `test_r002_denied_write_audited` | `core/tests/r002_write_chain.rs` | S4 |
+
+### R-003 客户层级与删除保护（P0）
+
+| # | 验收条目 | 用例 ID | 文件 | 阶段 |
+|---|---|---|---|---|
+| 1 | 建 6 层，第 6 层保存被拒并提示深度≤5 | `test_r003_hierarchy_depth_five` | `core/tests/r003_hierarchy.rs` | S5 |
+| 2 | 父级指向自身后代，保存被拒并提示禁止环 | `test_r003_hierarchy_cycle_rejected` | `core/tests/r003_hierarchy.rs` | S5 |
+| 3 | 存在 stage∉{W,L} 的商机时删除客户，阻断 | `test_r003_delete_blocked_by_open_opportunity` | `core/tests/r003_hierarchy.rs` | S5 |
+| 4 | 关闭全部商机后删除，仅置 deleted_at 软删且引用保护生效 | `test_r003_soft_delete_tombstone` | `core/tests/r003_hierarchy.rs` | S5 |
+
+### R-007 转交（P0）
+
+| # | 验收条目 | 用例 ID | 文件 | 阶段 |
+|---|---|---|---|---|
+| 1 | rep 转给同团队用户，成功 | `test_r007_same_team_transfer` | `core/tests/r007_transfer.rs` | S4 |
+| 2 | rep 转给其他团队用户，拒绝 | `test_r007_cross_team_rep_rejected` | `core/tests/r007_transfer.rs` | S4 |
+| 3 | scope=team_tree 的 manager 跨团队转交，成功 | `test_r007_manager_team_tree_transfer` | `core/tests/r007_transfer.rs` | S4 |
+| 4 | rep 跨团队转交拒绝，仅 director/admin 可执行 | `test_r007_cross_team_director_allowed` | `core/tests/r007_transfer.rs` | S4 |
+| 5 | 转交后 owner_id/team_id 同步更新并写审计 | `test_r007_transfer_updates_owner_team_audit` | `core/tests/r007_transfer.rs` | S4 |
+
+### R-009 去重与合并（P0）
+
+| # | 验收条目 | 用例 ID | 文件 | 阶段 |
+|---|---|---|---|---|
+| 1 | 命中四类键任一不进库，进疑似重复队列；候选按命中键数降序且≤10 | `test_r009_dedupe_candidates_max10` | `core/tests/r009_dedupe_merge.rs` | S5 |
+| 2 | 合并：引用重指向、源置 merged、写 E22、7 天内可撤销、超期拒绝 | `test_r009_merge_and_undo` | `core/tests/r009_dedupe_merge.rs` | S5 |
+| 3 | override：admin 必填 reason，合并前强制展示候选差异 | `test_r009_override_requires_reason` | `core/tests/r009_dedupe_merge.rs` | S5 |
+| 4 | 导入重复按 BR-08 update 模式更新而非新建 | `test_r009_import_update_mode` | `core/tests/r009_dedupe_merge.rs` | S7 |
+
+### R-010 赢单校验（P0）
+
+| # | 验收条目 | 用例 ID | 文件 | 阶段 |
+|---|---|---|---|---|
+| 1 | stage→W 且 amount≤0，阻断 | `test_r010_win_amount_zero_blocked` | `core/tests/r010_win_validation.rs` | S5 |
+| 2 | stage→W 且 expected_close_date 为空，阻断 | `test_r010_win_expected_close_required` | `core/tests/r010_win_validation.rs` | S5 |
+| 3 | 条件满足放行，actual_close_date=now、写 E04、M11 缓存重算 | `test_r010_win_success_effects` | `core/tests/r010_win_validation.rs` | S5 |
+| 4 | admin 豁免 amount 校验，必填 reason 并写审计 | `test_r010_admin_waiver` | `core/tests/r010_win_validation.rs` | S5 |
+| 5 | 赢/输原因未填置「未填写」并计入缺失率，不阻断 | `test_r010_missing_reason_default` | `core/tests/r010_win_validation.rs` | S5 |
+
+### R-013 加密（P0）
+
+| # | 验收条目 | 用例 ID | 文件 | 阶段 |
+|---|---|---|---|---|
+| 1 | 直接打开库文件无可读明文，AES-256 页级 | `test_r013_sqlcipher_ciphertext` | `core/tests/r013_encryption.rs` | S2 |
+| 2 | 附件 AES-256-GCM，密钥由平台密钥库保护（Arch=libsecret） | `test_r013_attachment_encrypted_key_provider` | `core/tests/r013_encryption.rs` | S2 |
+| 3 | 全盘搜索与配置文件中无明文密钥 | `test_r013_no_plaintext_key` | `core/tests/r013_encryption.rs` | S8 |
+| 4 | 换机未导出恢复码无法解密，导入恢复码后可解密 | `test_r013_recovery_code_required` | `core/tests/r013_encryption.rs` | S8 |
+
+### R-001 自定义字段与视图（P1）
+
+| # | 验收条目 | 用例 ID | 文件 | 阶段 |
+|---|---|---|---|---|
+| 1 | 建自定义字段覆盖 12 data_type，按类型校验、列表可显示 | `test_r001_custom_field_all_types` | `core/tests/r001_custom_fields.rs` | S7 |
+| 2 | 保存含 filter/sort/columns 的私有视图，重登后仍可复现 | `test_r001_saved_view_persists` | `core/tests/r001_custom_fields.rs` | S7 |
+| 3 | 第 4 个自定义过滤条件提示减少；indexed=false 不可过滤 | `test_r001_custom_filter_limit_and_index` | `core/tests/r001_custom_fields.rs` | S7 |
+
+### R-018 合同与明细行（P1）
+
+| # | 验收条目 | 用例 ID | 文件 | 阶段 |
+|---|---|---|---|---|
+| 1 | 同一合同再关联第 2 个商机，拒绝 | `test_r018_contract_single_opportunity` | `core/tests/r018_contract_lines.rs` | S6 |
+| 2 | 同一商机挂多份合同（补充协议），允许 | `test_r018_multiple_contracts_per_opp` | `core/tests/r018_contract_lines.rs` | S6 |
+| 3 | 明细行合计与合同金额差 >0.01，阻断保存 | `test_r018_line_sum_mismatch_blocked` | `core/tests/r018_contract_lines.rs` | S6 |
+| 4 | 差额 ≤0.01，允许保存并按明细行合计校准 | `test_r018_line_sum_within_tolerance` | `core/tests/r018_contract_lines.rs` | S6 |
+
+### R-004 客户状态机（P1）
+
+| # | 验收条目 | 用例 ID | 文件 | 阶段 |
+|---|---|---|---|---|
+| 1 | lead→customer 直接迁移，拒绝 | `test_r004_lead_to_customer_rejected` | `core/tests/r004_account_state.rs` | S5 |
+| 2 | active→customer 但无 effective 合同，拒绝 | `test_r004_active_customer_needs_contract` | `core/tests/r004_account_state.rs` | S5 |
+| 3 | active→customer 且有 effective 合同，成功并写状态历史 | `test_r004_active_customer_with_contract` | `core/tests/r004_account_state.rs` | S5 |
+| 4 | lead→churned 无 loss_reason / customer→churned 无 churn_reason，拒绝 | `test_r004_churn_reason_required` | `core/tests/r004_account_state.rs` | S5 |
+| 5 | merged 状态尝试任意迁移，拒绝 | `test_r004_merged_immutable` | `core/tests/r004_account_state.rs` | S5 |
+| 6 | dormant→active 未填 reason 拒绝；12 个月无活动自动 archived_at | `test_r004_dormant_wake_and_archive` | `core/tests/r004_account_state.rs` | S5 |
+| 7 | churned→active 未填 reason 或无「复活确认」任务，拒绝 | `test_r004_churned_revive_requires_task` | `core/tests/r004_account_state.rs` | S5 |
+
+### R-005 商机状态机（P1）
+
+| # | 验收条目 | 用例 ID | 文件 | 阶段 |
+|---|---|---|---|---|
+| 1 | S2→W 且 amount=0，阻断 | `test_r005_s2_win_requires_amount` | `core/tests/r005_opportunity_state.rs` | S5 |
+| 2 | S3→W 且 expected_close_date 为空，阻断 | `test_r005_win_requires_expected_close` | `core/tests/r005_opportunity_state.rs` | S5 |
+| 3 | →L 未填 win_loss_reason，阻断 | `test_r005_lose_requires_reason` | `core/tests/r005_opportunity_state.rs` | S5 |
+| 4 | 跨级后退未填 reason，阻断 | `test_r005_cross_level_back_requires_reason` | `core/tests/r005_opportunity_state.rs` | S5 |
+| 5 | 管理员 W 后≤24h 撤销回 S3 并写审计；超 24h 或非管理员拒绝 | `test_r005_win_undo_admin_24h` | `core/tests/r005_opportunity_state.rs` | S5 |
+| 6 | 每次迁移写 E04；S1 后退未填 reason 或未清 actual_close_date 拒绝 | `test_r005_stage_history_and_back_reset` | `core/tests/r005_opportunity_state.rs` | S5 |
+
+### R-006 合同状态机（P1）
+
+| # | 验收条目 | 用例 ID | 文件 | 阶段 |
+|---|---|---|---|---|
+| 1 | draft→performing、pending_approval→performing，拒绝 | `test_r006_skip_transition_rejected` | `core/tests/r006_contract_state.rs` | S6 |
+| 2 | draft→pending_approval→effective→performing 逐级成功 | `test_r006_contract_lifecycle` | `core/tests/r006_contract_state.rs` | S6 |
+| 3 | completed/terminated 再迁任意状态，拒绝 | `test_r006_terminal_immutable` | `core/tests/r006_contract_state.rs` | S6 |
+| 4 | terminated 仅可自 effective/performing 进入且必填 reason | `test_r006_terminate_reason_and_origin` | `core/tests/r006_contract_state.rs` | S6 |
+
+### R-008 导出（P1）
+
+| # | 验收条目 | 用例 ID | 文件 | 阶段 |
+|---|---|---|---|---|
+| 1 | viewer 触发导出，入口不可用或接口拒绝 | `test_r008_viewer_export_denied` | `server/tests/r008_export.rs` | S7 |
+| 2 | rep 导出 CSV 为 UTF-8 BOM，仅当前视图列与过滤，税号/手机服务层掩码 | `test_r008_csv_bom_and_mask` | `server/tests/r008_export.rs` | S7 |
+| 3 | 单次 >5 万行，admin 二次确认并写 audit | `test_r008_large_export_confirmation` | `server/tests/r008_export.rs` | S7 |
+| 4 | 导出包不含附件二进制，仅含 storage_key | `test_r008_export_no_blob_binary` | `server/tests/r008_export.rs` | S7 |
+
+### R-011 批量边界（P1）
+
+| # | 验收条目 | 用例 ID | 文件 | 阶段 |
+|---|---|---|---|---|
+| 1 | 勾选 200 条改 owner/加标签/改状态/软删，同步执行并返回逐条结果 | `test_r011_batch_200_sync` | `core/tests/r011_batch.rs` | S7 |
+| 2 | 勾选 201 条，转后台作业并显示进度与失败清单 | `test_r011_batch_201_background` | `core/tests/r011_batch.rs` | S7 |
+| 3 | 勾选含数据范围外记录，整批拒绝并列出越权 id | `test_r011_batch_scope_rejected` | `core/tests/r011_batch.rs` | S7 |
+| 4 | 批量软删遇被引用记录，跳过并报告原因 | `test_r011_batch_soft_delete_skipped` | `core/tests/r011_batch.rs` | S7 |
+
+### R-014 K1–K3（P1）
+
+| # | 验收条目 | 用例 ID | 文件 | 阶段 |
+|---|---|---|---|---|
+| 1 | 业务表无绝对路径，附件仅 content_hash/storage_key/storage_kind | `test_r014_no_absolute_paths` | `core/tests/r014_k1_k3.rs` | S4 |
+| 2 | 领域层不引用 UI 类型、UI 事件无 SQL/业务判断、6 端口宿主注入 | `test_r014_layering_and_ports` | `core/tests/r014_k1_k3.rs` | S4 |
+| 3 | 业务表含 updated_at/row_version/origin_device_id/deleted_at，主键客户端 ULID，change_log 只追加 | `test_r014_common_columns_and_append_only` | `core/tests/r014_k1_k3.rs` | S4 |
+| 4 | 跨端增量包只含实体字段值与 row_version/时间戳 | `test_r014_sync_payload_shape` | `core/tests/r014_k1_k3.rs` | S4 |
+
+### R-015 字段与校验（P1）
+
+| # | 验收条目 | 用例 ID | 文件 | 阶段 |
+|---|---|---|---|---|
+| 1 | owner_id 指向 disabled/locked 用户，拒绝 | `test_r015_owner_must_be_active` | `core/tests/r015_validation.rs` | S5 |
+| 2 | 同一客户保存第 2 个 is_primary=true 联系人，拒绝 | `test_r015_single_primary_contact` | `core/tests/r015_validation.rs` | S5 |
+| 3 | 活动未挂客户或跨客户引用，拒绝 | `test_r015_activity_account_consistency` | `core/tests/r015_validation.rs` | S5 |
+| 4 | opportunity.amount<0 或 →W 时=0，拒绝 | `test_r015_opportunity_amount_rules` | `core/tests/r015_validation.rs` | S5 |
+| 5 | sign_date 晚于 today+1 年，拒绝 | `test_r015_sign_date_limit` | `core/tests/r015_validation.rs` | S6 |
+| 6 | 首登/重置后 must_change_pwd=true，未改密只能进改密页 | `test_r015_must_change_pwd` | `server/tests/r015_auth.rs` | S4 |
+| 7 | custom_field_value 只写对应 value_* 列，其余为 null | `test_r015_custom_value_column` | `core/tests/r015_validation.rs` | S7 |
+
+### R-016 权限变更即时生效（P1）
+
+| # | 验收条目 | 用例 ID | 文件 | 阶段 |
+|---|---|---|---|---|
+| 1 | 改角色/scope/字段可见性，下一次请求即按新权限裁剪 | `test_r016_permission_change_next_request` | `server/tests/r016_permissions.rs` | S4 |
+| 2 | 已登录会话本地缓存仍为旧值，重新登录后刷新 | `test_r016_cache_stale_until_relogin` | `server/tests/r016_permissions.rs` | S4 |
+| 3 | 被降权用户未重登访问原可见字段，服务端拒绝或掩码 | `test_r016_demoted_field_masked` | `server/tests/r016_permissions.rs` | S4 |
+
+### R-012 流失率 M-11（P2）
+
+| # | 验收条目 | 用例 ID | 文件 | 阶段 |
+|---|---|---|---|---|
+| 1 | 100 期初 active/customer，窗内 5 个转 churned，流失率=5% | `test_r012_churn_rate_five_percent` | `core/tests/r012_metrics.rs` | S8 |
+| 2 | 合并产生的 churned 不计入分子 | `test_r012_merged_churn_excluded` | `core/tests/r012_metrics.rs` | S8 |
+| 3 | 期初取窗口首日 00:00 状态快照 | `test_r012_window_start_snapshot` | `core/tests/r012_metrics.rs` | S8 |
+| 4 | 分母为 0 显示「—」 | `test_r012_zero_denominator_dash` | `core/tests/r012_metrics.rs` | S8 |
+| 5 | 同参数重算结果可复现 | `test_r012_reproducible` | `core/tests/r012_metrics.rs` | S8 |
+
+### R-017 国际化（P2）
+
+| # | 验收条目 | 用例 ID | 文件 | 阶段 |
+|---|---|---|---|---|
+| 1 | 切换 locale=zh-CN/en-US，文案来自资源文件，代码无硬编码 | `test_r017_locale_resources` | `core/tests/r017_i18n.rs` + `web/src/i18n.test.ts` | S7 |
+| 2 | 日期按 ISO-8601 存储、按 locale 显示 | `test_r017_date_storage_display` | `core/tests/r017_i18n.rs` | S7 |
+| 3 | 金额 dec(18,2)+currency 分离存储，切币种不丢精度 | `test_r017_money_precision` | `core/tests/r017_i18n.rs` | S7 |
+| 4 | 同一数据两种 locale 显示不同但存储值一致 | `test_r017_same_data_two_locales` | `core/tests/r017_i18n.rs` | S7 |
+
+## 2 非目标（S0 排除结论）
+
+| 编号 | 非目标 | 结论 |
+|---|---|---|
+| N1 | 邮件网关 / CTI 外呼 | 不做；通知只留 `Notifier` 端口 |
+| N2 | 财务记账 / 发票 / 回款核销 | 不做；合同只到状态机与金额校验 |
+| N3 | 通用流程引擎 / BPMN | 不做；状态机硬编码 5 套，可配置阈值走 settings |
+| N4 | BI 自助拖拽 / 自定义 SQL | 不做；只做 M-01…M-12 与 C-01…C-10 |
+| N5 | ERP 实时双向集成 | 不做；导入导出为文件级 |
+| N6 | Windows / Android 客户端 | 本期不实现；仅留 core 模型位与同步协议位 |
+
+## 3 Q 取值（S0 确认，不阻塞）
+
+| Q | 取值 | 依据 |
+|---|---|---|
+| Q1 部署 | 自托管 server + 桌面全离线 / Web 在线为主 | `端与同步补充.md`、AGENTS §2 |
+| Q2 并发 | 记录级乐观锁 `row_version` + 字段级不相交自动合并 | 原件 §8 |
+| Q3 权限 | 字段级可见性 + scope（self/team/team_tree/all），服务端裁剪 | 原件 §5 |
+| Q4 去重 | name(norm)+domain+phone(+相似度)+tax_no | 原件 BR-01 |
+| Q5 离线 | 桌面全部业务离线；Web 在线为主 | 补充文档 |
+| Q6 统计 | 按赢单时间，金额不含税 | 原件 §7 |
+| Q7 项目维度 | 用自定义字段承载，不新增项目实体 | 原件假设-3 |
+| Q8 Android | 按外勤录入预留（模型 + 协议位） | 原件 §9 |
+
+## 4 冲突裁定（S0）
+
+| # | 冲突 | 裁定 | 记录位置 |
+|---|---|---|---|
+| C1 | 实体总数一处写 21、一处写 22 | 按 E01–E22 共 22 张 | 报告 §1、`docs/STATUS.md` |
+| C2 | 原件 §7 把 M-11 数据来源写成 E18 审计日志 | E18=saved_view；M-11 用 E19 的 status 变更 + 窗口首日快照，不新增表 | 报告 §1/§9 |
+| C3 | R-013 要求 Windows DPAPI | 本期 Arch 用 libsecret / Secret Service；DPAPI 仅留接口 | 报告 §1/§8 |
+| C4 | 只追加表清单与公共列冲突 | E04/E18/E19/E22/change_log 无 row_version/deleted_at；E18 允许改 filter/sort/columns 并记审计 | 报告 §3 |
+| C5 | 性能口径曾统一按 1 万客户 | 按 §13.5 六项各自规模 | 报告 §10 |

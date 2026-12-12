@@ -1,0 +1,13 @@
+pub mod auth;
+pub mod bootstrap;
+pub mod error;
+pub mod export;
+pub mod http;
+pub mod state;
+
+pub use http::router;
+pub use state::ServerState;
+
+pub fn build_router(state: ServerState) -> axum::Router {
+    router(state)
+}

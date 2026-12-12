@@ -9,6 +9,7 @@
   python3 kit/scripts/stage_prompt.py --next          # 下一个未收口阶段（看 git tag）
   python3 kit/scripts/stage_prompt.py --stage S4      # 指定阶段
   python3 kit/scripts/stage_prompt.py --all           # 全部阶段
+  python3 kit/scripts/stage_prompt.py --from S5       # 从某阶段起往后全部
   python3 kit/scripts/stage_prompt.py --stage S4 --plain   # 不带代码围栏
 
 判定规则：git tag `s<n>` 表示 S<n> 已收口；`s0-s1` 视为 S1 已收口。
@@ -20,6 +21,8 @@ import argparse
 import subprocess
 import sys
 from pathlib import Path
+
+VERSION = "1.1"
 
 STAGES = {
     "S0": {
@@ -175,14 +178,17 @@ def main(argv):
     ap.add_argument("--list", action="store_true")
     ap.add_argument("--next", action="store_true")
     ap.add_argument("--all", action="store_true")
+    ap.add_argument("--from", dest="from_stage")
     ap.add_argument("--stage")
     ap.add_argument("--plain", action="store_true")
     ap.add_argument("--root", default=".")
+    ap.add_argument("--version", action="version", version=f"stage_prompt {VERSION}")
     args = ap.parse_args(argv[1:])
 
     done = tags_done(args.root)
     if args.list:
         cur = status_stage(args.root)
+        print(f"stage_prompt v{VERSION}")
         print(f"git 已收口：{sorted(done) or '无'}；STATUS 当前：{cur or '未知'}")
         for s in STAGES:
             print(f"  {s} {STAGES[s]['name']:4s} {'✔ 已收口' if s in done else '… 未收口'}  {STAGES[s]['report']}")
@@ -206,6 +212,16 @@ def main(argv):
 
     if args.all:
         for s in STAGES:
+            print(render(s, args.plain))
+        return 0
+
+    if args.from_stage:
+        f = args.from_stage.upper()
+        if f not in STAGES:
+            print(f"未知阶段 {f}；可选 {list(STAGES)}", file=sys.stderr)
+            return 2
+        order = list(STAGES)
+        for s in order[order.index(f):]:
             print(render(s, args.plain))
         return 0
 

@@ -1,0 +1,189 @@
+# S3 同步门禁证据
+
+- 生成时间：2026-12-13T01:46:12+08:00
+- 命令：`bash scripts/s3_evidence.sh`
+- 主机：Linux 7.3.8-arch1-1 x86_64
+- 工具链：rustc 1.100.1 (20ddd0171 2026-11-25)；cargo 1.100.1 (3acc79c0c 2026-11-05)
+- 协议：sync-v1（`specs/施工手册.md` §5）；数据层：SQLCipher 临时库
+
+## 1. Rust 全量测试（含 sync_protocol / sync_api）
+
+```text
+$ cargo test --workspace
+Running unittests src/lib.rs (target/debug/build/crm-core/33302afc0157935b/out/crm_core-33302afc0157935b)
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+Running tests/r001_custom_fields.rs (target/debug/build/crm-core/45bc9f07d64f23be/out/r001_custom_fields-45bc9f07d64f23be)
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.08s
+Running tests/r002_write_chain.rs (target/debug/build/crm-core/37bc416cac2c6b05/out/r002_write_chain-37bc416cac2c6b05)
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.19s
+Running tests/r003_hierarchy.rs (target/debug/build/crm-core/85d1678b426142c7/out/r003_hierarchy-85d1678b426142c7)
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.07s
+Running tests/r004_account_state.rs (target/debug/build/crm-core/1a2d609397f8f76e/out/r004_account_state-1a2d609397f8f76e)
+test result: ok. 7 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.10s
+Running tests/r005_opportunity_state.rs (target/debug/build/crm-core/680341c5375fa8df/out/r005_opportunity_state-680341c5375fa8df)
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.09s
+Running tests/r006_contract_state.rs (target/debug/build/crm-core/4d79d6d385a04714/out/r006_contract_state-4d79d6d385a04714)
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.08s
+Running tests/r007_transfer.rs (target/debug/build/crm-core/f9b284bdb68adc0e/out/r007_transfer-f9b284bdb68adc0e)
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.08s
+Running tests/r009_dedupe_merge.rs (target/debug/build/crm-core/fd14fe0546237bde/out/r009_dedupe_merge-fd14fe0546237bde)
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.07s
+Running tests/r010_win_validation.rs (target/debug/build/crm-core/1ec65aa9048e59ed/out/r010_win_validation-1ec65aa9048e59ed)
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.07s
+Running tests/r011_batch.rs (target/debug/build/crm-core/7937023d9ca56ed4/out/r011_batch-7937023d9ca56ed4)
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.69s
+Running tests/r012_metrics.rs (target/debug/build/crm-core/3bd7ccc9b6c2c8ab/out/r012_metrics-3bd7ccc9b6c2c8ab)
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.24s
+Running tests/r013_encryption.rs (target/debug/build/crm-core/0fb41c582278e4b8/out/r013_encryption-0fb41c582278e4b8)
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 9.69s
+Running tests/r014_k1_k3.rs (target/debug/build/crm-core/0fa43fab2260af64/out/r014_k1_k3-0fa43fab2260af64)
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.26s
+Running tests/r015_validation.rs (target/debug/build/crm-core/8aac28741e6d3d8e/out/r015_validation-8aac28741e6d3d8e)
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.09s
+Running tests/r017_i18n.rs (target/debug/build/crm-core/fa3fe00509ece9ef/out/r017_i18n-fa3fe00509ece9ef)
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+Running tests/r018_contract_lines.rs (target/debug/build/crm-core/a11c103413b38ad3/out/r018_contract_lines-a11c103413b38ad3)
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.07s
+Running tests/s2_migration.rs (target/debug/build/crm-core/556c7a1f2ba6e905/out/s2_migration-556c7a1f2ba6e905)
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.18s
+Running tests/smoke.rs (target/debug/build/crm-core/e3b136df28810eed/out/smoke-e3b136df28810eed)
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.04s
+Running tests/sync_protocol.rs (target/debug/build/crm-core/2de7dab684d4eaa2/out/sync_protocol-2de7dab684d4eaa2)
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.08s
+Running unittests src/lib.rs (target/debug/build/crm-server/7514041b432aecf8/out/crm_server-7514041b432aecf8)
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+Running unittests src/bin/crm-perf.rs (target/debug/build/crm-server/8cde9ea1bfc61d53/out/crm_perf-8cde9ea1bfc61d53)
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+Running unittests src/bin/crm-seed.rs (target/debug/build/crm-server/1ec751cb738f513c/out/crm_seed-1ec751cb738f513c)
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+Running unittests src/main.rs (target/debug/build/crm-server/08a4d5204dafd3bc/out/crm_server-08a4d5204dafd3bc)
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+Running tests/r008_export.rs (target/debug/build/crm-server/9d4549f6a8f6c64c/out/r008_export-9d4549f6a8f6c64c)
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 6.64s
+Running tests/r015_auth.rs (target/debug/build/crm-server/dc8af578c29fcef8/out/r015_auth-dc8af578c29fcef8)
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 22.63s
+Running tests/r016_permissions.rs (target/debug/build/crm-server/9bab1c4b582f2fb8/out/r016_permissions-9bab1c4b582f2fb8)
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 12.95s
+Running tests/sync_api.rs (target/debug/build/crm-server/4a8378bd581422bc/out/sync_api-4a8378bd581422bc)
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 9.73s
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+```
+
+- 结果：全绿（0 failed）。
+
+## 2. S3 定向用例
+
+```text
+$ cargo test -p crm-core --test sync_protocol
+Running tests/sync_protocol.rs (target/debug/build/crm-core/9b24c3d758f23c01/out/sync_protocol-9b24c3d758f23c01)
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.08s
+$ cargo test -p crm-server --test sync_api
+Running tests/sync_api.rs (target/debug/build/crm-server/4a8378bd581422bc/out/sync_api-4a8378bd581422bc)
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 9.74s
+```
+
+## 3. 真实 TCP 冒烟（启动 crm-server 二进制，Python 客户端走 127.0.0.1）
+
+- 目的：证明 server 二进制可启动、HTTP 监听可用、登录→设备注册→push/pull→幂等在真实网络栈上成立；
+  字段裁剪/冲突/墓碑/分页的全量断言在第 4 节（同 router，避免冒烟脚本膨胀）。
+
+```text
+PASS 真实 TCP：/health 返回 sync-v1｜http://127.0.0.1:55319
+PASS 真实 TCP：admin 登录成功且首登强制改密｜status=200
+PASS 真实 TCP：改密成功｜status=200
+PASS 真实 TCP：改密后 must_change_pwd=false｜status=200
+PASS 真实 TCP：两台设备注册，令牌 64 位且不同｜01M9NNWBBYEXN3M6ECTP1JKKEG / 01M9NNWBC014BVFJZ3PYSEV2AH
+PASS 真实 TCP：A 推离线创建 applied/row_version=1｜{"change_id": "01M9NNWBC1RJ2K9J5N5027K1RW", "conflict_fields": [], "row_version": 1, "status": "applied"}
+PASS 真实 TCP：B 拉取到 A 的创建且 device_id 为来源设备｜{"at": "2026-12-12T17:47:43Z", "deleted_at": null, "device_id": "01M9NNWBBYEXN3M6ECTP1JKKEG", "entity": "account", "entity_id": "01M9NNWBC1942Z1R77P1CXFG1E", "fields": {"address": null, "archived_at":
+PASS 真实 TCP：同一 change_id 重推返回相同结果｜{"change_id": "01M9NNWBC1RJ2K9J5N5027K1RW", "conflict_fields": [], "row_version": 1, "status": "applied"}
+PASS 真实 TCP：重推不新增 change_log（仍 1 条）｜count=1
+PASS 真实 TCP：A 改名 applied/row_version=2 且 B 拉到新值｜{"change_id": "01M9NNWBCAZY4XT6E0980KJSP6", "conflict_fields": [], "row_version": 2, "status": "applied"}
+PASS 真实 TCP：/sync/status 可见 last_sync_at 且 conflict=0｜{"conflict_count": 0, "last_sync_at": "2026-12-12T17:47:43Z", "metrics_epoch": 2, "pending_count": 0, "server_time": "2026-12-12T17:47:43Z", "user": "01M9NNVXZZ429PNZNWAQJDQ2Y8"}
+LIVE-SUMMARY {"passed":11,"failed":0}
+```
+
+- server 进程已退出；数据库为临时文件，不提交。
+
+## 4. 双客户端演练（同一 axum 路由，设备 A/B 独立令牌）
+
+- 客户端 A：设备令牌（Arch 桌面 A，manager 用户）
+- 客户端 B：设备令牌（Web 浏览器 B，manager 用户）
+- 观察者：manager / rep / viewer 三种角色的会话令牌；admin 会话用于游标全量校验
+
+```text
+$ cargo run --quiet -p crm-server --example s3_evidence
+# S3 双客户端同步演练（axum 真实路由，两位设备客户端 + 三种角色观察者）
+- 固定时钟：2026-06-01T00:00:00Z
+- 初始 change_log 行数：0
+PASS 设备注册-A/B 均返回 26 位 ULID 与 64 位 token｜A=01M9NNW4R4XXS65YY7TQ63CSVA B=01M9NNW4R5N169Z8MW99PPFV6Y token_len=64/64
+PASS 设备令牌绑定 user（A 的 /auth/me 为 manager）｜status=200 OK login=manager
+PASS 设备令牌可访问 /sync/status｜status=200 OK body={"conflict_count":0,"last_sync_at":null,"metrics_epoch":0,"pending_count":0,"server_time":"2026-12-12T17:47:37Z","user":"01M9NNVQJTDAW3ZD4VYJXQJP3H"}
+PASS A 推离线创建：applied / row_version=1｜{"change_id":"01M9NNW4R7ARWPRZMAYJY58XJV","conflict_fields":[],"row_version":1,"status":"applied"}
+PASS 创建后 change_log 行数=1｜实际=1 期望=1
+PASS 服务端保留客户端 ULID 并落全量字段（非只 name/phone）｜id=01M9NNW4R7B88BPXYKDC5V454G source=展会 address=上海市浦东新区世纪大道 100 号
+PASS B 拉：看到 A 的创建且字段完整（含地址/来源/内部备注）｜seq=1 fields.name=S3双端客户 fields.source=展会
+PASS B 拉：change 记录的 device_id 为来源设备 A（非当前设备）｜实际=01M9NNW4R4XXS65YY7TQ63CSVA 期望=01M9NNW4R4XXS65YY7TQ63CSVA
+PASS B 拉：next_since 前移且 has_more=false｜next_since=1 has_more=false
+PASS 幂等：重推同一 change_id 返回相同结果｜实际=Object {"change_id": String("01M9NNW4R7ARWPRZMAYJY58XJV"), "conflict_fields": Array [], "row_version": Number(1), "status": String("applied")} 期望=Object {"change_id": String("01M9NNW4R7ARWPRZMAYJY58XJV"), "conflict_fields": Array [], "row_version": Number(1), "status": String("applied")}
+PASS 幂等：重推不新增 change_log｜实际=1 期望=1
+PASS 幂等：重推不递增 row_version｜实际=Number(1) 期望=Number(1)
+PASS A 改名：applied / row_version=2｜{"change_id":"01M9NNW4RC869MWYTQ3FQWTDY2","conflict_fields":[],"row_version":2,"status":"applied"}
+PASS B 基于旧版本改不相交字段：merged / row_version=3｜{"change_id":"01M9NNW4RE3Z7VHSKZPVZ4629Q","conflict_fields":[],"row_version":3,"status":"merged"}
+PASS 不相交合并结果：A 的 name 与 B 的 phone 同时保留｜name=S3双端客户-桌面改名 phone=13900000002 row_version=3
+PASS 合并后 change_log 行数=3｜实际=3 期望=3
+PASS A 先改同字段：applied / row_version=4｜{"change_id":"01M9NNW4RGKFH8TMATB7615T77","conflict_fields":[],"row_version":4,"status":"applied"}
+PASS B 再改同字段：conflict / conflict_fields=[name]｜{"change_id":"01M9NNW4RGQCNP6ZAWM954H97Q","conflict_fields":["name"],"reason":"字段级冲突，需 UI 裁决（BR-07）","row_version":4,"status":"conflict"}
+PASS 冲突未裁决前库内仍为 A 的值｜实际="同字段-A" 期望="同字段-A"
+PASS 冲突不写 change_log（行数仍=4）｜实际=4 期望=4
+PASS 幂等：重推冲突 change_id 返回相同 conflict 结果｜实际=Object {"change_id": String("01M9NNW4RGQCNP6ZAWM954H97Q"), "conflict_fields": Array [String("name")], "reason": String("字段级冲突，需 UI 裁决（BR-07）"), "row_version": Number(4), "status": String("conflict")} 期望=Object {"change_id": String("01M9NNW4RGQCNP6ZAWM954H97Q"), "conflict_fields": Array [String("name")], "reason": String("字段级冲突，需 UI 裁决（BR-07）"), "row_version": Number(4), "status": String("conflict")}
+PASS 幂等：重推冲突不重复建 conflict 行｜实际=1 期望=1
+PASS GET /conflicts 返回 1 条 open 冲突且含双方字段｜items=1 client={"name":"同字段-B"} server={"address":"上海市浦东新区世纪大道 100 号","archived_at":null,"churn_reason":null,"city":"上海","created_at":"2026-06-01T00:00:00Z","created_by":"01M9NNVQJTDAW3ZD4VYJXQJP3H","deleted_at":null,"depth":1,"domain":"s3.example.com","email":"sync@example.com","id":"01M9NNW4R7B88BPXYKDC5V454G","industry":"信息技术","internal_note":"内部备注-S3","last_activity_at":null,"level":"B","loss_reason":null,"merged_into_id":null,"name":"同字段-A","next_follow_at":null,"norm_name":"s3双端客户","origin_device_id":"01M9NNW4R4XXS65YY7TQ63CSVA","owner_id":"01M9NNVQJTDAW3ZD4VYJXQJP3H","parent_id":null,"phone":"13900000002","province":"上海","row_version":4,"scale":"51-200","short_name":"双端","source":"展会","status":"lead","tax_no":"91310000123456789X","team_id":"01M9NNVQJTAMFCJQ0QEKKWG0V5","updated_at":"2026-06-01T00:00:00Z","updated_by":"01M9NNVQJTDAW3ZD4VYJXQJP3H"}
+PASS 裁决 client：HTTP 200 且库内为 B 的值、row_version=5｜status=200 OK body={"ok":true} name=同字段-B
+PASS 裁决后 open 冲突=0｜实际=0 期望=0
+PASS 裁决结果写入 change_log（行数=5）｜实际=5 期望=5
+PASS 另一设备 A 能拉到裁决结果（rv=5 / name=B）｜seq=5 row_version=5 name=同字段-B
+PASS 删除：applied / row_version=6 且只置 deleted_at｜{"change_id":"01M9NNW4RTQM4R6WBN2TKHTWJW","conflict_fields":[],"row_version":6,"status":"applied"} deleted_at="2026-06-01T00:00:00Z" name=同字段-B
+PASS 墓碑：业务行仍存在（软删不物理删）｜实际=1 期望=1
+PASS B 拉：op=delete 且下发 deleted_at，不带业务字段｜seq=6 deleted_at="2026-06-01T00:00:00Z" fields={"deleted_at":"2026-06-01T00:00:00Z","id":"01M9NNW4R7B88BPXYKDC5V454G"}
+PASS 墓碑写 1 条 delete change_log｜实际=1 期望=1
+PASS 幂等：重推删除返回相同结果｜实际=Object {"change_id": String("01M9NNW4RTQM4R6WBN2TKHTWJW"), "conflict_fields": Array [], "row_version": Number(6), "status": String("applied")} 期望=Object {"change_id": String("01M9NNW4RTQM4R6WBN2TKHTWJW"), "conflict_fields": Array [], "row_version": Number(6), "status": String("applied")}
+PASS 幂等：重推删除不新增 change_log/deleted 行｜实际=6 期望=6
+PASS rep 设备离线创建自有客户：applied｜{"change_id":"01M9NNW4S09C8C5Z5X0VBCTC2K","conflict_fields":[],"row_version":1,"status":"applied"}
+PASS 字段裁剪：rep 拉取 tax_no 尾 4 位掩码、internal_note 移除｜tax_no=********321Y internal_note=None
+PASS 字段裁剪：_masked/_hidden 标明裁剪字段｜_masked=["tax_no"] _hidden=["internal_note"]
+PASS 字段裁剪：manager 拉同一记录见完整 tax_no 与 internal_note｜tax_no=91310000987654321Y internal_note=内部备注-rep
+PASS 字段裁剪：viewer 拉取 tax_no 全掩码、internal_note 移除｜tax_no=******** internal_note=None
+PASS 游标：seq 严格大于 since｜seq=1 since=0
+PASS 游标：seq 严格大于 since｜seq=2 since=0
+PASS 游标：has_more 时 next_since 前移｜next_since=2 since=0
+PASS 游标：seq 严格大于 since｜seq=3 since=2
+PASS 游标：seq 严格大于 since｜seq=4 since=2
+PASS 游标：has_more 时 next_since 前移｜next_since=4 since=2
+PASS 游标：seq 严格大于 since｜seq=5 since=4
+PASS 游标：seq 严格大于 since｜seq=6 since=4
+PASS 游标：has_more 时 next_since 前移｜next_since=6 since=4
+PASS 游标：seq 严格大于 since｜seq=7 since=6
+PASS 游标：末页 next_since 收敛到最后一页｜实际=7 期望=7
+PASS 游标：limit=2 共 4 页（7 条 change_log）｜实际=[2, 2, 2, 1] 期望=[2, 2, 2, 1]
+PASS 游标：前 3 页 has_more=true、末页 false｜实际=[true, true, true, false] 期望=[true, true, true, false]
+PASS 游标：分页无重复（去重后条数不变）｜实际=7 期望=7
+PASS 游标：分页覆盖全部 change_log 行（无漏）｜实际=7 期望=7
+PASS 游标：分页 seq 升序且连续 1..=7｜实际=[1, 2, 3, 4, 5, 6, 7] 期望=[1, 2, 3, 4, 5, 6, 7]
+PASS 游标：分页集合与一次拉取集合一致｜实际=[1, 2, 3, 4, 5, 6, 7] 期望=[1, 2, 3, 4, 5, 6, 7]
+PASS 游标：since=max_seq 时无新变更｜{"changes":[],"has_more":false,"next_since":7}
+PASS 同步状态：last_sync_at 非空 / pending=0 / conflict=0｜{"conflict_count":0,"last_sync_at":"2026-06-01T00:00:00Z","metrics_epoch":7,"pending_count":0,"server_time":"2026-12-12T17:47:40Z","user":"01M9NNVQJTDAW3ZD4VYJXQJP3H"}
+
+SUMMARY {"passed":57,"failed":0,"change_log_rows":7,"conflicts":1}
+```
+
+## 5. 结论
+
+- 真实 TCP：crm-server 二进制可启动；admin 首登改密、两台设备注册、A 推/B 拉与重推幂等在 127.0.0.1 网络栈上通过（11 条断言）。
+- 双客户端互通：设备 A/B 注册成功；A 推离线创建、B 拉取字段完整；A/B 旧版本不相交字段 `merged`；同字段 `conflict` 进入 `conflict` 表并可裁决。
+- 幂等：同一 `change_id` 重推创建/冲突/删除，返回结果与首次一致，`change_log` 行数与 `row_version` 不变；冲突重推不重复建冲突行。
+- 游标：`limit=2` 分页 4 页（2/2/2/1），`seq` 严格递增、无重复、覆盖全部 change_log 行；`since=max_seq` 返回空页。
+- 墓碑：删除只置 `deleted_at` 并写 1 条 `op=delete` 日志，业务行仍存在；另一端拉到 `deleted_at`。
+- 字段裁剪：rep 拉取税号尾 4 位、内部备注移除；manager 看全量；viewer 税号全掩码。
+- 断言计数：PASS=68、FAIL=0。
+

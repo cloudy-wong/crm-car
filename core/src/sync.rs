@@ -211,32 +211,40 @@ fn push_one(db: &mut Db, actor: &Actor, now: &str, change: &PushChange) -> Resul
 fn create_from_sync(db: &mut Db, actor: &Actor, now: &str, change: &PushChange, table: &str) -> Result<PushResult> {
     match change.entity.as_str() {
         "account" => {
-            let name = change.fields.get("name").and_then(|v| v.as_str()).unwrap_or("").to_string();
-            rules::validate_account_fields(&name, change.fields.get("tax_no").and_then(|v| v.as_str()))?;
+            let get = |k: &str| change.fields.get(k).and_then(|v| v.as_str());
+            let name = get("name").unwrap_or("").to_string();
+            rules::validate_account_fields(&name, get("tax_no"))?;
+            crate::foundation::ensure_no_absolute_path(&name)?;
             let id = change.entity_id.clone();
-            let account = crate::models::NewAccount {
+            // 离线创建：客户端 ULID 保留，业务字段按允许集整体落库，避免静默丢字段。
+            let input = crate::models::NewAccount {
                 name: name.clone(),
-                industry: change.fields.get("industry").and_then(|v| v.as_str()).map(|s| Industry::parse(s)).transpose()?,
-                domain: change.fields.get("domain").and_then(|v| v.as_str()).map(|s| s.to_string()),
-                tax_no: change.fields.get("tax_no").and_then(|v| v.as_str()).map(|s| s.to_string()),
-                phone: change.fields.get("phone").and_then(|v| v.as_str()).map(|s| s.to_string()),
-                email: change.fields.get("email").and_then(|v| v.as_str()).map(|s| s.to_string()),
+                short_name: get("short_name").map(str::to_string),
+                domain: get("domain").map(str::to_string),
+                tax_no: get("tax_no").map(str::to_string),
+                industry: get("industry").map(Industry::parse).transpose()?,
+                scale: get("scale").map(Scale::parse).transpose()?,
+                province: get("province").map(str::to_string),
+                city: get("city").map(str::to_string),
+                phone: get("phone").map(str::to_string),
+                email: get("email").map(str::to_string),
+                address: get("address").map(str::to_string),
+                source: get("source").map(AccountSource::parse).transpose()?,
+                level: get("level").map(Level::parse).transpose()?,
+                internal_note: get("internal_note").map(str::to_string),
                 ..Default::default()
             };
-            let _ = account;
-            // 直接插入（保留客户端 ULID），归属取 token 用户，避免客户端自报。
+            // 归属取 token 用户，避免客户端自报 owner_id/team_id。
             let team = crate::store::load_user(db.conn(), &actor.user_id)?.team_id;
             write(
                 db,
-                WriteCtx::new(actor, "M1", AuditAction::Create, "account", id.as_str()).at(now).changes(changes_json(vec![("status", json!(null), json!("lead"))])),
+                WriteCtx::new(actor, "M1", AuditAction::Create, "account", id.as_str())
+                    .at(now)
+                    .changes(changes_json(vec![("status", json!(null), json!("lead")), ("name", json!(null), json!(name.as_str()))])),
                 'C',
                 None,
                 |tx| {
-                    tx.execute(
-                        "INSERT INTO account (id, name, norm_name, domain, tax_no, industry, status, owner_id, team_id, source, level, depth, created_at, created_by, updated_at, updated_by, row_version, origin_device_id)
-                         VALUES (?1,?2,?3,?4,?5,'其他','lead',?6,?7,'自建','C',1,?8,?9,?8,?9,1,?10)",
-                        params![id.as_str(), name, rules::normalize_name(&name), change.fields.get("domain").and_then(|v| v.as_str()).map(rules::normalize_domain), change.fields.get("tax_no").and_then(|v| v.as_str()).map(rules::normalize_tax_no), actor.user_id.as_str(), team.as_str(), now, actor.user_id.as_str(), actor.device_id],
-                    )?;
+                    crate::store::insert_account_row(tx, &id, &input, actor, now, &actor.user_id, &team, 1)?;
                     let payload = row_to_json(tx, table, id.as_str())?.unwrap_or(json!({}));
                     append_change(tx, "account", id.as_str(), ChangeOp::Upsert, 1, &payload, None, &actor.device_id, now)?;
                     Ok(())
@@ -382,7 +390,7 @@ pub fn pull(db: &Db, actor: &Actor, since: i64, limit: i64) -> Result<PullPage> 
             fields,
             deleted_at: deleted_at.clone(),
             at,
-            device_id: actor.device_id.clone(),
+            device_id,
         });
     }
     Ok(PullPage { changes, next_since, has_more })
@@ -390,7 +398,8 @@ pub fn pull(db: &Db, actor: &Actor, since: i64, limit: i64) -> Result<PullPage> 
 
 pub fn sync_status(db: &Db, actor: &Actor) -> Result<Value> {
     let last_sync: Option<String> = db.conn().query_row("SELECT MAX(at) FROM change_log", [], |r| r.get::<_, Option<String>>(0))?;
-    let conflicts = get_i64(db.conn(), "SELECT COUNT(*) FROM conflict WHERE status='open'", [])?;
+    // 只统计当前用户可见（scope 内）的 open 冲突，与列表口径一致。
+    let conflicts = open_conflicts(db, actor)?.len() as i64;
     let pending: i64 = 0;
     let epoch = crate::store::cache_epoch(db.conn(), "metrics")?;
     Ok(json!({
@@ -419,17 +428,37 @@ pub fn open_conflicts(db: &Db, actor: &Actor) -> Result<Vec<Value>> {
         }))
     })?;
     let all = rows.collect::<std::result::Result<Vec<_>, _>>()?;
-    let _ = actor;
-    Ok(all)
+    let mut visible = Vec::new();
+    for mut item in all {
+        let entity = item.get("entity").and_then(|v| v.as_str()).unwrap_or("").to_string();
+        let entity_id = item.get("entity_id").and_then(|v| v.as_str()).unwrap_or("").to_string();
+        let Some(table) = table_for(&entity) else { continue };
+        // 以当前实体行判定数据范围；看不到的记录不暴露冲突内容。
+        let Some(row) = row_to_json(db.conn(), table, &entity_id)? else { continue };
+        let (owner_id, path) = match owner_team_path(db.conn(), &entity, &row) {
+            Ok(v) => v,
+            Err(_) => continue,
+        };
+        if !rules::scope_allows(actor, &owner_id, &path) {
+            continue;
+        }
+        // 冲突里保存的是双方字段快照，同样按角色裁剪后再下发。
+        let server_fields = item.get("server_fields").cloned().unwrap_or(json!({}));
+        let client_fields = item.get("client_fields").cloned().unwrap_or(json!({}));
+        item["server_fields"] = rules::mask_entity_json(&entity, server_fields, actor, &owner_id, &path);
+        item["client_fields"] = rules::mask_entity_json(&entity, client_fields, actor, &owner_id, &path);
+        visible.push(item);
+    }
+    Ok(visible)
 }
 
 pub fn resolve_conflict(db: &mut Db, actor: &Actor, now: &str, conflict_id: &Id, resolution: &str, chosen_fields: Option<Map<String, Value>>) -> Result<()> {
-    let (entity, entity_id, status, server_fields, client_fields): (String, String, String, String, String) = db
+    let (entity, entity_id, status, server_fields, client_fields, conflict_fields_raw): (String, String, String, String, String, String) = db
         .conn()
         .query_row(
-            "SELECT entity, entity_id, status, server_fields, client_fields FROM conflict WHERE id=?1",
+            "SELECT entity, entity_id, status, server_fields, client_fields, conflict_fields FROM conflict WHERE id=?1",
             [conflict_id.as_str()],
-            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?)),
+            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?, r.get(5)?)),
         )
         .optional()?
         .ok_or_else(|| crate::foundation::AppError::not_found("冲突不存在"))?;
@@ -438,13 +467,15 @@ pub fn resolve_conflict(db: &mut Db, actor: &Actor, now: &str, conflict_id: &Id,
     }
     let server: Value = serde_json::from_str(&server_fields)?;
     let client: Value = serde_json::from_str(&client_fields)?;
+    let conflict_fields: Vec<String> = serde_json::from_str(&conflict_fields_raw).unwrap_or_default();
     let table = table_for(&entity).ok_or_else(|| crate::foundation::AppError::validation("冲突实体不支持"))?;
     let mut apply = Map::new();
     match resolution {
         "server" => {}
         "client" => {
             for (k, v) in client.as_object().into_iter().flatten() {
-                if allowed_fields(&entity).contains(&k.as_str()) {
+                // 只覆盖真正冲突的字段，客户端同批提交的其他字段不回灌。
+                if conflict_fields.iter().any(|f| f == k) && allowed_fields(&entity).contains(&k.as_str()) {
                     apply.insert(k.clone(), v.clone());
                 }
             }
@@ -464,9 +495,13 @@ pub fn resolve_conflict(db: &mut Db, actor: &Actor, now: &str, conflict_id: &Id,
     let owner = Id::from_str_checked(owner_str).unwrap_or_else(|_| actor.user_id.clone());
     let path = team_of(db.conn(), &owner).and_then(|t| team_path(db.conn(), &t)).unwrap_or_else(|_| "/".into());
     if !apply.is_empty() {
+        let audit_changes: Vec<(&str, Value, Value)> = apply.iter().map(|(k, v)| (k.as_str(), server.get(k).cloned().unwrap_or(Value::Null), v.clone())).collect();
         write(
             db,
-            WriteCtx::new(actor, "M1", AuditAction::Update, &entity, &entity_id).at(now).reason(Some(format!("conflict {conflict_id} resolved by {resolution}"))),
+            WriteCtx::new(actor, "M1", AuditAction::Update, &entity, &entity_id)
+                .at(now)
+                .reason(Some(format!("conflict {conflict_id} resolved by {resolution}")))
+                .changes(changes_json(audit_changes)),
             'U',
             Some(ScopeRecord { owner_id: &owner, team_path: &path }),
             |tx| {
@@ -482,6 +517,10 @@ pub fn resolve_conflict(db: &mut Db, actor: &Actor, now: &str, conflict_id: &Id,
                 let sql = format!("UPDATE {table} SET {}, updated_at=?{}, updated_by=?{}, row_version=row_version+1 WHERE id=?1", sets.join(", "), n + 2, n + 3);
                 let refs: Vec<&dyn rusqlite::ToSql> = vals.iter().map(|v| v as &dyn rusqlite::ToSql).collect();
                 tx.execute(&sql, refs.as_slice())?;
+                // 裁决结果必须进 change_log，否则其他设备永远拉不到（不静默丢数据）。
+                let payload = row_to_json(tx, table, &entity_id)?.unwrap_or(json!({}));
+                let rv = payload.get("row_version").and_then(|v| v.as_i64()).unwrap_or(0);
+                append_change(tx, &entity, &entity_id, ChangeOp::Upsert, rv, &payload, None, &actor.device_id, now)?;
                 Ok(())
             },
         )?;

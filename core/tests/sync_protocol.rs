@@ -130,3 +130,71 @@ fn test_sync_tombstone_and_masking() {
     let tomb: i64 = fx.db.conn().query_row("SELECT COUNT(*) FROM change_log WHERE op='delete' AND entity_id=?1", [account.id.as_str()], |r| r.get(0)).unwrap();
     assert_eq!(tomb, 1);
 }
+
+#[test]
+fn test_sync_conflict_list_scoped_and_masked() {
+    let mut fx = fixture();
+    let manager = fx.manager.clone();
+    let rep = fx.rep.clone();
+    let admin = fx.admin.clone();
+    let viewer = fx.viewer.clone();
+    let now = fx.now.clone();
+
+    // manager 的客户：rep 不在 scope 内，不能看到冲突内容。
+    let manager_account = match store::create_account(
+        &mut fx.db,
+        &manager,
+        &now,
+        NewAccount { name: "范围冲突客户".into(), tax_no: Some("91310000123456789X".into()), internal_note: Some("经理内部备注".into()), ..Default::default() },
+    )
+    .unwrap()
+    {
+        store::CreateAccountOutcome::Created(a) => a,
+        _ => panic!("不应命中重复"),
+    };
+    let base = fields(&[("name", json!("范围冲突客户"))]);
+    let a = push_change("account", &manager_account.id, manager_account.row_version, base.clone(), fields(&[("name", json!("经理-A"))]));
+    sync::push(&mut fx.db, &manager, &now, &[a]).unwrap();
+    let b = push_change("account", &manager_account.id, manager_account.row_version, base, fields(&[("name", json!("经理-B"))]));
+    let conflicted = sync::push(&mut fx.db, &admin, &now, &[b]).unwrap();
+    assert_eq!(conflicted[0].status, PushStatus::Conflict);
+
+    let rep_view = sync::open_conflicts(&fx.db, &rep).unwrap();
+    assert!(rep_view.is_empty(), "rep 不应看到 scope 外的冲突：{rep_view:?}");
+    let manager_view = sync::open_conflicts(&fx.db, &manager).unwrap();
+    assert_eq!(manager_view.len(), 1);
+    assert_eq!(manager_view[0]["server_fields"]["internal_note"], "经理内部备注");
+    let viewer_view = sync::open_conflicts(&fx.db, &viewer).unwrap();
+    assert_eq!(viewer_view.len(), 1);
+    assert_eq!(viewer_view[0]["server_fields"]["tax_no"], "********", "viewer 税号全掩码");
+    assert!(viewer_view[0]["server_fields"].get("internal_note").is_none(), "viewer 不可见内部备注");
+
+    // rep 自己的客户：能看到冲突，但字段按 rep 角色裁剪。
+    let rep_account = match store::create_account(
+        &mut fx.db,
+        &rep,
+        &now,
+        NewAccount { name: "代表冲突客户".into(), tax_no: Some("91310000987654321Y".into()), internal_note: Some("代表内部备注".into()), ..Default::default() },
+    )
+    .unwrap()
+    {
+        store::CreateAccountOutcome::Created(a) => a,
+        _ => panic!("不应命中重复"),
+    };
+    let base = fields(&[("name", json!("代表冲突客户"))]);
+    let rep_a = push_change("account", &rep_account.id, rep_account.row_version, base.clone(), fields(&[("name", json!("代表-A"))]));
+    sync::push(&mut fx.db, &rep, &now, &[rep_a]).unwrap();
+    let mut rep_b = rep.clone();
+    rep_b.device_id = "dev-rep-b".into();
+    let rep_b_change = push_change("account", &rep_account.id, rep_account.row_version, base, fields(&[("name", json!("代表-B"))]));
+    let rep_conflict = sync::push(&mut fx.db, &rep_b, &now, &[rep_b_change]).unwrap();
+    assert_eq!(rep_conflict[0].status, PushStatus::Conflict);
+
+    let rep_view = sync::open_conflicts(&fx.db, &rep).unwrap();
+    assert_eq!(rep_view.len(), 1, "rep 只看到自己 scope 内的冲突");
+    assert_eq!(rep_view[0]["entity_id"], rep_account.id.as_str());
+    assert_eq!(rep_view[0]["server_fields"]["tax_no"], "********321Y", "rep 税号尾 4 位");
+    assert!(rep_view[0]["server_fields"].get("internal_note").is_none(), "rep 不可见内部备注");
+    assert_eq!(sync::sync_status(&fx.db, &rep).unwrap()["conflict_count"], 1, "status 计数与可见列表一致");
+    assert_eq!(sync::sync_status(&fx.db, &manager).unwrap()["conflict_count"], 2);
+}

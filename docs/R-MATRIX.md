@@ -6,6 +6,8 @@
 
 > **S2 收口（2026-12-13）**：R-013 的 4 条、R-014 的 4 条已跑绿，报告矩阵标 `PASS`；R-013(3)(4) 的配置扫描/换机恢复在 S8 复核。其余 R 行仍为 `未测（对应阶段收口）`。
 
+> **S3 收口（2026-12-13）**：同步服务由 `scripts/s3_evidence.sh`（68 PASS，证据 `deliverables/evidence/s3-gate.txt`）、`server/tests/sync_api.rs`、`core/tests/sync_protocol.rs` 覆盖（设备注册、push/pull、`change_id` 幂等、`limit=2` 游标、字段级合并、冲突裁决、墓碑、字段裁剪）。S3 对应 `requirements/端与同步补充.md` 与施工手册 §5/§10，不新增 R 编号，也不改变 R-001…R-018 的阶段归属。
+
 ## 0 登记总览
 
 | R | 优先级 | 验收条目数 | 用例数 | 主要落点 | 阶段 |

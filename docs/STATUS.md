@@ -56,7 +56,7 @@
 
 | 检查 | 命令 | 结果 |
 |---|---|---|
-| Rust 全量测试 | `cargo test --workspace` | **133 passed / 0 failed**（S6 新增 15 条：`s6_followup` 12 + r018 扩 3） |
+| Rust 全量测试 | `cargo test --workspace` | **133 passed / 0 failed**（exit 0；S6 新增 15 条：`s6_followup` 12 + r018 扩 3） |
 | S6 门禁脚本 | `bash scripts/s6_evidence.sh` | **S6 定向 36 条全绿 + 静态审计 ok=true**；`deliverables/evidence/s6-gate.txt` |
 | S6 定向用例 | r006 4 / r018 7 / s6_followup 12 / r015 6 / s5_master_data 7 | 36 passed（状态机 C/D、明细差、BR-03/04/05） |
 | S5 回归 | `cargo test --workspace` 内 s5 用例 | 7 passed（S6 改动后仍绿） |
@@ -66,6 +66,8 @@
 | 静态审计 | `python3 scripts/static_check.py --repo .` | `ok=true`，`checked=14`，`failures=[]` |
 | 报告自检 | `python3 kit/scripts/verify.py --report deliverables/施工与验收报告.md --repo .` | 报告 44714 字符（12000–45000 内）、§1–§6 已收口、R 矩阵 18 行；**硬错误 1 项**：`必含：导出裁剪与 BOM`（S7 §7 未收口，非 S6 出口项）；警告 1 项：`存在可执行测试`（启发式计数） |
 | 脚本自检 | `python3 kit/scripts/verify.py --selftest` | `{"ok": true, "selftest": "good accepted / bad rejected"}` |
+
+收口复核（2026-12-13 03:20）：`cargo test --workspace` 退出码 0，34 个测试目标全部 `ok`，累计 **133 passed / 0 failed**；`bash scripts/s6_evidence.sh` 复跑后 S6 定向 36 条全绿、静态审计 `ok=true`，原始输出见 `deliverables/evidence/s6-gate.txt`。
 
 ## S5 出口核对
 

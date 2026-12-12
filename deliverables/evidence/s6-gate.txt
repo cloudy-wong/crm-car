@@ -1,6 +1,6 @@
 # S6 合同跟进门禁证据
 
-- 生成时间：2026-12-13T03:14:39+08:00
+- 生成时间：2026-12-13T03:20:17+08:00
 - 命令：`bash scripts/s6_evidence.sh`
 - 阶段：S6 合同/活动/任务（状态机 C/D、明细行合计差、BR-03/04/05）
 
@@ -11,13 +11,13 @@ $ cargo test --workspace
 Running unittests src/lib.rs (target/debug/build/crm-core/33302afc0157935b/out/crm_core-33302afc0157935b)
 test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
 Running tests/r001_custom_fields.rs (target/debug/build/crm-core/45bc9f07d64f23be/out/r001_custom_fields-45bc9f07d64f23be)
-test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.09s
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.08s
 Running tests/r002_write_chain.rs (target/debug/build/crm-core/37bc416cac2c6b05/out/r002_write_chain-37bc416cac2c6b05)
-test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.25s
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.23s
 Running tests/r003_hierarchy.rs (target/debug/build/crm-core/85d1678b426142c7/out/r003_hierarchy-85d1678b426142c7)
 test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.08s
 Running tests/r004_account_state.rs (target/debug/build/crm-core/1a2d609397f8f76e/out/r004_account_state-1a2d609397f8f76e)
-test result: ok. 7 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.11s
+test result: ok. 7 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.10s
 Running tests/r005_opportunity_state.rs (target/debug/build/crm-core/680341c5375fa8df/out/r005_opportunity_state-680341c5375fa8df)
 test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.09s
 Running tests/r006_contract_state.rs (target/debug/build/crm-core/4d79d6d385a04714/out/r006_contract_state-4d79d6d385a04714)
@@ -25,17 +25,17 @@ test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; fini
 Running tests/r007_transfer.rs (target/debug/build/crm-core/f9b284bdb68adc0e/out/r007_transfer-f9b284bdb68adc0e)
 test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.08s
 Running tests/r009_dedupe_merge.rs (target/debug/build/crm-core/fd14fe0546237bde/out/r009_dedupe_merge-fd14fe0546237bde)
-test result: ok. 11 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.18s
+test result: ok. 11 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.19s
 Running tests/r010_win_validation.rs (target/debug/build/crm-core/1ec65aa9048e59ed/out/r010_win_validation-1ec65aa9048e59ed)
 test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.08s
 Running tests/r011_batch.rs (target/debug/build/crm-core/7937023d9ca56ed4/out/r011_batch-7937023d9ca56ed4)
-test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.78s
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.75s
 Running tests/r012_metrics.rs (target/debug/build/crm-core/3bd7ccc9b6c2c8ab/out/r012_metrics-3bd7ccc9b6c2c8ab)
-test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.25s
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.23s
 Running tests/r013_encryption.rs (target/debug/build/crm-core/0fb41c582278e4b8/out/r013_encryption-0fb41c582278e4b8)
-test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 9.44s
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 9.52s
 Running tests/r014_k1_k3.rs (target/debug/build/crm-core/0fa43fab2260af64/out/r014_k1_k3-0fa43fab2260af64)
-test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.28s
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.30s
 Running tests/r015_validation.rs (target/debug/build/crm-core/8aac28741e6d3d8e/out/r015_validation-8aac28741e6d3d8e)
 test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.09s
 Running tests/r017_i18n.rs (target/debug/build/crm-core/fa3fe00509ece9ef/out/r017_i18n-fa3fe00509ece9ef)
@@ -47,9 +47,9 @@ test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; fini
 Running tests/s4_cross_cutting.rs (target/debug/build/crm-core/8080163c7456db01/out/s4_cross_cutting-8080163c7456db01)
 test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.09s
 Running tests/s5_master_data.rs (target/debug/build/crm-core/c816b0846ab001a6/out/s5_master_data-c816b0846ab001a6)
-test result: ok. 7 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.11s
+test result: ok. 7 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.12s
 Running tests/s6_followup.rs (target/debug/build/crm-core/8d39ddf401d8ca26/out/s6_followup-8d39ddf401d8ca26)
-test result: ok. 12 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.18s
+test result: ok. 12 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.17s
 Running tests/smoke.rs (target/debug/build/crm-core/e3b136df28810eed/out/smoke-e3b136df28810eed)
 test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.04s
 Running tests/sync_protocol.rs (target/debug/build/crm-core/2de7dab684d4eaa2/out/sync_protocol-2de7dab684d4eaa2)
@@ -63,15 +63,15 @@ test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; fini
 Running unittests src/main.rs (target/debug/build/crm-server/08a4d5204dafd3bc/out/crm_server-08a4d5204dafd3bc)
 test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
 Running tests/r008_export.rs (target/debug/build/crm-server/9d4549f6a8f6c64c/out/r008_export-9d4549f6a8f6c64c)
-test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 6.68s
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 6.60s
 Running tests/r015_auth.rs (target/debug/build/crm-server/dc8af578c29fcef8/out/r015_auth-dc8af578c29fcef8)
-test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 21.98s
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 21.94s
 Running tests/r016_permissions.rs (target/debug/build/crm-server/9bab1c4b582f2fb8/out/r016_permissions-9bab1c4b582f2fb8)
-test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 12.71s
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 12.11s
 Running tests/s4_auth_scope.rs (target/debug/build/crm-server/8f5f845540edb878/out/s4_auth_scope-8f5f845540edb878)
-test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 12.66s
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 12.28s
 Running tests/sync_api.rs (target/debug/build/crm-server/4a8378bd581422bc/out/sync_api-4a8378bd581422bc)
-test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 9.65s
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 8.83s
 Doc-tests crm_core
 test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
 Doc-tests crm_server
@@ -92,45 +92,45 @@ test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; fini
 
 $ cargo test -p crm-core --test r018_contract_lines
 test test_s6_line_amount_formula_and_rounding ... ok
-test test_r018_line_sum_within_tolerance ... ok
 test test_s6_contract_create_mismatch_does_not_persist ... ok
-test test_r018_contract_single_opportunity ... ok
 test test_r018_line_sum_mismatch_blocked ... ok
 test test_s6_line_sum_one_cent_boundary ... ok
+test test_r018_contract_single_opportunity ... ok
+test test_r018_line_sum_within_tolerance ... ok
 test test_r018_multiple_contracts_per_opp ... ok
-test result: ok. 7 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.10s
+test result: ok. 7 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.09s
 
 $ cargo test -p crm-core --test s6_followup
 test test_s6_contract_transition_matrix ... ok
 test test_s6_task_transition_matrix ... ok
-test test_s6_br04_frozen_and_zero_amount_skip ... ok
 test test_s6_task_create_validation ... ok
-test test_s6_br03_due_reminder_notifies_once_per_24h ... ok
-test test_s6_task_expired_auto_and_immutable ... ok
-test test_s6_br04_stale_thresholds_and_task_once ... ok
-test test_s6_task_done_undo_owner_24h ... ok
-test test_s6_br04_stage_change_resets_stale_and_allows_new_stage_task ... ok
-test test_s6_br03_not_before_remind_and_terminal_skip ... ok
 test test_s6_br03_quiet_hours_postpone_to_work_start ... ok
+test test_s6_br04_frozen_and_zero_amount_skip ... ok
+test test_s6_br03_not_before_remind_and_terminal_skip ... ok
+test test_s6_task_done_undo_owner_24h ... ok
+test test_s6_br04_stale_thresholds_and_task_once ... ok
+test test_s6_br03_due_reminder_notifies_once_per_24h ... ok
+test test_s6_br04_stage_change_resets_stale_and_allows_new_stage_task ... ok
+test test_s6_task_expired_auto_and_immutable ... ok
 test test_s6_br05_effective_promotes_only_active_and_is_idempotent ... ok
-test result: ok. 12 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.19s
+test result: ok. 12 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.18s
 
 $ cargo test -p crm-core --test r015_validation
 test test_r015_owner_must_be_active ... ok
-test test_r015_sign_date_limit ... ok
 test test_r015_opportunity_amount_rules ... ok
+test test_r015_sign_date_limit ... ok
 test test_r015_single_primary_contact ... ok
-test test_r015_custom_value_column ... ok
 test test_r015_activity_account_consistency ... ok
-test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.10s
+test test_r015_custom_value_column ... ok
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.09s
 
 $ cargo test -p crm-core --test s5_master_data
-test test_s5_br05_zero_amount_no_trigger ... ok
-test test_s5_br05_active_promotes_to_customer_with_system_history ... ok
 test test_s5_stage_history_append_only ... ok
+test test_s5_br05_zero_amount_no_trigger ... ok
 test test_s5_br05_churned_generates_revive_task_only ... ok
-test test_s5_subtree_depth_guard ... ok
+test test_s5_br05_active_promotes_to_customer_with_system_history ... ok
 test test_s5_opportunity_forward_skip_and_undo ... ok
+test test_s5_subtree_depth_guard ... ok
 test test_s5_account_transition_matrix ... ok
 test result: ok. 7 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.13s
 

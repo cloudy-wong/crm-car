@@ -160,6 +160,26 @@ Tauri 的 DB 连接放 Rust 侧单例；SQLCipher 先 `PRAGMA key` 再设 journa
 | F | S7 | 12 类型字段、导入预检、导出掩码、批量边界全过 |
 | G | S8 + 报告 | 12 指标 + 10 图表；双端同步/加密/P95；`verify.py` 硬错误 0 |
 
-### 10.5 报告骨架
+### 10.5 会话提示词模板
+
+通用模板在 `kit/templates/session-start.md` 与 `session-end.md`，复制替换 `<...>` 即可；每个阶段的入口复跑、出口门禁、报告节见 `session-start.md` 的「阶段速查」。
+
+最简开场：
+
+```text
+用 AGENTS.md 工作。当前阶段 S<n>（<名称>）。
+入口：先复跑 <门禁命令>，绿了再开工。
+本会话只做：<1>、<2>、<3>；不做 <下一阶段/悬挂项>。
+出口：<门禁清单>；证据落 deliverables/evidence/s<n>-gate.txt；报告 §<k> 完成。
+交接：更新 STATUS + 报告 + git tag s<n>，然后停。
+```
+
+最简收口：
+
+```text
+收口 S<n>，不进 S<n+1>：门禁结果写 STATUS → 报告 §<k> → STATUS 留"下次第一条命令" → git commit + tag s<n> → 证据落盘 → 停。
+```
+
+### 10.6 报告骨架
 
 S0 结束前就要建 `deliverables/施工与验收报告.md`（用 `kit/templates/report-template.md`），之后每阶段填一节。空报告是交付风险信号。

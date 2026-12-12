@@ -231,6 +231,17 @@ function AccountsPage({ api, locale, drill }: { api: ApiClient; locale: Locale; 
       .catch((e) => setError(e instanceof ApiError ? e.message : String(e)));
   };
 
+  const exportXlsx = () => {
+    if (!view?.id) {
+      setError(t(locale, "views.needSave"));
+      return;
+    }
+    api
+      .downloadAccountsXlsx(view.id)
+      .then((blob) => downloadBlob(`${view.name || "accounts"}.xlsx`, blob))
+      .catch((e) => setError(e instanceof ApiError ? e.message : String(e)));
+  };
+
   const toggleOne = (id: string) => {
     setSelectedIds((ids) => (ids.includes(id) ? ids.filter((x) => x !== id) : [...ids, id]));
   };
@@ -251,6 +262,7 @@ function AccountsPage({ api, locale, drill }: { api: ApiClient; locale: Locale; 
           ))}
         </select>
         <button onClick={exportCsv}>{t(locale, "views.export")}</button>
+        <button onClick={exportXlsx}>{t(locale, "views.exportXlsx")}</button>
         <NewAccountForm api={api} locale={locale} onCreated={() => load(search)} />
       </div>
       {degraded && (
@@ -388,12 +400,16 @@ function columnLabel(locale: Locale, column: string): string {
   return t(locale, map[column] ?? column);
 }
 
-function encodeBase64(text: string): string {
-  return btoa(unescape(encodeURIComponent(text)));
+function bytesToBase64(bytes: Uint8Array): string {
+  let binary = "";
+  const chunk = 0x8000;
+  for (let i = 0; i < bytes.length; i += chunk) {
+    binary += String.fromCharCode(...bytes.subarray(i, i + chunk));
+  }
+  return btoa(binary);
 }
 
-async function fileHash(text: string): Promise<string> {
-  const bytes = new TextEncoder().encode(text);
+async function fileHash(bytes: Uint8Array): Promise<string> {
   const digest = await crypto.subtle.digest("SHA-256", bytes);
   return Array.from(new Uint8Array(digest)).map((b) => b.toString(16).padStart(2, "0")).join("");
 }
@@ -650,21 +666,24 @@ function ImportPage({ api, locale }: { api: ApiClient; locale: Locale }) {
   const [aborted, setAborted] = useState(false);
   const [strategy, setStrategy] = useState("skip");
   const [mapping, setMapping] = useState('{"columns":{"name":"name","phone":"phone","email":"email","tax_no":"tax_no"}}');
-  const [csvText, setCsvText] = useState("");
+  const [fileBase64, setFileBase64] = useState("");
+  const [fileHashHex, setFileHashHex] = useState("");
   const readFile = async (selected: File) => {
     setFile(selected);
     setBatchId("");
     setMessage("");
-    setCsvText(await selected.text());
+    const bytes = new Uint8Array(await selected.arrayBuffer());
+    setFileBase64(bytesToBase64(bytes));
+    setFileHashHex(await fileHash(bytes));
   };
   const preview = async () => {
     if (!file) return;
     try {
       const res = await api.importPreview({
         file_name: file.name,
-        file_hash: await fileHash(csvText),
+        file_hash: fileHashHex,
         entity_type: "account",
-        csv_base64: encodeBase64(csvText),
+        csv_base64: fileBase64,
         mapping: JSON.parse(mapping),
         dup_strategy: strategy,
       });
@@ -678,7 +697,7 @@ function ImportPage({ api, locale }: { api: ApiClient; locale: Locale }) {
   const commit = async () => {
     if (!batchId) return;
     try {
-      const res = await api.importCommit(batchId, encodeBase64(csvText));
+      const res = await api.importCommit(batchId, fileBase64);
       setMessage(JSON.stringify(res));
       setBatchId("");
     } catch (e) {
@@ -698,14 +717,14 @@ function ImportPage({ api, locale }: { api: ApiClient; locale: Locale }) {
     <section>
       <h2>{t(locale, "import.title")}</h2>
       <p>{t(locale, "import.exportHint")}</p>
-      <input type="file" accept=".csv" onChange={(e) => { const f = e.target.files?.[0]; if (f) void readFile(f); }} />
+      <input type="file" accept=".csv,.xlsx" onChange={(e) => { const f = e.target.files?.[0]; if (f) void readFile(f); }} />
       <textarea value={mapping} onChange={(e) => setMapping(e.target.value)} rows={4} aria-label={t(locale, "import.mapping")} />
       <select value={strategy} onChange={(e) => setStrategy(e.target.value)} aria-label={t(locale, "import.strategy")}>
         <option value="skip">skip</option>
         <option value="update">update</option>
         <option value="create">create</option>
       </select>
-      <button disabled={!file} onClick={() => void preview()}>{t(locale, "import.preview")}</button>
+      <button disabled={!file || !fileBase64 || !fileHashHex} onClick={() => void preview()}>{t(locale, "import.preview")}</button>
       <button disabled={!batchId || aborted} onClick={() => void commit()}>{t(locale, "import.commit")}</button>
       <button disabled={!batchId} onClick={() => void errors()}>{t(locale, "import.errors")}</button>
       {message && <pre>{message}</pre>}

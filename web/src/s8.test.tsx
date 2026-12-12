@@ -72,3 +72,27 @@ describe("S8 分析仪表盘", () => {
     expect(chartCsv([]).trim()).toBe("");
   });
 });
+
+describe("S8.1 XLSX 接线", () => {
+  it("test_s8_1_web_xlsx_export_and_import_wiring: 导出 XLSX 走服务端、导入仍传 base64", async () => {
+    const calls: string[] = [];
+    const fetcher = vi.fn(async (input: RequestInfo | URL) => {
+      const url = String(input);
+      calls.push(url);
+      if (url.includes("/export/accounts.xlsx")) {
+        return new Response(new Uint8Array([0x50, 0x4b, 0x03, 0x04]), { status: 200 });
+      }
+      return new Response(JSON.stringify({ batch_id: "b1", total_rows: 1, ok_rows: 1, error_rows: 0, errors: [], reused_mapping: false, aborted: false, message: "ok" }), {
+        status: 200,
+        headers: { "Content-Type": "application/json" },
+      });
+    });
+    const api = new ApiClient("http://test", fetcher as unknown as typeof fetch);
+    api.accessToken = "t";
+    const blob = await api.downloadAccountsXlsx("v1");
+    expect(blob.type).toContain("spreadsheetml");
+    expect(calls[0]).toContain("/export/accounts.xlsx?view_id=v1");
+    await api.importPreview({ file_name: "clients.xlsx", file_hash: "h", entity_type: "account", csv_base64: "UEsDBA==", mapping: { columns: { name: "name" } } });
+    expect(calls[1]).toContain("/import/preview");
+  });
+});

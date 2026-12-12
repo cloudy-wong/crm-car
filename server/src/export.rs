@@ -112,13 +112,19 @@ fn sql_value(v: &Value) -> rusqlite::types::Value {
     }
 }
 
-pub fn export_accounts_csv(
+struct ExportData {
+    view: SavedView,
+    header: Vec<String>,
+    rows: Vec<Vec<String>>,
+}
+
+fn build_export_data(
     db: &mut Db,
     actor: &Actor,
     view_id: &crm_core::Id,
     confirmed: bool,
     include_attachments: bool,
-) -> ApiResult<String> {
+) -> ApiResult<ExportData> {
     let view = store::get_saved_view(db.conn(), view_id)?;
     if view.is_invalid {
         return Err(ApiError::new(crm_core::ErrorCode::Validation, "视图已失效，请重建后再导出"));
@@ -198,27 +204,73 @@ pub fn export_accounts_csv(
         }
         out_rows.push(record);
     }
+    Ok(ExportData { view, header, rows: out_rows })
+}
 
-    let mut buf: Vec<u8> = Vec::new();
-    buf.extend_from_slice("\u{feff}".as_bytes());
-    {
-        let mut writer = csv::Writer::from_writer(&mut buf);
-        writer.write_record(&header).map_err(|e| ApiError::new(crm_core::ErrorCode::Internal, e.to_string()))?;
-        for record in &out_rows {
-            writer.write_record(record).map_err(|e| ApiError::new(crm_core::ErrorCode::Internal, e.to_string()))?;
-        }
-        writer.flush().map_err(|e| ApiError::new(crm_core::ErrorCode::Internal, e.to_string()))?;
-    }
+fn audit_export(db: &mut Db, actor: &Actor, data: &ExportData, include_attachments: bool, reason: &str) -> ApiResult<()> {
+    let keep = if include_attachments { data.header.len().saturating_sub(1) } else { data.header.len() };
+    let columns = data.header.iter().take(keep).cloned().collect::<Vec<_>>();
     store::audit_event(
         db.conn_mut(),
         actor,
         AuditAction::Export,
         Some("account"),
         None,
-        json!({"view_id": view.id.as_str(), "rows": out_rows.len(), "columns": columns, "include_attachments": include_attachments}),
+        json!({"view_id": data.view.id.as_str(), "rows": data.rows.len(), "columns": columns, "include_attachments": include_attachments}),
         AuditResult::Success,
-        Some("export accounts csv"),
+        Some(reason),
     )
-    .map_err(|e| ApiError::from(e))?;
+    .map_err(ApiError::from)
+}
+
+pub fn export_accounts_csv(
+    db: &mut Db,
+    actor: &Actor,
+    view_id: &crm_core::Id,
+    confirmed: bool,
+    include_attachments: bool,
+) -> ApiResult<String> {
+    let data = build_export_data(db, actor, view_id, confirmed, include_attachments)?;
+    let mut buf: Vec<u8> = Vec::new();
+    buf.extend_from_slice("\u{feff}".as_bytes());
+    {
+        let mut writer = csv::Writer::from_writer(&mut buf);
+        writer.write_record(&data.header).map_err(|e| ApiError::new(crm_core::ErrorCode::Internal, e.to_string()))?;
+        for record in &data.rows {
+            writer.write_record(record).map_err(|e| ApiError::new(crm_core::ErrorCode::Internal, e.to_string()))?;
+        }
+        writer.flush().map_err(|e| ApiError::new(crm_core::ErrorCode::Internal, e.to_string()))?;
+    }
+    audit_export(db, actor, &data, include_attachments, "export accounts csv")?;
     String::from_utf8(buf).map_err(|e| ApiError::new(crm_core::ErrorCode::Internal, e.to_string()))
+}
+
+/// BR-13：XLSX 导出沿用同一视图列/过滤/服务层掩码与审计。
+pub fn export_accounts_xlsx(
+    db: &mut Db,
+    actor: &Actor,
+    view_id: &crm_core::Id,
+    confirmed: bool,
+    include_attachments: bool,
+) -> ApiResult<Vec<u8>> {
+    let data = build_export_data(db, actor, view_id, confirmed, include_attachments)?;
+    let mut workbook = rust_xlsxwriter::Workbook::new();
+    let sheet = workbook.add_worksheet();
+    for (col, title) in data.header.iter().enumerate() {
+        sheet
+            .write_string(0, col as u16, title)
+            .map_err(|e| ApiError::new(crm_core::ErrorCode::Internal, format!("XLSX 表头写入失败：{e}")))?;
+    }
+    for (row_idx, row) in data.rows.iter().enumerate() {
+        for (col, value) in row.iter().enumerate() {
+            sheet
+                .write_string((row_idx + 1) as u32, col as u16, value)
+                .map_err(|e| ApiError::new(crm_core::ErrorCode::Internal, format!("XLSX 单元格写入失败：{e}")))?;
+        }
+    }
+    let buf = workbook
+        .save_to_buffer()
+        .map_err(|e| ApiError::new(crm_core::ErrorCode::Internal, format!("XLSX 生成失败：{e}")))?;
+    audit_export(db, actor, &data, include_attachments, "export accounts xlsx")?;
+    Ok(buf)
 }

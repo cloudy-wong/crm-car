@@ -96,6 +96,7 @@ pub fn router(state: ServerState) -> Router {
         .route("/import/:id/commit", post(import_commit))
         .route("/import/:id/errors.csv", get(import_errors))
         .route("/export/accounts.csv", get(export_accounts))
+        .route("/export/accounts.xlsx", get(export_accounts_xlsx))
         .route("/metrics", get(metrics))
         .route("/charts/:code", get(chart))
         .route("/sync/devices", post(register_device))
@@ -745,6 +746,18 @@ async fn export_accounts(State(state): State<ServerState>, headers: HeaderMap, Q
     let include_attachments = q.get("include_attachments").map(|v| v == "1").unwrap_or(false);
     let csv = crate::export::export_accounts_csv(&mut db, &ctx.actor, &Id::from_str_checked(view_id)?, confirmed, include_attachments)?;
     Ok(([(header::CONTENT_TYPE, "text/csv; charset=utf-8"), (header::CONTENT_DISPOSITION, "attachment; filename=\"accounts.csv\"")], csv).into_response())
+}
+
+async fn export_accounts_xlsx(State(state): State<ServerState>, headers: HeaderMap, Query(q): Query<HashMap<String, String>>) -> ApiResult<Response> {
+    let ctx = auth(&state, &headers)?;
+    ctx.require_ready()?;
+    let mut db = lock(&state);
+    let view_id = q.get("view_id").ok_or_else(|| ApiError::new(crm_core::ErrorCode::Validation, "view_id 必填"))?;
+    let confirmed = q.get("confirm").map(|v| v == "1" || v == "true").unwrap_or(false);
+    let include_attachments = q.get("include_attachments").map(|v| v == "1").unwrap_or(false);
+    let xlsx = crate::export::export_accounts_xlsx(&mut db, &ctx.actor, &Id::from_str_checked(view_id)?, confirmed, include_attachments)?;
+    let content_type = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
+    Ok(([(header::CONTENT_TYPE, content_type), (header::CONTENT_DISPOSITION, "attachment; filename=\"accounts.xlsx\"")], xlsx).into_response())
 }
 
 async fn metrics(State(state): State<ServerState>, headers: HeaderMap, Query(q): Query<HashMap<String, String>>) -> ApiResult<Json<Value>> {

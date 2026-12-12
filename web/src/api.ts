@@ -360,4 +360,12 @@ export class ApiClient {
     if (!res.ok) throw new ApiError(res.status, "EXPORT_FAILED", "export failed");
     return res.text();
   }
+
+  async downloadAccountsXlsx(viewId: string, includeAttachments = false, confirmed = false): Promise<Blob> {
+    const headers = new Headers();
+    if (this.accessToken) headers.set("Authorization", `Bearer ${this.accessToken}`);
+    const res = await this.fetcher(`${this.baseUrl}/export/accounts.xlsx?view_id=${viewId}${includeAttachments ? "&include_attachments=1" : ""}${confirmed ? "&confirm=1" : ""}`, { headers });
+    if (!res.ok) throw new ApiError(res.status, "EXPORT_FAILED", "export failed");
+    return new Blob([await res.arrayBuffer()], { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" });
+  }
 }

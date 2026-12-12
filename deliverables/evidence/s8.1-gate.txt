@@ -1,0 +1,109 @@
+# S8.1 收尾修正门禁证据
+
+- 生成时间：2026-12-13T07:06:27+08:00
+- 命令：`bash scripts/s8_1_evidence.sh`
+- 范围：报告 §0 元信息修正、XLSX 导入/导出、Tauri 手测清单、六项 P95、verify
+
+## 1. Rust 全量回归
+
+```text
+$ cargo test --workspace
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 22.82s
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 13.24s
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 13.53s
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 13.07s
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 10.24s
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 9.99s
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+```
+
+- 结果：**169 passed / 0 failed**。
+
+## 2. S8.1 定向用例（XLSX 导入/导出）
+
+```text
+$ cargo test -p crm-core --test s8_1_xlsx
+test test_s8_xlsx_import_preview_and_commit ... ok
+test test_s8_xlsx_import_block_failure_rolls_back_all ... ok
+test test_s8_xlsx_import_bad_file_and_row_limit ... ok
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 4.68s
+
+$ cargo test -p crm-server --test s8_1_xlsx_export
+test test_s8_xlsx_export_columns_filter_and_mask ... ok
+test test_s8_xlsx_export_guard_and_invalid_view ... ok
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 9.49s
+
+```
+
+- 定向合计：**5 条**（s8_1_xlsx 3 + s8_1_xlsx_export 2 = 5）。
+
+- 覆盖：XLSX 预检不写库/提交建客户、坏文件、>5 万行拒绝、块失败整批回滚；XLSX 导出视图列/过滤/服务层掩码、viewer 403、失效视图 422。
+
+## 3. Web 类型与用例
+
+```text
+$ pnpm --dir web test
+✓ src/views.test.ts (3 tests) 16ms
+✓ src/s7.test.ts (3 tests) 24ms
+✓ src/mask.test.ts (3 tests) 20ms
+✓ src/i18n.test.ts (4 tests) 58ms
+✓ src/s8.test.tsx (3 tests) 138ms
+Test Files  5 passed (5)
+Tests  16 passed (16)
+$ pnpm --dir web exec tsc --noEmit
+```
+
+## 4. 六项 P95
+
+```text
+$ bash scripts/perf.sh
+{
+  "dataset": {
+    "accounts": 100000,
+    "activities": 200000,
+    "contacts": 200000,
+    "opportunities": 300000
+  },
+  "startup_ms": 182.35932799999998,
+  "list_p95_ms": 138.288324,
+  "search_p95_ms": 120.841854,
+  "save_p95_ms": 7.430547,
+  "report_ms": 1467.875508,
+  "import_50000_secs": 15.26790427,
+  "import_created": 50000,
+  "pass": {
+    "import": true,
+    "list": true,
+    "report": true,
+    "save": true,
+    "search": true,
+    "startup": true
+  }
+}
+```
+
+## 5. 静态审计与报告契约
+
+```text
+$ python3 scripts/static_check.py --repo .
+{"ok": true, "checked": 14, "failures": []}
+$ python3 kit/scripts/verify.py --selftest
+{"ok": true, "selftest": "good accepted / bad rejected"}
+$ python3 kit/scripts/verify.py --report deliverables/施工与验收报告.md --repo .
+{
+  "ok": true,
+  "checked": 58,
+  "hard_failures": [],
+  "warnings": [
+    "存在可执行测试"
+  ]
+}
+```
+
+## 6. 结论
+
+- 全量回归：169 passed / 0 failed；S8.1 定向 5 条全绿。
+- XLSX：calamine 导入复用预检/5000 行块/整批回滚；rust_xlsxwriter 导出复用视图列/过滤/掩码。
+- Web 16 passed；静态审计 ok=true；verify.py 硬错误 0。
+- 证据：`deliverables/evidence/s8.1-gate.txt`；S8 基线：`deliverables/evidence/s8-gate.txt`。

@@ -4,8 +4,10 @@ use crate::foundation::{sha256_hex, AppError, Id, Result};
 use crate::models::*;
 use crate::rules;
 use crate::store::{AuditResult, Db};
+use calamine::{Data, Reader, Xlsx};
 use rusqlite::{params, OptionalExtension};
 use serde_json::{json, Value};
+use std::io::Cursor;
 
 #[derive(Clone, Debug)]
 pub struct ImportPreview {
@@ -37,7 +39,17 @@ fn parse_mapping(mapping: &Value) -> Result<Vec<(String, String)>> {
     Ok(out)
 }
 
-fn read_rows(csv_bytes: &[u8], mapping: &[(String, String)]) -> Result<Vec<Vec<(String, String)>>> {
+/// BR-08/BR-13：按文件头识别 XLSX/CSV；XLSX 用 calamine 读第一个工作表，后续预检/分块/回滚完全共用。
+fn read_rows(file_name: &str, bytes: &[u8], mapping: &[(String, String)]) -> Result<Vec<Vec<(String, String)>>> {
+    let lower = file_name.to_ascii_lowercase();
+    if bytes.starts_with(b"PK\x03\x04") || lower.ends_with(".xlsx") || lower.ends_with(".xlsm") {
+        read_rows_xlsx(bytes, mapping)
+    } else {
+        read_rows_csv(bytes, mapping)
+    }
+}
+
+fn read_rows_csv(csv_bytes: &[u8], mapping: &[(String, String)]) -> Result<Vec<Vec<(String, String)>>> {
     let mut reader = csv::ReaderBuilder::new().has_headers(true).flexible(true).from_reader(csv_bytes);
     let headers = reader.headers().map_err(|e| AppError::validation(format!("CSV 表头解析失败：{e}")))?.clone();
     let mut index = std::collections::HashMap::new();
@@ -56,6 +68,54 @@ fn read_rows(csv_bytes: &[u8], mapping: &[(String, String)]) -> Result<Vec<Vec<(
         rows.push(row);
     }
     Ok(rows)
+}
+
+fn read_rows_xlsx(bytes: &[u8], mapping: &[(String, String)]) -> Result<Vec<Vec<(String, String)>>> {
+    let mut workbook: Xlsx<_> = Xlsx::new(Cursor::new(bytes)).map_err(|e| AppError::validation(format!("XLSX 解析失败：{e}")))?;
+    let sheet = workbook
+        .sheet_names()
+        .first()
+        .cloned()
+        .ok_or_else(|| AppError::validation("XLSX 没有工作表"))?;
+    let range = workbook
+        .worksheet_range(&sheet)
+        .map_err(|e| AppError::validation(format!("XLSX 工作表读取失败：{e}")))?;
+    let mut iter = range.rows();
+    let headers = iter.next().ok_or_else(|| AppError::validation("XLSX 缺少表头行"))?;
+    let index: std::collections::HashMap<String, usize> = headers
+        .iter()
+        .enumerate()
+        .map(|(i, cell)| (cell_text(cell), i))
+        .collect();
+    let mut rows = Vec::new();
+    for record in iter {
+        if record.iter().all(|cell| matches!(cell, Data::Empty)) {
+            continue;
+        }
+        let mut row = Vec::new();
+        for (field, header) in mapping {
+            let value = index
+                .get(header.trim())
+                .and_then(|i| record.get(*i))
+                .map(cell_text)
+                .unwrap_or_default();
+            row.push((field.clone(), value));
+        }
+        rows.push(row);
+    }
+    Ok(rows)
+}
+
+fn cell_text(cell: &Data) -> String {
+    match cell {
+        Data::Empty => String::new(),
+        Data::String(s) => s.trim().to_string(),
+        Data::Int(i) => i.to_string(),
+        Data::Float(f) if f.fract() == 0.0 => format!("{}", *f as i64),
+        Data::Float(f) => f.to_string(),
+        Data::Bool(b) => b.to_string(),
+        other => other.to_string().trim().to_string(),
+    }
 }
 
 fn validate_row(row: &[(String, String)]) -> Vec<(ImportErrorCode, String, String)> {
@@ -143,7 +203,7 @@ pub fn preview_import(
 ) -> Result<ImportPreview> {
     let mapping = parse_mapping(mapping_json)?;
     let reused = existing_batch_mapping(db.conn(), file_hash, now)?.is_some();
-    let rows = read_rows(csv_bytes, &mapping)?;
+    let rows = read_rows(file_name, csv_bytes, &mapping)?;
     if rows.len() > 50_000 {
         return Err(AppError::validation("单文件最多 5 万行"));
     }
@@ -204,9 +264,9 @@ pub fn preview_import(
 
 /// 提交：按 5000 行/块单事务写入；任一块失败整批 rolled_back。
 pub fn commit_import(db: &mut Db, actor: &Actor, now: &str, batch_id: &Id, csv_bytes: &[u8]) -> Result<Value> {
-    let (mapping_json, dup_strategy_raw, status): (String, String, String) = db
+    let (mapping_json, dup_strategy_raw, status, file_name): (String, String, String, String) = db
         .conn()
-        .query_row("SELECT mapping_json, dup_strategy, status FROM import_batch WHERE id=?1", [batch_id.as_str()], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))
+        .query_row("SELECT mapping_json, dup_strategy, status, file_name FROM import_batch WHERE id=?1", [batch_id.as_str()], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)))
         .optional()?
         .ok_or_else(|| AppError::not_found("导入批次不存在"))?;
     let status = ImportStatus::parse(&status)?;
@@ -219,7 +279,7 @@ pub fn commit_import(db: &mut Db, actor: &Actor, now: &str, batch_id: &Id, csv_b
     let mapping: Value = serde_json::from_str(&mapping_json)?;
     let mapping = parse_mapping(&mapping)?;
     let dup_strategy = DupStrategy::parse(&dup_strategy_raw)?;
-    let rows = read_rows(csv_bytes, &mapping)?;
+    let rows = read_rows(&file_name, csv_bytes, &mapping)?;
 
     db.conn().execute("UPDATE import_batch SET status='running', started_at=?2, updated_at=?2, updated_by=?3 WHERE id=?1", params![batch_id.as_str(), now, actor.user_id.as_str()])?;
 

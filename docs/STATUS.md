@@ -1,22 +1,22 @@
 # STATUS · CRM-Car 施工状态
 
 > 唯一进度源：本文件「当前阶段」+ `docs/R-MATRIX.md`。中断后从「当前阶段」续跑。
-> 本次交接点：**S8 出口**。入口复跑 S7 门禁全绿；S8 分析验收门禁全绿、全量 164 passed、六项 P95 全达标、双端 17 PASS、备份恢复演练通过；S9 起不进入。
+> 本次交接点：**S8.1 出口**。入口复跑 S8 门禁全绿；S8.1 补 XLSX 导入导出、修正报告 §0 元信息、写 Tauri 手测清单；全量 169 passed、六项 P95 全达标；S9 起不进入。
 
 ## 元信息
 
 | 项 | 值 |
 |---|---|
 | 工作区 | `/mnt/persistent/DSH NEXT/CRM-Car` |
-| 交接时间 | 2026-12-13（Asia/Shanghai）S8 收口 |
+| 交接时间 | 2026-12-13（Asia/Shanghai）S8.1 收口 |
 | 执行者 | DSH 会话 `lead` |
 | 需求基线 | `requirements/需求想法细节.txt` sha256 `758112c349ad4cfc50891887949e9f590c67efbf817f675879c7d86ee5f28d11`（637 行 / 33496 字符） |
 | 技术栈 | A2：Tauri 2 + Rust 领域核 + React/TS；Cargo workspace + pnpm |
-| 交接 tag | `s8`（S8 收口；`s7`、`s6`、`s5`、`s4`、`s3`、`s2`、`s0-s1` 保留可回退） |
+| 交接 tag | `s8.1`（S8.1 收口；`s8`、`s7`…`s0-s1` 保留可回退） |
 
 ## 当前阶段
 
-**S8 出口（本期交付收口）**。S0–S8 门禁已复跑；S9 起不进入。
+**S8.1 出口（本期交付收口）**。S0–S8.1 门禁已复跑；S9 起不进入。
 
 已完成并留有证据：
 
@@ -29,6 +29,7 @@
 - S6：合同状态机 C 6×6 矩阵（8 允许/28 拒绝、terminated 必填 reason）、任务状态机 D 4×4 矩阵（done→open 仅本人 24h、expired 自动且不可回）、明细行合计差 >0.01 阻断/≤0.01 校准（创建与替换同守卫）、BR-03 提醒（到点通知+`audit(notify)`、免打扰顺延、同任务 24h 一次、终态不提醒）、BR-04 停滞（S1=14d/S2=21d/S3=14d、同阶段一次、frozen/amount=0 跳过、阶段变更复位）、BR-05 回归。证据：`deliverables/evidence/s6-gate.txt`（全量 133 passed；S6 定向 36 条；静态审计 ok=true）、`core/tests/s6_followup.rs`（12 条）、`core/tests/r006_contract_state.rs`（4 条）、`core/tests/r018_contract_lines.rs`（7 条）、`core/src/followup.rs`。
 - S7：自定义字段 12 型（正反例、必填、ref 存在性、单实体 50/索引 8 上限）、BR-16（仅 indexed、单次 ≤3、超限返回 `available_fields`）、E18 视图（私有/team/all、无权列剔除、字段删除 invalid）、BR-11 服务端搜索（前缀+包含、权重+last_activity、50 条、单字符仅前缀、500ms 降级）、附件 blob（SHA-256 去重/ref_count、200MB、内部附件 403、7 天清理）、导入三段（预检只写 E20/E21、四键判重、5000 行/块整批回滚、update 不覆盖 owner/status/created_at、errors.csv、>50% 中止、24h 映射复用）、导出（UTF-8 BOM、视图列/过滤含自定义字段、服务层掩码、>5 万 admin 确认+audit、不含附件二进制）、批量（200/201/越权/引用跳过 + 四动作）。证据：`deliverables/evidence/s7-gate.txt`（全量 151 passed；S7 定向 39 条；Web 13 条；静态审计 ok=true；verify.py 硬错误 0）、`core/tests/s7_extensions.rs`（13 条）、`server/tests/s7_extensions_api.rs`（5 条）、`web/src/s7.test.ts`（3 条）、`core/src/search.rs`。
 - S8：12 指标 M-01…M-12（M-11 用 E19 status 变更 + 窗口首日快照，不新增表）、10 图表 C-01…C-10 与 Web 12 卡/10 图、CSV/PNG 导出与下钻、指标缓存 5min+epoch 失效；双端同步端到端（桌面本地 SQLCipher + Web 会话 + 冲突裁决）；加密复核（strings/配置扫描/恢复码）；六项 P95 全达标（报表 1371.9ms）；VACUUM INTO 加密备份 + 清单校验恢复演练。证据：`deliverables/evidence/s8-gate.txt`（全量 164 passed；S8 定向 24 条；双端 17 PASS；备份清单一致；静态审计 ok=true；verify.py 硬错误 0）、`core/tests/s8_analytics.rs`（8 条）、`core/tests/s8_backup.rs`（4 条）、`server/examples/s8_dual_end.rs`、`core/src/backup.rs`、`web/src/s8.test.tsx`、`deliverables/perf.json`。
+- S8.1：XLSX 导入（`calamine` 读首表，复用预检/5000 行块/整批回滚）与 XLSX 导出（`rust_xlsxwriter`，`/export/accounts.xlsx`，复用视图列/过滤/服务层掩码）；补 s8_1_xlsx 3 条、s8_1_xlsx_export 2 条、Web XLSX 接线 1 条；报告 §0 元信息修正为「S0–S8 已收口，未测项以 §10 为准」；新增 `docs/Tauri-手测清单.md`（6 步，本机无显示服务器标未测+原因）。证据：`deliverables/evidence/s8.1-gate.txt`。
 
 ## S5 已补齐的实现缺口（详见报告 §6.14）
 
@@ -91,13 +92,28 @@
 |---|---|---|
 | Rust 全量测试 | `cargo test --workspace` | **164 passed / 0 failed**（S8 新增 13 条：s8_analytics 8 + s8_backup 4 + sync_api 1） |
 | S8 门禁脚本 | `bash scripts/s8_evidence.sh` | 全量 164 + S8 定向 24 + 双端 17 PASS + 备份清单一致 + Web 15 + 静态审计 ok=true + verify 硬错误 0；`deliverables/evidence/s8-gate.txt` |
-| 六项 P95 | `bash scripts/perf.sh` | 列表 124.0ms / 搜索 112.1ms / 保存 29.4ms / 导入 11.0s / 报表 1371.9ms / 启动 221.4ms，六项全 PASS；`deliverables/perf.json` |
+| 六项 P95 | `bash scripts/perf.sh` | 列表 121.5ms / 搜索 110.9ms / 保存 29.2ms / 导入 11.2s / 报表 1384.3ms / 启动 204.6ms，六项全 PASS；`deliverables/perf.json` |
 | 双端同步 | `bash scripts/s8_dual_sync.sh` | 17 PASS / 0 FAIL（桌面本地 SQLCipher + Web 会话 + 冲突裁决 rv1→rv5） |
 | 备份恢复 | `crm-backup backup/verify/restore` | 清单一致；错误密钥/篡改/覆盖目标均拒绝 |
 | Web 测试 | `pnpm --dir web test` | **15 passed / 0 failed / 5 个测试文件** |
 | 报告自检 | `python3 kit/scripts/verify.py --report deliverables/施工与验收报告.md --repo .` | 11 节完整、R 矩阵 18 行；**硬错误 0**；警告 1 项：`存在可执行测试` |
 
 收口复核（2026-12-13 06:35）：`python3 kit/scripts/verify.py --report deliverables/施工与验收报告.md --repo . && bash scripts/perf.sh` 退出码 0；verify `ok=true`、`hard_failures=[]`（警告 1 项：`存在可执行测试`）；六项 P95 全 PASS：列表 124.0ms、搜索 112.1ms、保存 29.4ms、导入 11.0s、报表 1371.9ms、启动 221.4ms。
+
+## 本次交接复跑结果（2026-12-13，S8.1 收口）
+
+| 检查 | 命令 | 结果 |
+|---|---|---|
+| Rust 全量测试 | `cargo test --workspace` | **169 passed / 0 failed**（S8.1 新增 5 条：s8_1_xlsx 3 + s8_1_xlsx_export 2） |
+| S8.1 门禁脚本 | `bash scripts/s8_1_evidence.sh` | 全量 169 + S8.1 定向 5 + Web 16 + 静态审计 ok=true + verify 硬错误 0；`deliverables/evidence/s8.1-gate.txt` |
+| XLSX 导入 | `cargo test -p crm-core --test s8_1_xlsx` | 3 passed（预检不写库/提交、坏文件/5 万行、块失败整批回滚） |
+| XLSX 导出 | `cargo test -p crm-server --test s8_1_xlsx_export` | 2 passed（视图列/过滤/掩码、viewer 403、失效视图 422） |
+| 六项 P95 | `bash scripts/perf.sh` | 列表 138.3ms / 搜索 120.8ms / 保存 7.4ms / 导入 15.3s / 报表 1467.9ms / 启动 182.4ms，六项全 PASS；`deliverables/perf.json` |
+| Web 测试 | `pnpm --dir web test` | **16 passed / 0 failed / 5 个测试文件** |
+| 静态审计 | `python3 scripts/static_check.py --repo .` | ok=true，failures=[] |
+| 报告自检 | `python3 kit/scripts/verify.py --report deliverables/施工与验收报告.md --repo .` | `ok=true`、硬错误 0；警告 1 项：`存在可执行测试` |
+
+收口复核（2026-12-13 07:08）：`bash scripts/s8_1_evidence.sh` 退出码 0；全量 **169 passed / 0 failed**；S8.1 定向 5 条；Web 16 条；六项 P95 全 PASS（报表 1467.9ms ≤2000ms）；静态审计 `ok=true`；`verify.py` 硬错误 0。
 
 ## S5 出口核对
 
@@ -155,9 +171,9 @@
 ## 未完成项（交接清单）
 
 1. **S9 及以后不进入**：本期交付到 S8；部署/打包、30 人并发、Windows/Android 客户端、异地容灾不在范围。
-2. **Tauri 桌面窗口手测**：无图形会话，仅 `cargo check` 与 core 本地库/同步脚本验证；窗口交互、托盘、文件对话框留桌面环境复测。
+2. **Tauri 桌面窗口手测**：无图形会话，仅 `cargo check` 与 core 本地库/同步脚本验证；6 步清单见 `docs/Tauri-手测清单.md`，窗口交互、托盘、文件对话框留桌面环境复测。
 3. **图表 PNG 浏览器导出**：SVG/CSV 已测；jsdom 无 canvas，PNG 需真实浏览器手测。
-4. **XLSX 导入/导出**：仅 CSV；BR-08/BR-13 的 CSV 路径已覆盖，XLSX 未实现。
+4. **旧版 `.xls` / ODS**：本期实现 CSV + XLSX 双向；`.xls`/ODS 未接，错误回流仍为 CSV。
 5. **备份调度与容灾**：`crm-backup` 为手动 CLI；未接 cron/异地容灾，不宣称 RPO/RTO。
 6. **Secret Service 生产解锁路径**：无 PAM 时降级 session collection；不同发行版需现场复核。
 7. **`sync_status.server_time` 仍用系统时钟**：未走注入 `Clock` 端口；不影响同步游标与指标。
@@ -168,10 +184,10 @@
 ## 下次第一条命令
 
 ```bash
-python3 kit/scripts/verify.py --selftest && cargo test --workspace && bash scripts/s8_evidence.sh && pnpm --dir web test && python3 scripts/static_check.py --repo . && python3 kit/scripts/verify.py --report deliverables/施工与验收报告.md --repo .
+python3 kit/scripts/verify.py --selftest && cargo test --workspace && bash scripts/s8_1_evidence.sh && pnpm --dir web test && python3 scripts/static_check.py --repo . && python3 kit/scripts/verify.py --report deliverables/施工与验收报告.md --repo .
 ```
 
-本期交付到 S8 收口；若继续演进，先按 `AGENTS.md` §12 评估 Windows/Android 或部署打包，不在未更新需求基线前扩范围。
+本期交付到 S8.1 收口；若继续演进，先按 `AGENTS.md` §12 评估 Windows/Android 或部署打包，不在未更新需求基线前扩范围。
 
 ## 阶段记录
 
@@ -186,6 +202,7 @@ python3 kit/scripts/verify.py --selftest && cargo test --workspace && bash scrip
 | S6 合同跟进 | 完成 | `bash scripts/s6_evidence.sh` + `cargo test --workspace` | 133 全量测试绿；S6 定向 36 条全绿；状态机 C/D、明细行 0.01、BR-03/04/05 有断言；修复 2 处实现缺口 + 1 处分层；报告 §6 收口；证据落盘 |
 | S7 扩展治理 | 完成 | `bash scripts/s7_evidence.sh` + `cargo test --workspace` | 151 全量测试绿；S7 定向 39 条全绿；Web 13 条；12 型/BR-16、视图/搜索、附件、导入预检不写库与整批回滚、导出 BOM/掩码、批量四动作有断言；报告 §7 收口；verify.py 硬错误 0；证据落盘 |
 | S8 分析验收 | 完成 | `bash scripts/s8_evidence.sh` + `cargo test --workspace` | 164 全量测试绿；S8 定向 24 条；双端真实 TCP 17 PASS；六项 P95 全达标（报表 1371.9ms/导入 11.0s）；备份恢复清单一致；报告 §8–§11 收口；verify.py 硬错误 0；证据落盘 |
+| S8.1 收尾修正 | 完成 | `bash scripts/s8_1_evidence.sh` + `cargo test --workspace` | 169 全量测试绿；XLSX 导入 3 条 + 导出 2 条；Web 16 条；报告 §0 修正、§10 未测清单更新；Tauri 手测清单 6 步（未测+原因）；P95 全达标；verify 硬错误 0；证据落盘 |
 
 ## 可复现命令
 
@@ -238,7 +255,7 @@ cd desktop/src-tauri && cargo check
 | SQLCipher 静态编译耗时（首次约数分钟） | 复用 `target/` 缓存；CI 固定 Rust 版本 |
 | SQLCipher 版本随 `rusqlite` bundled 依赖变化 | 升级依赖后重跑 `scripts/s2_evidence.sh`，确认 `cipher_version`/`cipher_provider` 与文件头证据 |
 | 读掩码与写过滤两处规则可能漂移 | `rules::can_view_field` 与 `rules::hidden_write_fields` 同文件；`test_s4_masking_matrix` 同时断言两边口径 |
-| 报表 P95 超标 | 已优化：M-03/M-04 SQL 聚合、M-11 批量读 E19、覆盖索引；实测 1371.9ms ≤2000ms（S8 证据） |
+| 报表 P95 超标 | 已优化：M-03/M-04 SQL 聚合、M-11 批量读 E19、覆盖索引；实测 1467.9ms ≤2000ms（S8 证据） |
 | 无图形会话无法打开 Tauri 窗口 | 以 `cargo check` + 命令层代码为证据；窗口手测列入未测清单，S8 前补 |
 | 无 PAM 会话时 login keyring 锁定 | 已实现 session collection 降级并实测；生产 PAM 路径列未测 |
 | 多用户 HTTP 权限未跨进程实测 | 已有同一 router 的全栈用例 + admin 真实 TCP；S8 做桌面↔Web 实机联调并留截图 |

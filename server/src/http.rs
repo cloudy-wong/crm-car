@@ -752,7 +752,11 @@ async fn metrics(State(state): State<ServerState>, headers: HeaderMap, Query(q):
     let db = lock(&state);
     let start = q.get("start").cloned().unwrap_or_else(|| "2026-01-01T00:00:00Z".into());
     let end = q.get("end").cloned().unwrap_or_else(|| "2026-12-31T23:59:59Z".into());
-    let value = crm_core::metrics::compute_all(db.conn(), &start, &end)?;
+    let now_secs = state.clock.now().timestamp();
+    let value = {
+        let mut cache = state.metrics_cache.lock().expect("metrics cache mutex");
+        cache.get_or_compute(db.conn(), &start, &end, now_secs)?
+    };
     let _ = ctx;
     Ok(Json(json!({"metrics": value})))
 }

@@ -97,26 +97,30 @@ fn existing_batch_mapping(conn: &rusqlite::Connection, file_hash: &str, now: &st
 fn find_duplicate_account(conn: &rusqlite::Connection, row: &[(String, String)]) -> Result<Option<String>> {
     let get = |name: &str| row.iter().find(|(f, _)| f == name).map(|(_, v)| v.clone()).unwrap_or_default();
     let input = rules::dedupe_input(&get("name"), Some(&get("domain")), Some(&get("tax_no")), Some(&get("phone")));
-    let candidates: Vec<(String, String, String, Option<String>, Option<String>, Option<String>)> = {
-        let mut stmt = conn.prepare(
-            "SELECT id, name, norm_name, domain, tax_no, phone FROM account
-             WHERE deleted_at IS NULL AND status<>'merged' AND (
-               norm_name=?1 OR (domain IS NOT NULL AND domain<>'' AND domain=?2)
-               OR (tax_no IS NOT NULL AND tax_no<>'' AND tax_no=?3)
-               OR (phone IS NOT NULL AND phone<>'' AND phone=?4)
-             ) LIMIT 10",
-        )?;
-        let rows = stmt.query_map(
-            params![
-                input.norm_name,
-                input.domain.clone().unwrap_or_default(),
-                input.tax_no.clone().unwrap_or_default(),
-                input.phone.clone().unwrap_or_default()
-            ],
-            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?, r.get(5)?)),
-        )?;
-        rows.collect::<std::result::Result<Vec<_>, _>>()?
-    };
+    // 四类键分别走索引再合并：单条 OR 查询在 10 万客户上会退化为全表扫描。
+    let mut candidates: Vec<(String, String, String, Option<String>, Option<String>, Option<String>)> = Vec::new();
+    let mut seen = std::collections::HashSet::new();
+    let lookups = [
+        ("SELECT id, name, norm_name, domain, tax_no, phone FROM account WHERE deleted_at IS NULL AND status<>'merged' AND norm_name=?1 LIMIT 10", input.norm_name.clone()),
+        ("SELECT id, name, norm_name, domain, tax_no, phone FROM account WHERE deleted_at IS NULL AND status<>'merged' AND domain IS NOT NULL AND domain<>'' AND domain=?1 LIMIT 10", input.domain.clone().unwrap_or_default()),
+        ("SELECT id, name, norm_name, domain, tax_no, phone FROM account WHERE deleted_at IS NULL AND status<>'merged' AND tax_no IS NOT NULL AND tax_no<>'' AND tax_no=?1 LIMIT 10", input.tax_no.clone().unwrap_or_default()),
+        ("SELECT id, name, norm_name, domain, tax_no, phone FROM account WHERE deleted_at IS NULL AND status<>'merged' AND phone IS NOT NULL AND phone<>'' AND phone=?1 LIMIT 10", input.phone.clone().unwrap_or_default()),
+    ];
+    for (sql, value) in lookups {
+        if value.is_empty() {
+            continue;
+        }
+        let mut stmt = conn.prepare_cached(sql)?;
+        let rows = stmt.query_map(params![value], |r| {
+            Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?, r.get::<_, String>(2)?, r.get::<_, Option<String>>(3)?, r.get::<_, Option<String>>(4)?, r.get::<_, Option<String>>(5)?))
+        })?;
+        for row in rows {
+            let row = row?;
+            if seen.insert(row.0.clone()) {
+                candidates.push(row);
+            }
+        }
+    }
     for (id, name, norm, domain, tax, phone) in candidates {
         let hits = rules::dedupe_hit_keys(&input, &name, &norm, domain.as_deref(), tax.as_deref(), phone.as_deref());
         if !hits.is_empty() {

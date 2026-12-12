@@ -85,3 +85,58 @@ async fn test_sync_conflict_resolution_api() {
     };
     assert_eq!(name, "第二次改名");
 }
+
+#[tokio::test]
+async fn test_sync_offline_opportunity_create_and_web_stage_edit() {
+    let ctx = Ctx::new();
+    let rep = ctx.actors.rep.clone();
+    let account = ctx.account(&rep, "离线商机客户", AccountStatus::Active);
+    let manager_token = ctx.token("manager").await;
+    let (status, device) = ctx.json(Method::POST, "/sync/devices", &manager_token, Some(json!({"name": "Arch 桌面", "platform": "linux"}))).await;
+    assert_eq!(status, StatusCode::OK, "{device}");
+    let device_token = device["token"].as_str().unwrap().to_string();
+    let opp_id = Id::new();
+    let change = json!({
+        "change_id": Id::new().as_str(),
+        "entity": "opportunity",
+        "entity_id": opp_id.as_str(),
+        "op": "upsert",
+        "base_row_version": 0,
+        "fields": {
+            "name": "离线创建商机",
+            "account_id": account.as_str(),
+            "amount_cents": 500000,
+            "currency": "CNY",
+            "probability": 50,
+            "expected_close_date": "2026-09-30"
+        },
+        "base_fields": {}
+    });
+    let (status, pushed) = ctx.json(Method::POST, "/sync/changes", &device_token, Some(json!({"changes": [change]}))).await;
+    assert_eq!(status, StatusCode::OK, "{pushed}");
+    assert_eq!(pushed["results"][0]["status"], "applied");
+    assert_eq!(pushed["results"][0]["row_version"], 1);
+
+    let (status, opp) = ctx.json(Method::GET, &format!("/opportunities/{opp_id}"), &manager_token, None).await;
+    assert_eq!(status, StatusCode::OK, "{opp}");
+    assert_eq!(opp["stage"], "S0");
+    assert_eq!(opp["row_version"], 1);
+
+    // Web 改同一商机的阶段字段；桌面下次 pull 应看到 S1。
+    let (status, changed) = ctx.json(Method::POST, &format!("/opportunities/{opp_id}/transition"), &manager_token, Some(json!({"to": "S1"}))).await;
+    assert_eq!(status, StatusCode::OK, "{changed}");
+    assert_eq!(changed["stage"], "S1");
+    assert_eq!(changed["row_version"], 2);
+    let (status, page) = ctx.json(Method::GET, "/sync/changes?since=0&limit=500", &device_token, None).await;
+    assert_eq!(status, StatusCode::OK);
+    let item = page["changes"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|c| c["entity_id"] == opp_id.as_str())
+        .last()
+        .cloned()
+        .expect("桌面应拉到商机阶段变更");
+    assert_eq!(item["fields"]["stage"], "S1");
+    assert_eq!(item["row_version"], 2);
+}

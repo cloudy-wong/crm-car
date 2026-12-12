@@ -12,7 +12,8 @@ describe("R-017 i18n", () => {
     expect(Object.keys(resources["zh-CN"]).sort()).toEqual(Object.keys(resources["en-US"]).sort());
 
     const dir = join(process.cwd(), "src");
-    const files = readdirSync(dir).filter((f: string) => f.endsWith(".tsx"));
+    // 测试文件天然含中文用例名与断言数据，R-017 的「无硬编码中文」只约束生产 TSX。
+    const files = readdirSync(dir).filter((f: string) => f.endsWith(".tsx") && !f.includes(".test."));
     expect(files.length).toBeGreaterThan(0);
     for (const file of files) {
       const body = readFileSync(join(dir, file), "utf8");

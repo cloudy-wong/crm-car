@@ -1,6 +1,6 @@
 //! 同步协议 v1 应用层：push（幂等 + 乐观锁 + 字段级合并 + 冲突表）与 pull（游标 + 字段裁剪）。
 
-use crate::foundation::{iso, Id, Result};
+use crate::foundation::{iso, Currency, Id, Result};
 use crate::models::*;
 use crate::rules;
 use crate::store::{append_change, changes_json, get_i64, row_to_json, team_path, write, AuditAction, Db, ScopeRecord, WriteCtx};
@@ -247,9 +247,9 @@ fn audit_denied_fields(conn: &mut rusqlite::Connection, actor: &Actor, now: &str
 }
 
 fn create_from_sync(db: &mut Db, actor: &Actor, now: &str, change: &PushChange, table: &str) -> Result<PushResult> {
+    let get = |k: &str| change.fields.get(k).and_then(|v| v.as_str());
     match change.entity.as_str() {
         "account" => {
-            let get = |k: &str| change.fields.get(k).and_then(|v| v.as_str());
             let name = get("name").unwrap_or("").to_string();
             rules::validate_account_fields(&name, get("tax_no"))?;
             crate::foundation::ensure_no_absolute_path(&name)?;
@@ -288,6 +288,30 @@ fn create_from_sync(db: &mut Db, actor: &Actor, now: &str, change: &PushChange, 
                     Ok(())
                 },
             )?;
+            Ok(PushResult { change_id: change.change_id.clone(), status: PushStatus::Applied, row_version: 1, conflict_fields: vec![], reason: None })
+        }
+        "opportunity" => {
+            let name = get("name").unwrap_or("").to_string();
+            let account_id = get("account_id")
+                .ok_or_else(|| crate::foundation::AppError::validation("商机同步创建缺少 account_id"))?;
+            let amount_cents = change.fields.get("amount_cents").and_then(|v| v.as_i64()).unwrap_or(0);
+            let probability = change.fields.get("probability").and_then(|v| v.as_i64()).map(|v| v as i32);
+            let currency = match get("currency") {
+                Some(raw) => Currency::parse(raw)?,
+                None => Currency::CNY,
+            };
+            let input = crate::models::NewOpportunity {
+                name,
+                account_id: Id::from_str_checked(account_id)?,
+                amount_cents,
+                currency,
+                probability,
+                expected_close_date: get("expected_close_date").map(str::to_string),
+                owner_id: None, // 归属取 token 用户
+                competitor: get("competitor").map(str::to_string),
+                source: get("source").map(str::to_string),
+            };
+            crate::store::create_opportunity_with_id(db, actor, now, input, Some(change.entity_id.clone()))?;
             Ok(PushResult { change_id: change.change_id.clone(), status: PushStatus::Applied, row_version: 1, conflict_fields: vec![], reason: None })
         }
         other => Err(crate::foundation::AppError::validation(format!("同步创建暂不支持实体：{other}"))),

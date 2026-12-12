@@ -1,4 +1,5 @@
 use crm_core::crypto::MasterKey;
+use crm_core::metrics::MetricsCache;
 use crm_core::ports::Files;
 use crm_core::store::Db;
 use crm_core::Clock;
@@ -11,11 +12,19 @@ pub struct ServerState {
     pub files: Arc<dyn Files>,
     pub key: MasterKey,
     pub clock: Arc<dyn Clock>,
+    /// 分析面板 5 分钟缓存；`cache_epoch('metrics')` 变化即失效。
+    pub metrics_cache: Arc<Mutex<MetricsCache>>,
 }
 
 impl ServerState {
     pub fn new(db: Db, files: Arc<dyn Files>, key: MasterKey, clock: Arc<dyn Clock>) -> Self {
-        ServerState { db: Arc::new(Mutex::new(db)), files, key, clock }
+        ServerState {
+            db: Arc::new(Mutex::new(db)),
+            files,
+            key,
+            clock,
+            metrics_cache: Arc::new(Mutex::new(MetricsCache::default())),
+        }
     }
 
     pub fn now(&self) -> String {

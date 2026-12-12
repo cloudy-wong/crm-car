@@ -72,6 +72,12 @@ export interface Conflict {
   created_at: string;
 }
 
+export interface ChartResponse {
+  code: string;
+  series: unknown;
+  [key: string]: unknown;
+}
+
 export interface CustomFieldDef {
   id: string;
   entity_type: string;
@@ -261,6 +267,10 @@ export class ApiClient {
 
   async metrics(start: string, end: string): Promise<unknown> {
     return this.request(`/metrics?start=${encodeURIComponent(start)}&end=${encodeURIComponent(end)}`);
+  }
+
+  async chart(code: string, start: string, end: string): Promise<ChartResponse> {
+    return (await this.request(`/charts/${encodeURIComponent(code)}?start=${encodeURIComponent(start)}&end=${encodeURIComponent(end)}`)) as ChartResponse;
   }
 
   async changePassword(oldPassword: string, newPassword: string): Promise<void> {

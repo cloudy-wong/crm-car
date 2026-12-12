@@ -16,6 +16,8 @@
 
 > **S7 收口（2026-12-13）**：`bash scripts/s7_evidence.sh`（全量 151 passed / 0 failed，S7 定向 39 条，Web 13 条，静态审计 ok=true，verify.py 硬错误 0，证据 `deliverables/evidence/s7-gate.txt`）覆盖 12 型自定义字段、BR-16、视图、搜索、附件 blob、导入预检/整批回滚、导出入 BOM/掩码、批量。R-001、R-008、R-011、R-015、R-017 标 `PASS`；R-009 第 4 条导入 update 模式在 S7 复跑。本阶段补的实现缺口：服务端搜索、视图 scope/invalid、导入四键判重与整批回滚、附件清理、导出自定义字段、BR-16 可用字段清单。
 
+> **S8 收口（2026-12-13）**：`bash scripts/s8_evidence.sh`（全量 164 passed / 0 failed，S8 定向 24 条，双端真实 TCP 17 PASS，备份恢复清单一致，Web 15 条，静态审计 ok=true，verify.py 硬错误 0，证据 `deliverables/evidence/s8-gate.txt`）覆盖 R-012（M-11 的 E19 口径 + 5 条边界）与 R-013 第 3/4 条（配置扫描、恢复码换机），并补 12 指标/10 图表、双端同步、VACUUM INTO 备份。R-012、R-013 标 `PASS`，至此 R-001…R-018 全部 `PASS`。本阶段补的实现缺口：离线商机创建、导入判重四索引查询、M-03/M-04 聚合下推、M-11 批量读 E19、指标覆盖索引、指标缓存。
+
 ## 0 登记总览
 
 | R | 优先级 | 验收条目数 | 用例数 | 主要落点 | 阶段 |

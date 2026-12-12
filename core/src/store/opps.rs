@@ -57,6 +57,11 @@ fn next_opp_code(conn: &Connection, now: &str) -> Result<String> {
 }
 
 pub fn create_opportunity(db: &mut Db, actor: &Actor, now: &str, input: NewOpportunity) -> Result<Opportunity> {
+    create_opportunity_with_id(db, actor, now, input, None)
+}
+
+/// 同步离线创建：保留客户端 ULID 主键，其余守卫与在线创建完全一致。
+pub fn create_opportunity_with_id(db: &mut Db, actor: &Actor, now: &str, input: NewOpportunity, client_id: Option<Id>) -> Result<Opportunity> {
     rules::validate_opportunity_fields(input.amount_cents, input.probability, input.expected_close_date.as_deref())?;
     let account = get_account(db.conn(), &input.account_id)?;
     if account.status == AccountStatus::Merged {
@@ -68,7 +73,7 @@ pub fn create_opportunity(db: &mut Db, actor: &Actor, now: &str, input: NewOppor
     let team_id = load_user(db.conn(), &owner)?.team_id;
     let stage = OppStage::S0;
     let code = next_opp_code(db.conn(), now)?;
-    let id = Id::new();
+    let id = client_id.unwrap_or_else(Id::new);
     let expected = input.expected_close_date.clone().unwrap_or_else(|| month_end(now));
     let probability = input.probability.unwrap_or_else(|| rules::stage_weight(stage));
     let account_path = team_path(db.conn(), &account.team_id)?;

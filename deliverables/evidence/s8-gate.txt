@@ -1,0 +1,269 @@
+# S8 分析验收门禁证据
+
+- 生成时间：2026-12-13T04:54:40+08:00
+- 命令：`bash scripts/s8_evidence.sh`
+- 阶段：S8 12 指标 + 10 图表、M-11(E19)、双端同步、加密、P95、备份恢复、报告 §8–§11
+
+## 1. Rust 全量回归
+
+```text
+$ cargo test --workspace
+Running unittests src/lib.rs (target/debug/build/crm-core/33302afc0157935b/out/crm_core-33302afc0157935b)
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+Running tests/r001_custom_fields.rs (target/debug/build/crm-core/45bc9f07d64f23be/out/r001_custom_fields-45bc9f07d64f23be)
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.10s
+Running tests/r002_write_chain.rs (target/debug/build/crm-core/37bc416cac2c6b05/out/r002_write_chain-37bc416cac2c6b05)
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.34s
+Running tests/r003_hierarchy.rs (target/debug/build/crm-core/85d1678b426142c7/out/r003_hierarchy-85d1678b426142c7)
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.08s
+Running tests/r004_account_state.rs (target/debug/build/crm-core/1a2d609397f8f76e/out/r004_account_state-1a2d609397f8f76e)
+test result: ok. 7 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.12s
+Running tests/r005_opportunity_state.rs (target/debug/build/crm-core/680341c5375fa8df/out/r005_opportunity_state-680341c5375fa8df)
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.11s
+Running tests/r006_contract_state.rs (target/debug/build/crm-core/4d79d6d385a04714/out/r006_contract_state-4d79d6d385a04714)
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.08s
+Running tests/r007_transfer.rs (target/debug/build/crm-core/f9b284bdb68adc0e/out/r007_transfer-f9b284bdb68adc0e)
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.09s
+Running tests/r009_dedupe_merge.rs (target/debug/build/crm-core/fd14fe0546237bde/out/r009_dedupe_merge-fd14fe0546237bde)
+test result: ok. 11 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.21s
+Running tests/r010_win_validation.rs (target/debug/build/crm-core/1ec65aa9048e59ed/out/r010_win_validation-1ec65aa9048e59ed)
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.08s
+Running tests/r011_batch.rs (target/debug/build/crm-core/7937023d9ca56ed4/out/r011_batch-7937023d9ca56ed4)
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.71s
+Running tests/r012_metrics.rs (target/debug/build/crm-core/3bd7ccc9b6c2c8ab/out/r012_metrics-3bd7ccc9b6c2c8ab)
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.23s
+Running tests/r013_encryption.rs (target/debug/build/crm-core/0fb41c582278e4b8/out/r013_encryption-0fb41c582278e4b8)
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 8.55s
+Running tests/r014_k1_k3.rs (target/debug/build/crm-core/0fa43fab2260af64/out/r014_k1_k3-0fa43fab2260af64)
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.26s
+Running tests/r015_validation.rs (target/debug/build/crm-core/8aac28741e6d3d8e/out/r015_validation-8aac28741e6d3d8e)
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.10s
+Running tests/r017_i18n.rs (target/debug/build/crm-core/fa3fe00509ece9ef/out/r017_i18n-fa3fe00509ece9ef)
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+Running tests/r018_contract_lines.rs (target/debug/build/crm-core/a11c103413b38ad3/out/r018_contract_lines-a11c103413b38ad3)
+test result: ok. 7 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.09s
+Running tests/s2_migration.rs (target/debug/build/crm-core/556c7a1f2ba6e905/out/s2_migration-556c7a1f2ba6e905)
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.18s
+Running tests/s4_cross_cutting.rs (target/debug/build/crm-core/8080163c7456db01/out/s4_cross_cutting-8080163c7456db01)
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.10s
+Running tests/s5_master_data.rs (target/debug/build/crm-core/c816b0846ab001a6/out/s5_master_data-c816b0846ab001a6)
+test result: ok. 7 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.12s
+Running tests/s6_followup.rs (target/debug/build/crm-core/8d39ddf401d8ca26/out/s6_followup-8d39ddf401d8ca26)
+test result: ok. 12 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.16s
+Running tests/s7_extensions.rs (target/debug/build/crm-core/6d66140441b4c4d7/out/s7_extensions-6d66140441b4c4d7)
+test result: ok. 13 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 2.37s
+Running tests/s8_analytics.rs (target/debug/build/crm-core/554e674970913415/out/s8_analytics-554e674970913415)
+test result: ok. 8 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.27s
+Running tests/s8_backup.rs (target/debug/build/crm-core/a4902486200211cc/out/s8_backup-a4902486200211cc)
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.17s
+Running tests/smoke.rs (target/debug/build/crm-core/e3b136df28810eed/out/smoke-e3b136df28810eed)
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.04s
+Running tests/sync_protocol.rs (target/debug/build/crm-core/2de7dab684d4eaa2/out/sync_protocol-2de7dab684d4eaa2)
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.08s
+Running unittests src/lib.rs (target/debug/build/crm-server/7514041b432aecf8/out/crm_server-7514041b432aecf8)
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+Running unittests src/bin/crm-backup.rs (target/debug/build/crm-server/5a081027e7788aa6/out/crm_backup-5a081027e7788aa6)
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+Running unittests src/bin/crm-perf.rs (target/debug/build/crm-server/8cde9ea1bfc61d53/out/crm_perf-8cde9ea1bfc61d53)
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+Running unittests src/bin/crm-seed.rs (target/debug/build/crm-server/1ec751cb738f513c/out/crm_seed-1ec751cb738f513c)
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+Running unittests src/main.rs (target/debug/build/crm-server/08a4d5204dafd3bc/out/crm_server-08a4d5204dafd3bc)
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+Running tests/r008_export.rs (target/debug/build/crm-server/ff0f85c256c8238d/out/r008_export-ff0f85c256c8238d)
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 6.28s
+Running tests/r015_auth.rs (target/debug/build/crm-server/2458b5653889d9d1/out/r015_auth-2458b5653889d9d1)
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 21.68s
+Running tests/r016_permissions.rs (target/debug/build/crm-server/e650324ac2f8282a/out/r016_permissions-e650324ac2f8282a)
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 12.66s
+Running tests/s4_auth_scope.rs (target/debug/build/crm-server/8b2f563d47a4f7d1/out/s4_auth_scope-8b2f563d47a4f7d1)
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 12.36s
+Running tests/s7_extensions_api.rs (target/debug/build/crm-server/f45f8b66e77ba91a/out/s7_extensions_api-f45f8b66e77ba91a)
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 12.10s
+Running tests/sync_api.rs (target/debug/build/crm-server/4dde78053919225f/out/sync_api-4dde78053919225f)
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 9.35s
+Doc-tests crm_core
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+Doc-tests crm_server
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+```
+
+- 结果：全绿，累计 **164 passed / 0 failed**。
+
+## 2. S8 定向用例（指标/图表/备份/M-11/加密/离线商机）
+
+```text
+$ cargo test -p crm-core --test s8_analytics
+test test_s8_perf_indexes_present ... ok
+test test_s8_window_and_dash_boundaries ... ok
+test test_s8_m11_reads_status_events_from_e19 ... ok
+test test_s8_all_ten_charts_have_shapes_and_unknown_rejected ... ok
+test test_s8_m05_m06_m09_m10_m12_boundaries ... ok
+test test_s8_m03_m04_m07_currency_missing_fx_and_dirty_probability ... ok
+test test_s8_metrics_cache_ttl_and_epoch_invalidation ... ok
+test test_s8_all_twelve_metrics_compute_with_expected_values ... ok
+test result: ok. 8 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.25s
+
+$ cargo test -p crm-core --test s8_backup
+test test_s8_restore_empty_backup_manifest_stable ... ok
+test test_s8_backup_refuses_overwrite_and_detects_tamper ... ok
+test test_s8_restore_drill_row_counts_and_audit_seq ... ok
+test test_s8_backup_encrypted_manifest_and_wrong_key ... ok
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.15s
+
+$ cargo test -p crm-core --test r012_metrics
+test test_r012_merged_churn_excluded ... ok
+test test_r012_churn_rate_five_percent ... ok
+test test_r012_window_start_snapshot ... ok
+test test_r012_zero_denominator_dash ... ok
+test test_r012_reproducible ... ok
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.23s
+
+$ cargo test -p crm-core --test r013_encryption
+test test_r013_no_plaintext_key ... ok
+test test_r013_attachment_encrypted_key_provider ... ok
+test test_r013_sqlcipher_ciphertext ... ok
+test test_r013_recovery_code_required ... ok
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 8.99s
+
+$ cargo test -p crm-server --test sync_api
+test test_sync_offline_opportunity_create_and_web_stage_edit ... ok
+test test_sync_conflict_resolution_api ... ok
+test test_sync_device_registration_and_bidirectional ... ok
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 9.41s
+
+```
+
+- 定向合计：**24 条**（s8_analytics 8 + s8_backup 4 + r012_metrics 5 + r013_encryption 4 + sync_api 3 = 24）。
+
+- 覆盖：12 指标值与边界（M-03/M-07 汇率、M-04 脏概率、M-05/M-11 分母 0、M-06 脏数据、M-09 偶数中位数、M-10 取消、M-12 完整率、缓存 TTL/epoch）；C-01…C-10 形状与未知图拒绝；M-11 只读 E19 status 事件 + 窗口首日快照 + 合并排除；备份清单/加密/恢复/篡改；离线商机创建与 Web 阶段编辑。
+
+## 3. 守卫—用例索引
+
+| 守卫 | 正例 | 反例 / 边界 |
+|---|---|---|
+| 12 指标 | test_s8_all_twelve_metrics_compute_with_expected_values | 同用例 M-05/M-11 分母 0 显示 —；test_s8_m03_m04_m07_currency_missing_fx_and_dirty_probability 缺汇率/脏概率 |
+| 10 图表 | test_s8_all_ten_charts_have_shapes_and_unknown_rejected（C-01…C-10） | 同用例 C-99 → Validation；C-02 箱线/ C-07 趋势 / C-10 看板字段断言 |
+| M-11 口径 | test_r012_churn_rate_five_percent、test_r012_merged_churn_excluded | test_r012_window_start_snapshot、test_s8_m11_reads_status_events_from_e19、test_r012_zero_denominator_dash |
+| 缓存 | test_s8_metrics_cache_ttl_and_epoch_invalidation（5 分钟内复用） | 同用例超 5 分钟重算；统一写入链 bump epoch 立即失效 |
+| 备份恢复 | test_s8_backup_encrypted_manifest_and_wrong_key、test_s8_restore_drill_row_counts_and_audit_seq | 同用例错误密钥拒绝、篡改拒绝、目标已存在拒绝 |
+| 双端同步 | scripts/s8_dual_sync.sh（真实 TCP 17 PASS） | 同脚本：同字段冲突→conflict→Web 裁决→rv 递增；row_version 乐观锁 |
+| 加密 | test_r013_sqlcipher_ciphertext、test_r013_attachment_encrypted_key_provider | test_r013_no_plaintext_key、test_r013_recovery_code_required |
+
+## 4. 双端同步端到端（真实 crm-server 进程）
+
+```text
+PASS web 登录成功｜status=200
+PASS web 首登改密｜status=200
+PASS 桌面设备注册｜device=01M9P0PEGDWVZY3M0Q0S28TNEJ
+PASS 桌面本地建客户+商机（SQLCipher）｜account=01M9P0PEHNJY5YHW06YMZD6NS8 opp=01M9P0PEHR1PBY37ZZ5SAZ4QMD
+PASS 桌面 push 客户 applied/rv=1｜{"change_id":"01M9P0PEHT6ASTV8PRNCERBYAN","conflict_fields":[],"row_version":1,"status":"applied"}
+PASS 桌面 push 商机 applied/rv=1｜{"change_id":"01M9P0PEHXN498PH4VVCZ76CV9","conflict_fields":[],"row_version":1,"status":"applied"}
+PASS Web 改行业 rv=2｜status=200 rv=2
+PASS 不相交字段自动合并 merged/rv=3｜{"change_id":"01M9P0PEJ5BYED5VXN2J15HD8G","conflict_fields":[],"row_version":3,"status":"merged"}
+PASS Web 改电话 rv=4｜status=200
+PASS 同字段冲突进 conflict 表｜{"change_id":"01M9P0PEJB6H2ECHKMJ0P27PDN","conflict_fields":["phone"],"reason":"字段级冲突，需 UI 裁决（BR-07）","row_version":4,"status":"conflict"}
+PASS Web 裁决保留客户端｜conflict=01M9P0PEJCJHN77NQ8PP3QWY0T
+PASS 裁决后电话=桌面值且 rv=5｜phone="13900000009" rv=5
+PASS 桌面拉到合并结果（名称+行业）｜name="双端客户-桌面改名" industry="信息技术"
+PASS 商机已落 server 且为 S0/rv=1｜status=200 stage="S0" rv=1
+PASS Web 推进商机 S0→S1｜status=200 stage="S1" rv=2
+PASS 桌面拉到商机 S1/rv=2｜rv=2
+PASS 同步状态可见 last_sync_at/conflict=0｜{"conflict_count":0,"last_sync_at":"2026-12-12T20:56:44Z","metrics_epoch":7,"pending_count":0,"server_time":"2026-12-12T20:56:44Z","user":"01M9P0P2FWR3D48SYHZN69SV4G"}
+DUAL-END-SUMMARY {"passed":17,"failed":0}
+```
+
+- 桌面侧打开 core 本地 SQLCipher 库，经 store::create_account / create_opportunity 离线建客户+商机；设备 token push；Web 会话改行业；字段级合并 rv3；同字段电话冲突进 conflict 表→Web 裁决 client→rv5；桌面 pull 到合并值与商机 S1。
+
+## 5. 加密复核与备份恢复演练
+
+```text
+$ cargo run --release -p crm-server --bin crm-seed -- --accounts 500 --contacts 500 --opps 100 --activities 100
+{"accounts":500,"activities":100,"contacts":500,"db":"/tmp/crm-s8-gate.Dm12FE/enc.db","elapsed_secs":0.049459277,"ok":true,"opportunities":100}
+
+$ file "$CRM_DB"
+/tmp/crm-s8-gate.Dm12FE/enc.db: data
+$ strings -a "$CRM_DB" | grep -c "性能客户"
+0
+$ grep -a -c "$CRM_KEY_HEX" "$CRM_DB"
+0
+```
+
+- 库文件不是可识别 SQLite，明文客户名/密钥 hex 均 0 命中；密钥派生与恢复码见第 2 节 r013 用例。
+
+```text
+$ crm-backup backup <db> <backup.db>
+{"command":"backup","db":"/tmp/crm-s8-gate.Dm12FE/enc.db","manifest":{"audit_latest_at":null,"audit_seq":0,"change_log_seq":0,"schema_version":2,"tables":{"account":500,"activity":100,"attachment":0,"audit_log":0,"background_job":0,"cache_epoch":0,"change_log":0,"conflict":0,"contact":500,"contract":0,"contract_line":0,"custom_field_def":0,"custom_field_value":0,"device":0,"fx_rate":0,"import_batch":0,"import_row_error":0,"merge_log":0,"metric_cache":0,"notification":0,"opportunity":100,"password_history":0,"product":0,"role":5,"saved_view":0,"session":0,"settings":0,"stage_history":0,"storage_usage":1,"sync_applied":0,"tag":0,"tag_link":0,"task":0,"team":3,"user":1}},"ok":true,"out":"/tmp/crm-s8-gate.Dm12FE/backup.db"}
+$ crm-backup verify <backup.db>
+{"command":"verify","file":"/tmp/crm-s8-gate.Dm12FE/backup.db","manifest":{"audit_latest_at":null,"audit_seq":0,"change_log_seq":0,"schema_version":2,"tables":{"account":500,"activity":100,"attachment":0,"audit_log":0,"background_job":0,"cache_epoch":0,"change_log":0,"conflict":0,"contact":500,"contract":0,"contract_line":0,"custom_field_def":0,"custom_field_value":0,"device":0,"fx_rate":0,"import_batch":0,"import_row_error":0,"merge_log":0,"metric_cache":0,"notification":0,"opportunity":100,"password_history":0,"product":0,"role":5,"saved_view":0,"session":0,"settings":0,"stage_history":0,"storage_usage":1,"sync_applied":0,"tag":0,"tag_link":0,"task":0,"team":3,"user":1}},"ok":true}
+$ crm-backup restore <backup.db> <restored.db>
+{"backup":"/tmp/crm-s8-gate.Dm12FE/backup.db","command":"restore","dest":"/tmp/crm-s8-gate.Dm12FE/restored.db","manifest":{"audit_latest_at":null,"audit_seq":0,"change_log_seq":0,"schema_version":2,"tables":{"account":500,"activity":100,"attachment":0,"audit_log":0,"background_job":0,"cache_epoch":0,"change_log":0,"conflict":0,"contact":500,"contract":0,"contract_line":0,"custom_field_def":0,"custom_field_value":0,"device":0,"fx_rate":0,"import_batch":0,"import_row_error":0,"merge_log":0,"metric_cache":0,"notification":0,"opportunity":100,"password_history":0,"product":0,"role":5,"saved_view":0,"session":0,"settings":0,"stage_history":0,"storage_usage":1,"sync_applied":0,"tag":0,"tag_link":0,"task":0,"team":3,"user":1}},"ok":true}
+```
+
+- 备份/恢复清单一致：True；account=500，change_log_seq=0，audit_seq=0，schema_version=2
+
+## 6. 六项 P95 实测
+
+```text
+$ bash scripts/perf.sh
+{
+  "dataset": {
+    "accounts": 100000,
+    "activities": 200000,
+    "contacts": 200000,
+    "opportunities": 300000
+  },
+  "startup_ms": 204.617325,
+  "list_p95_ms": 121.470482,
+  "search_p95_ms": 110.882607,
+  "save_p95_ms": 29.249819,
+  "report_ms": 1384.302253,
+  "import_50000_secs": 11.160950212,
+  "import_created": 50000,
+  "pass": {
+    "import": true,
+    "list": true,
+    "report": true,
+    "save": true,
+    "search": true,
+    "startup": true
+  }
+}
+```
+
+- 口径按施工手册 §13.5：列表 1 万客户冷缓存、搜索 10 万 account+20 万 contact、保存含审计、导入 5 万行、报表 10 万/30 万、启动。原始 JSON：`deliverables/perf.json`。
+
+## 7. Web、静态审计与报告契约
+
+```text
+$ pnpm --dir web test
+✓ src/views.test.ts (3 tests) 17ms
+✓ src/mask.test.ts (3 tests) 19ms
+✓ src/s7.test.ts (3 tests) 26ms
+✓ src/i18n.test.ts (4 tests) 75ms
+✓ src/s8.test.tsx (2 tests) 145ms
+Test Files  5 passed (5)
+Tests  15 passed (15)
+$ pnpm --dir web exec tsc --noEmit
+$ python3 scripts/static_check.py --repo .
+{"ok": true, "checked": 14, "failures": []}
+$ python3 kit/scripts/verify.py --selftest
+{"ok": true, "selftest": "good accepted / bad rejected"}
+$ python3 kit/scripts/verify.py --report deliverables/施工与验收报告.md --repo .
+{
+  "ok": true,
+  "checked": 58,
+  "hard_failures": [],
+  "warnings": [
+    "存在可执行测试"
+  ]
+}
+```
+
+## 8. 结论
+
+- 全量回归：164 passed / 0 failed。
+- S8 定向：s8_analytics 8 + s8_backup 4 + r012_metrics 5 + r013_encryption 4 + sync_api 3 = 24 条。
+- 双端同步：真实 TCP 17 PASS（桌面本地 SQLCipher + Web 会话 + 冲突裁决）。
+- 加密/备份：库文件明文 0 命中；VACUUM INTO 备份/verify/restore 清单一致。
+- 证据文件：`deliverables/evidence/s8-gate.txt`；性能原始 JSON：`deliverables/perf.json`。

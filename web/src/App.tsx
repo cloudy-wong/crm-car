@@ -5,8 +5,10 @@ import { renderAccountCell, sanitizeAccount } from "./mask";
 import { CUSTOM_FIELD_TYPES, applyView, type SavedView } from "./views";
 import { INDUSTRIES } from "./industry";
 import { downloadBlob, downloadText } from "./download";
+import { CHART_CODES, chartCsv, chartPoints, chartSvg, exportSvgAsPng, metricText, type ChartCode } from "./charts";
 
 type Page = "accounts" | "pipeline" | "dashboard" | "import" | "conflicts" | "settings";
+type Drill = { code: ChartCode; label?: string } | null;
 
 export default function App() {
   const [api] = useState(() => new ApiClient());
@@ -15,6 +17,7 @@ export default function App() {
   const [logged, setLogged] = useState(false);
   const [mustChange, setMustChange] = useState(false);
   const [error, setError] = useState("");
+  const [drill, setDrill] = useState<Drill>(null);
 
   const onLogin = useCallback(async (login: string, password: string) => {
     setError("");
@@ -47,7 +50,7 @@ export default function App() {
         <h1>{t(locale, "app.title")}</h1>
         <nav>
           {(["accounts", "pipeline", "dashboard", "import", "conflicts", "settings"] as Page[]).map((p) => (
-            <button key={p} className={page === p ? "active" : ""} onClick={() => setPage(p)}>
+            <button key={p} className={page === p ? "active" : ""} onClick={() => { setDrill(null); setPage(p); }}>
               {t(locale, navKey(p))}
             </button>
           ))}
@@ -62,9 +65,18 @@ export default function App() {
       </aside>
       <main className="content">
         <SyncBadge api={api} locale={locale} />
-        {page === "accounts" && <AccountsPage api={api} locale={locale} />}
-        {page === "pipeline" && <PipelinePage api={api} locale={locale} />}
-        {page === "dashboard" && <DashboardPage api={api} locale={locale} />}
+        {page === "accounts" && <AccountsPage api={api} locale={locale} drill={drill} />}
+        {page === "pipeline" && <PipelinePage api={api} locale={locale} drill={drill} />}
+        {page === "dashboard" && (
+          <DashboardPage
+            api={api}
+            locale={locale}
+            onDrill={(next) => {
+              setDrill(next);
+              setPage(["C-08", "C-09", "C-10", "C-04", "C-05"].includes(next.code) ? "accounts" : "pipeline");
+            }}
+          />
+        )}
         {page === "import" && <ImportPage api={api} locale={locale} />}
         {page === "conflicts" && <ConflictsPage api={api} locale={locale} />}
         {page === "settings" && <SettingsPage api={api} locale={locale} />}
@@ -143,7 +155,7 @@ function SyncBadge({ api, locale }: { api: ApiClient; locale: Locale }) {
   );
 }
 
-function AccountsPage({ api, locale }: { api: ApiClient; locale: Locale }) {
+function AccountsPage({ api, locale, drill }: { api: ApiClient; locale: Locale; drill?: Drill }) {
   const [accounts, setAccounts] = useState<Account[]>([]);
   const [search, setSearch] = useState("");
   const [selected, setSelected] = useState<Account | null>(null);
@@ -202,8 +214,11 @@ function AccountsPage({ api, locale }: { api: ApiClient; locale: Locale }) {
   }, [api]);
 
   const rows = useMemo(() => {
-    return view ? applyView(accounts, view) : accounts;
-  }, [accounts, view]);
+    let base = view ? applyView(accounts, view) : accounts;
+    if (drill?.label && drill.code === "C-08") base = base.filter((a) => a.level === drill.label);
+    if (drill?.label && drill.code === "C-09") base = base.filter((a) => a.industry === drill.label);
+    return base;
+  }, [accounts, view, drill]);
 
   const exportCsv = () => {
     if (!view?.id) {
@@ -223,6 +238,7 @@ function AccountsPage({ api, locale }: { api: ApiClient; locale: Locale }) {
   return (
     <section>
       <h2>{t(locale, "accounts.title")}</h2>
+      {drill && <p className="drill-banner" data-testid="drill-banner">{t(locale, "dashboard.drill")}: {drill.code}{drill.label ? ` · ${drill.label}` : ""}</p>}
       <div className="toolbar">
         <input placeholder={t(locale, "accounts.search")} value={search} onChange={(e) => setSearch(e.target.value)} />
         <select value={viewId} onChange={(e) => setViewId(e.target.value)} aria-label={t(locale, "views.title")}>
@@ -517,17 +533,24 @@ function ViewEditor({ api, locale, onSaved }: { api: ApiClient; locale: Locale; 
   );
 }
 
-function PipelinePage({ api, locale }: { api: ApiClient; locale: Locale }) {
+function PipelinePage({ api, locale, drill }: { api: ApiClient; locale: Locale; drill?: Drill }) {
   const [items, setItems] = useState<Opportunity[]>([]);
   const load = useCallback(() => { api.listOpportunities().then(setItems).catch(() => undefined); }, [api]);
   useEffect(load, [load]);
+  const shown = useMemo(() => {
+    if (!drill) return items;
+    if (drill.label && (drill.code === "C-01" || drill.code === "C-02")) return items.filter((o) => o.stage === drill.label);
+    if (drill.code === "C-03") return items.filter((o) => o.stage === "W" || o.stage === "L");
+    return items;
+  }, [items, drill]);
   return (
     <section>
       <h2>{t(locale, "pipeline.title")}</h2>
+      {drill && <p className="drill-banner" data-testid="drill-banner">{t(locale, "dashboard.drill")}: {drill.code}{drill.label ? ` · ${drill.label}` : ""}</p>}
       <table>
         <thead><tr><th>{t(locale, "accounts.name")}</th><th>{t(locale, "pipeline.stage")}</th><th>{t(locale, "pipeline.amount")}</th><th>{t(locale, "pipeline.expectedClose")}</th><th /></tr></thead>
         <tbody>
-          {items.map((o) => (
+          {shown.map((o) => (
             <tr key={o.id}>
               <td>{o.name}</td>
               <td>{o.stage}</td>
@@ -551,26 +574,70 @@ function nextStage(stage: Opportunity["stage"]): string {
   return next[stage];
 }
 
-function DashboardPage({ api, locale }: { api: ApiClient; locale: Locale }) {
+const DASH_START = "2026-01-01T00:00:00Z";
+const DASH_END = "2026-12-31T23:59:59Z";
+
+export function DashboardPage({ api, locale, onDrill }: { api: ApiClient; locale: Locale; onDrill: (next: { code: ChartCode; label?: string }) => void }) {
   const [metrics, setMetrics] = useState<Array<{ code: string; name: string; value: unknown; unit: string }>>([]);
+  const [charts, setCharts] = useState<Record<string, unknown>>({});
   const [error, setError] = useState("");
-  useEffect(() => {
-    api.metrics("2026-01-01T00:00:00Z", "2026-12-31T23:59:59Z")
-      .then((body) => setMetrics((body as { metrics: typeof metrics }).metrics))
-      .catch((e) => setError(String(e)));
+  const load = useCallback(() => {
+    setError("");
+    api
+      .metrics(DASH_START, DASH_END)
+      .then((body) => setMetrics((body as { metrics: typeof metrics }).metrics ?? []))
+      .catch((e) => setError(e instanceof ApiError ? e.message : String(e)));
+    Promise.all(CHART_CODES.map((code) => api.chart(code, DASH_START, DASH_END).then((body) => [code, body.series] as const)))
+      .then((entries) => setCharts(Object.fromEntries(entries)))
+      .catch((e) => setError(e instanceof ApiError ? e.message : String(e)));
   }, [api]);
+  useEffect(load, [load]);
   return (
     <section>
-      <h2>{t(locale, "dashboard.title")}</h2>
+      <div className="dashboard-head">
+        <h2>{t(locale, "dashboard.title")}</h2>
+        <button onClick={load}>{t(locale, "dashboard.refresh")}</button>
+      </div>
       {error && <p role="alert">{error}</p>}
-      <div className="metrics">
+      <div className="metrics" data-testid="metric-cards">
         {metrics.map((m) => (
-          <div className="metric" key={m.code}>
+          <div className="metric" key={m.code} data-testid={`metric-${m.code}`}>
             <span>{m.code}</span>
-            <strong>{String(m.value)} {m.unit}</strong>
+            <strong>{metricText(m.value, m.unit)}</strong>
             <small>{m.name}</small>
           </div>
         ))}
+      </div>
+      <div className="charts" data-testid="chart-cards">
+        {CHART_CODES.map((code) => {
+          const series = charts[code];
+          const points = chartPoints(code, series).slice(0, 6);
+          return (
+            <figure className="chart" key={code} data-testid={`chart-${code}`}>
+              <figcaption>
+                <strong>{code}</strong>
+                <span>{t(locale, `chart.${code}`)}</span>
+              </figcaption>
+              <div className="chart-canvas" dangerouslySetInnerHTML={{ __html: chartSvg(code, series) }} />
+              <div className="chart-actions">
+                <button onClick={() => downloadText(`${code}.csv`, chartCsv(series))}>{t(locale, "dashboard.exportCsv")}</button>
+                <button onClick={() => void exportSvgAsPng(chartSvg(code, series, 720, 360), `${code}.png`).catch((e) => setError(String(e)))}>
+                  {t(locale, "dashboard.exportPng")}
+                </button>
+                <button onClick={() => onDrill({ code })}>{t(locale, "dashboard.drill")}</button>
+              </div>
+              {points.length > 0 && (
+                <div className="chart-axis">
+                  {points.map((point) => (
+                    <button key={point.label} onClick={() => onDrill({ code, label: point.label })}>
+                      {point.label}
+                    </button>
+                  ))}
+                </div>
+              )}
+            </figure>
+          );
+        })}
       </div>
     </section>
   );

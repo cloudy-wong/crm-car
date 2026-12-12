@@ -114,12 +114,15 @@ CREATE TABLE account (
 );
 -- BR-01 去重在应用层（admin override 必须能落库，故 norm_name 不做 DB 唯一）
 CREATE INDEX ix_account_norm_name ON account(norm_name) WHERE deleted_at IS NULL;
+CREATE INDEX ix_account_created ON account(created_at) WHERE deleted_at IS NULL;
+CREATE INDEX ix_account_metrics ON account(created_at, status, source) WHERE deleted_at IS NULL;
 CREATE UNIQUE INDEX ux_account_domain ON account(domain) WHERE deleted_at IS NULL AND domain IS NOT NULL AND domain <> '';
 CREATE UNIQUE INDEX ux_account_tax_no ON account(tax_no) WHERE deleted_at IS NULL AND tax_no IS NOT NULL AND tax_no <> '';
 CREATE INDEX ix_account_owner ON account(owner_id) WHERE deleted_at IS NULL;
 CREATE INDEX ix_account_team ON account(team_id) WHERE deleted_at IS NULL;
 CREATE INDEX ix_account_status ON account(status) WHERE deleted_at IS NULL;
 CREATE INDEX ix_account_parent ON account(parent_id);
+CREATE INDEX ix_account_phone ON account(phone) WHERE deleted_at IS NULL AND phone IS NOT NULL AND phone <> '';
 
 -- E02 contact
 CREATE TABLE contact (
@@ -182,6 +185,8 @@ CREATE TABLE opportunity (
 CREATE UNIQUE INDEX ux_opportunity_code ON opportunity(code) WHERE deleted_at IS NULL;
 CREATE INDEX ix_opportunity_account ON opportunity(account_id) WHERE deleted_at IS NULL;
 CREATE INDEX ix_opportunity_stage ON opportunity(stage) WHERE deleted_at IS NULL;
+CREATE INDEX ix_opportunity_stage_expected ON opportunity(stage, expected_close_date) WHERE deleted_at IS NULL;
+CREATE INDEX ix_opportunity_metrics ON opportunity(stage, expected_close_date, currency, amount_cents, probability) WHERE deleted_at IS NULL;
 CREATE INDEX ix_opportunity_owner ON opportunity(owner_id) WHERE deleted_at IS NULL;
 
 -- E04 stage_history（只追加；无 row_version/deleted_at）
@@ -295,6 +300,7 @@ CREATE TABLE activity (
 );
 CREATE INDEX ix_activity_account ON activity(account_id) WHERE deleted_at IS NULL;
 CREATE INDEX ix_activity_occurred ON activity(occurred_at) WHERE deleted_at IS NULL;
+CREATE INDEX ix_activity_occurred_account ON activity(occurred_at, account_id, source) WHERE deleted_at IS NULL;
 
 -- E09 task
 CREATE TABLE task (

@@ -964,11 +964,18 @@ pub fn auto_promote_account_on_contract(
         AccountStatus::Churned => {
             let rule_key = format!("revive:{account_id}");
             let task_id = Id::new();
-            db.conn().execute(
+            let tx = db.conn_mut().transaction()?;
+            let inserted = tx.execute(
                 "INSERT OR IGNORE INTO task (id,title,type,due_at,remind_at,status,urgency,owner_id,related_type,related_id,rule_key,source,created_at,created_by,updated_at,updated_by,row_version,origin_device_id)
                  VALUES (?1,'客户复活确认','内部',?2,NULL,'open','high',?3,'account',?4,?5,'规则生成',?2,?6,?2,?6,1,?7)",
                 params![task_id.as_str(), add_days(now, 3)?, account.owner_id.as_str(), account_id.as_str(), rule_key, actor.user_id.as_str(), actor.device_id],
             )?;
+            if inserted > 0 {
+                let payload = row_to_json(&tx, "task", task_id.as_str())?.unwrap_or(json!({}));
+                append_change(&tx, "task", task_id.as_str(), ChangeOp::Upsert, 1, &payload, None, &actor.device_id, now)?;
+                bump_epoch(&tx, "task")?;
+            }
+            tx.commit()?;
         }
         _ => {}
     }

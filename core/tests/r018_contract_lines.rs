@@ -81,3 +81,79 @@ fn test_r018_line_sum_within_tolerance() {
     let calibrated = store::replace_contract_lines(&mut fx.db, &admin, &now, &c.id, vec![line(10001)]).unwrap();
     assert_eq!(calibrated.amount_cents, 10001, "差额 ≤0.01 允许并按明细合计校准");
 }
+
+#[test]
+fn test_s6_line_amount_formula_and_rounding() {
+    // amount = qty × unit_price × (1 − discount)，四舍五入到分（整数分表示）。
+    let discounted = ContractLineInput {
+        product_id: None,
+        item_name: "折扣行".into(),
+        qty_milli: 3000,
+        unit_price_cents: 3333,
+        discount_bp: 1000,
+    };
+    // 3 × 3333 分 = 9999 分，9 折 = 8999.1 分 → 四舍五入 8999 分。
+    assert_eq!(discounted.amount_cents(), 8999);
+
+    let half_cent = ContractLineInput {
+        product_id: None,
+        item_name: "半分进位".into(),
+        qty_milli: 1000,
+        unit_price_cents: 1,
+        discount_bp: 5000,
+    };
+    // 0.5 分按四舍五入进到 1 分。
+    assert_eq!(half_cent.amount_cents(), 1);
+}
+
+#[test]
+fn test_s6_line_sum_one_cent_boundary() {
+    let mut fx = fixture();
+    let now = fx.now.clone();
+    let admin = fx.admin.clone();
+    let account = insert_account(&mut fx, &admin, "一分钱边界客户", AccountStatus::Active).unwrap();
+    let c = contract(&mut fx, &admin, &account.id, None, 10000);
+
+    let over = store::replace_contract_lines(&mut fx.db, &admin, &now, &c.id, vec![line(10002)]).unwrap_err();
+    assert!(over.message.contains("0.01"), "{}", over.message);
+
+    let under = store::replace_contract_lines(&mut fx.db, &admin, &now, &c.id, vec![line(9999)]).unwrap();
+    assert_eq!(under.amount_cents, 9999, "低于合同金额 1 分按明细校准");
+    let lines = store::list_contract_lines(fx.db.conn(), &c.id).unwrap();
+    assert_eq!(lines.len(), 1);
+    assert_eq!(lines[0].amount_cents, 9999);
+}
+
+#[test]
+fn test_s6_contract_create_mismatch_does_not_persist() {
+    let mut fx = fixture();
+    let now = fx.now.clone();
+    let admin = fx.admin.clone();
+    let account = insert_account(&mut fx, &admin, "建单明细差额客户", AccountStatus::Active).unwrap();
+    let err = store::create_contract(
+        &mut fx.db,
+        &admin,
+        &now,
+        NewContract {
+            contract_no: None,
+            title: "建单即校验".into(),
+            account_id: account.id.clone(),
+            opportunity_id: None,
+            amount_cents: 10000,
+            currency: Currency::CNY,
+            sign_date: "2026-06-01".into(),
+            start_date: Some("2026-06-01".into()),
+            end_date: Some("2027-06-01".into()),
+            payment_terms: Some("一次性".into()),
+            lines: vec![line(10002)],
+        },
+    )
+    .unwrap_err();
+    assert!(err.message.contains("0.01"), "{}", err.message);
+    let count: i64 = fx
+        .db
+        .conn()
+        .query_row("SELECT COUNT(*) FROM contract WHERE account_id=?1", [account.id.as_str()], |r| r.get(0))
+        .unwrap();
+    assert_eq!(count, 0, "校验失败不得落库");
+}

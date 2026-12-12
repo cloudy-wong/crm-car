@@ -1,6 +1,6 @@
 # S4 横切门禁证据
 
-- 生成时间：2026-12-13T02:47:29+08:00
+- 生成时间：2026-12-13T03:09:28+08:00
 - 命令：`bash scripts/s4_evidence.sh`
 - 主机：Linux 7.3.8-arch1-1 x86_64
 - 工具链：rustc 1.100.1 (20ddd0171 2026-11-25)；cargo 1.100.1 (3acc79c0c 2026-11-05)
@@ -15,45 +15,47 @@ test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; fini
 Running tests/r001_custom_fields.rs (target/debug/build/crm-core/45bc9f07d64f23be/out/r001_custom_fields-45bc9f07d64f23be)
 test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.09s
 Running tests/r002_write_chain.rs (target/debug/build/crm-core/37bc416cac2c6b05/out/r002_write_chain-37bc416cac2c6b05)
-test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.30s
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.46s
 Running tests/r003_hierarchy.rs (target/debug/build/crm-core/85d1678b426142c7/out/r003_hierarchy-85d1678b426142c7)
 test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.07s
 Running tests/r004_account_state.rs (target/debug/build/crm-core/1a2d609397f8f76e/out/r004_account_state-1a2d609397f8f76e)
-test result: ok. 7 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.10s
+test result: ok. 7 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.12s
 Running tests/r005_opportunity_state.rs (target/debug/build/crm-core/680341c5375fa8df/out/r005_opportunity_state-680341c5375fa8df)
-test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.08s
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.10s
 Running tests/r006_contract_state.rs (target/debug/build/crm-core/4d79d6d385a04714/out/r006_contract_state-4d79d6d385a04714)
-test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.08s
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.09s
 Running tests/r007_transfer.rs (target/debug/build/crm-core/f9b284bdb68adc0e/out/r007_transfer-f9b284bdb68adc0e)
-test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.08s
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.07s
 Running tests/r009_dedupe_merge.rs (target/debug/build/crm-core/fd14fe0546237bde/out/r009_dedupe_merge-fd14fe0546237bde)
-test result: ok. 11 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.20s
+test result: ok. 11 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.19s
 Running tests/r010_win_validation.rs (target/debug/build/crm-core/1ec65aa9048e59ed/out/r010_win_validation-1ec65aa9048e59ed)
-test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.09s
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.08s
 Running tests/r011_batch.rs (target/debug/build/crm-core/7937023d9ca56ed4/out/r011_batch-7937023d9ca56ed4)
-test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.78s
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.74s
 Running tests/r012_metrics.rs (target/debug/build/crm-core/3bd7ccc9b6c2c8ab/out/r012_metrics-3bd7ccc9b6c2c8ab)
-test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.29s
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.25s
 Running tests/r013_encryption.rs (target/debug/build/crm-core/0fb41c582278e4b8/out/r013_encryption-0fb41c582278e4b8)
-test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 9.73s
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 10.05s
 Running tests/r014_k1_k3.rs (target/debug/build/crm-core/0fa43fab2260af64/out/r014_k1_k3-0fa43fab2260af64)
-test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.27s
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.43s
 Running tests/r015_validation.rs (target/debug/build/crm-core/8aac28741e6d3d8e/out/r015_validation-8aac28741e6d3d8e)
-test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.20s
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.10s
 Running tests/r017_i18n.rs (target/debug/build/crm-core/fa3fe00509ece9ef/out/r017_i18n-fa3fe00509ece9ef)
 test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
 Running tests/r018_contract_lines.rs (target/debug/build/crm-core/a11c103413b38ad3/out/r018_contract_lines-a11c103413b38ad3)
-test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.07s
+test result: ok. 7 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.09s
 Running tests/s2_migration.rs (target/debug/build/crm-core/556c7a1f2ba6e905/out/s2_migration-556c7a1f2ba6e905)
 test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.18s
 Running tests/s4_cross_cutting.rs (target/debug/build/crm-core/8080163c7456db01/out/s4_cross_cutting-8080163c7456db01)
-test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.09s
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.10s
 Running tests/s5_master_data.rs (target/debug/build/crm-core/c816b0846ab001a6/out/s5_master_data-c816b0846ab001a6)
-test result: ok. 7 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.12s
+test result: ok. 7 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.14s
+Running tests/s6_followup.rs (target/debug/build/crm-core/8d39ddf401d8ca26/out/s6_followup-8d39ddf401d8ca26)
+test result: ok. 12 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.19s
 Running tests/smoke.rs (target/debug/build/crm-core/e3b136df28810eed/out/smoke-e3b136df28810eed)
 test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.04s
 Running tests/sync_protocol.rs (target/debug/build/crm-core/2de7dab684d4eaa2/out/sync_protocol-2de7dab684d4eaa2)
-test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.08s
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.07s
 Running unittests src/lib.rs (target/debug/build/crm-server/7514041b432aecf8/out/crm_server-7514041b432aecf8)
 test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
 Running unittests src/bin/crm-perf.rs (target/debug/build/crm-server/8cde9ea1bfc61d53/out/crm_perf-8cde9ea1bfc61d53)
@@ -63,15 +65,15 @@ test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; fini
 Running unittests src/main.rs (target/debug/build/crm-server/08a4d5204dafd3bc/out/crm_server-08a4d5204dafd3bc)
 test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
 Running tests/r008_export.rs (target/debug/build/crm-server/9d4549f6a8f6c64c/out/r008_export-9d4549f6a8f6c64c)
-test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 6.69s
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 6.64s
 Running tests/r015_auth.rs (target/debug/build/crm-server/dc8af578c29fcef8/out/r015_auth-dc8af578c29fcef8)
-test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 22.64s
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 21.86s
 Running tests/r016_permissions.rs (target/debug/build/crm-server/9bab1c4b582f2fb8/out/r016_permissions-9bab1c4b582f2fb8)
-test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 13.04s
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 12.76s
 Running tests/s4_auth_scope.rs (target/debug/build/crm-server/8f5f845540edb878/out/s4_auth_scope-8f5f845540edb878)
-test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 13.01s
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 12.86s
 Running tests/sync_api.rs (target/debug/build/crm-server/4a8378bd581422bc/out/sync_api-4a8378bd581422bc)
-test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 9.82s
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 9.50s
 test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
 test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
 ```
@@ -84,37 +86,37 @@ test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; fini
 $ cargo test -p crm-core --test s4_cross_cutting
 Running tests/s4_cross_cutting.rs (target/debug/build/crm-core/322d25c079485a53/out/s4_cross_cutting-322d25c079485a53)
 test test_s4_masking_matrix ... ok
+test test_s4_invisible_field_patch_silently_ignored ... ok
 test test_s4_append_only_triggers ... ok
 test test_s4_invisible_field_sync_push_ignored_and_audited ... ok
-test test_s4_invisible_field_patch_silently_ignored ... ok
 test test_s4_conflict_resolution_cannot_write_hidden_fields ... ok
 test test_s4_audit_failure_rolls_back_write ... ok
 test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.10s
 $ cargo test -p crm-core --test r002_write_chain
 Running tests/r002_write_chain.rs (target/debug/build/crm-core/b9baf38c5cf86e52/out/r002_write_chain-b9baf38c5cf86e52)
-test test_r002_denied_write_audited ... ok
 test test_r002_write_chain_audit ... ok
+test test_r002_denied_write_audited ... ok
 test test_r002_cross_module_update_rejected ... ok
-test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.18s
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.17s
 $ cargo test -p crm-server --test s4_auth_scope
 Running tests/s4_auth_scope.rs (target/debug/build/crm-server/8f5f845540edb878/out/s4_auth_scope-8f5f845540edb878)
-test test_s4_session_and_device_token_bound_to_user ... ok
 test test_s4_no_token_401 ... ok
-test test_s4_invisible_field_update_silently_ignored_http ... ok
+test test_s4_session_and_device_token_bound_to_user ... ok
 test test_s4_viewer_and_rep_masking ... ok
+test test_s4_invisible_field_update_silently_ignored_http ... ok
 test test_s4_cross_user_forbidden_403 ... ok
-test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 13.03s
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 12.80s
 $ cargo test -p crm-server --test r015_auth
 Running tests/r015_auth.rs (target/debug/build/crm-server/dc8af578c29fcef8/out/r015_auth-dc8af578c29fcef8)
 test test_r015_must_change_pwd ... ok
 test test_r015_login_lockout_and_revoke ... ok
-test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 22.52s
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 22.13s
 $ cargo test -p crm-server --test r016_permissions
 Running tests/r016_permissions.rs (target/debug/build/crm-server/9bab1c4b582f2fb8/out/r016_permissions-9bab1c4b582f2fb8)
-test test_r016_permission_change_next_request ... ok
 test test_r016_demoted_field_masked ... ok
+test test_r016_permission_change_next_request ... ok
 test test_r016_cache_stale_until_relogin ... ok
-test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 13.01s
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 12.81s
 ```
 
 - 断言要点：审计 INSERT 被注入失败时业务行/row_version/change_log/cache_epoch 全部回滚；
@@ -177,7 +179,7 @@ $ python3 scripts/static_check.py --repo .
   角色掩码与只追加触发器由第 2 节 fixture 用例覆盖（真实 server 仅内置 admin 账号）。
 
 ```text
-PASS 真实 TCP：/health 返回 sync-v1｜http://127.0.0.1:48583
+PASS 真实 TCP：/health 返回 sync-v1｜http://127.0.0.1:60459
 PASS 无 token GET /accounts → 401 UNAUTHORIZED｜status=401
 PASS 无 token GET /sync/changes → 401｜status=401
 PASS 无 token PATCH /accounts/:id → 401｜status=401
@@ -192,11 +194,11 @@ PASS 设备注册返回 64 位 token 与 ULID device_id｜status=200
 PASS device token 解出的 user 与注册者一致｜status=200
 PASS 自报 X-User-Id/X-Actor 被忽略，actor 仍取 token｜status=200
 PASS device token 可访问读接口｜status=200
-PASS admin 创建客户成功｜status=200 {"account": {"created_at": "2026-12-12T18:49:59Z", "created_by": "01M9NSDV2CMKX4W0829WGEGK6G", "depth": 1, "id": "01M9NS
+PASS admin 创建客户成功｜status=200 {"account": {"created_at": "2026-12-12T19:11:57Z", "created_by": "01M9NTP29G0E8339RKVNKVMRET", "depth": 1, "id": "01M9NT
 PASS admin/设备 token 读取客户全量（税号/内部备注不掩码）｜status=200
 PASS 登出成功｜status=200
 PASS 登出后旧 access → 401｜status=401
-LIVE-SUMMARY {"passed":19,"failed":0,"device_id":"01M9NSEBMET22X827YG9C89X2T"}
+LIVE-SUMMARY {"passed":19,"failed":0,"device_id":"01M9NTPJGGBV547ZG2AQCBZDTV"}
 ```
 
 ## 5. 结论

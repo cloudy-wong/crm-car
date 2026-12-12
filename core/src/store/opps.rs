@@ -168,7 +168,7 @@ pub fn transition_opportunity(db: &mut Db, actor: &Actor, now: &str, id: &Id, in
                 opp.win_loss_reason.clone()
             };
             tx.execute(
-                "UPDATE opportunity SET stage=?2, probability=?3, actual_close_date=?4, win_loss_reason=?5, stage_entered_at=?6, stage_weight=?7, updated_at=?6, updated_by=?8, row_version=row_version+1 WHERE id=?1",
+                "UPDATE opportunity SET stage=?2, probability=?3, actual_close_date=?4, win_loss_reason=?5, stage_entered_at=?6, stage_weight=?7, is_stale=0, updated_at=?6, updated_by=?8, row_version=row_version+1 WHERE id=?1",
                 params![id.as_str(), input.to.as_str(), new_probability, close_date, wl, now, rules::stage_weight(input.to), actor.user_id.as_str()],
             )?;
             insert_stage_history(tx, id, Some(opp.stage), input.to, opp.amount_cents, new_probability, reason_for_history.as_deref(), actor, now)?;
@@ -201,7 +201,7 @@ pub fn undo_win(db: &mut Db, actor: &Actor, now: &str, id: &Id, reason: Option<S
         Some(ScopeRecord { owner_id: &opp.owner_id, team_path: &path }),
         |tx| {
             tx.execute(
-                "UPDATE opportunity SET stage='S3', actual_close_date=NULL, probability=75, stage_entered_at=?2, stage_weight=75, updated_at=?2, updated_by=?3, row_version=row_version+1 WHERE id=?1",
+                "UPDATE opportunity SET stage='S3', actual_close_date=NULL, probability=75, stage_entered_at=?2, stage_weight=75, is_stale=0, updated_at=?2, updated_by=?3, row_version=row_version+1 WHERE id=?1",
                 params![id.as_str(), now, actor.user_id.as_str()],
             )?;
             insert_stage_history(tx, id, Some(opp.stage), OppStage::S3, opp.amount_cents, 75, reason.as_deref().or(Some("撤销赢单")), actor, now)?;
@@ -209,6 +209,57 @@ pub fn undo_win(db: &mut Db, actor: &Actor, now: &str, id: &Id, reason: Option<S
         },
     )?;
     get_opportunity(db.conn(), id)
+}
+
+/// BR-04 的持久化落点：在同一事务里置 `is_stale=1` 并插入停滞跟进任务。
+///
+/// 任务用 `rule_key=stale:{opp_id}:{stage}` + `INSERT OR IGNORE` 幂等；返回 1 表示
+/// 本次确实插入了任务，0 表示同阶段任务已存在。策略阈值由 `followup` 决定，本函数只落库。
+pub fn mark_stale_and_create_task(db: &mut Db, actor: &Actor, now: &str, opp: &Opportunity, rule_key: &str) -> Result<usize> {
+    let path = team_path(db.conn(), &opp.team_id)?;
+    let task_id = Id::new();
+    let due_at = add_days(now, 3)?;
+    let title = format!("商机停滞跟进：{}", opp.name);
+    write(
+        db,
+        WriteCtx::new(actor, "M2", AuditAction::Update, "opportunity", opp.id.as_str())
+            .at(now)
+            .reason(Some(format!("system:BR-04 {rule_key}")))
+            .changes(changes_json(vec![("is_stale", json!(false), json!(true))])),
+        'U',
+        Some(ScopeRecord { owner_id: &opp.owner_id, team_path: &path }),
+        |tx| {
+            tx.execute(
+                "UPDATE opportunity SET is_stale=1, updated_at=?2, updated_by=?3, row_version=row_version+1 WHERE id=?1",
+                params![opp.id.as_str(), now, actor.user_id.as_str()],
+            )?;
+            let inserted = tx.execute(
+                "INSERT OR IGNORE INTO task
+                   (id,title,type,due_at,remind_at,status,urgency,owner_id,related_type,related_id,rule_key,source,created_at,created_by,updated_at,updated_by,row_version,origin_device_id)
+                 VALUES (?1,?2,'回访',?3,NULL,'open','normal',?4,'opportunity',?5,?6,'规则生成',?7,?8,?7,?8,1,?9)",
+                params![
+                    task_id.as_str(),
+                    title,
+                    due_at,
+                    opp.owner_id.as_str(),
+                    opp.id.as_str(),
+                    rule_key,
+                    now,
+                    actor.user_id.as_str(),
+                    actor.device_id,
+                ],
+            )?;
+            if inserted > 0 {
+                let task_payload = row_to_json(tx, "task", task_id.as_str())?.unwrap_or(json!({}));
+                append_change(tx, "task", task_id.as_str(), ChangeOp::Upsert, 1, &task_payload, None, &actor.device_id, now)?;
+                bump_epoch(tx, "task")?;
+            }
+            let payload = row_to_json(tx, "opportunity", opp.id.as_str())?.unwrap_or(json!({}));
+            let rv = payload.get("row_version").and_then(|v| v.as_i64()).unwrap_or(1);
+            append_change(tx, "opportunity", opp.id.as_str(), ChangeOp::Upsert, rv, &payload, None, &actor.device_id, now)?;
+            Ok(inserted)
+        },
+    )
 }
 
 // ---------------------------------------------------------------------------

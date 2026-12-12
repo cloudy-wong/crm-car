@@ -10,6 +10,10 @@
 
 > **S4 收口（2026-12-13）**：`bash scripts/s4_evidence.sh`（真实 TCP 19 PASS / 0 FAIL，证据 `deliverables/evidence/s4-gate.txt`）、`core/tests/s4_cross_cutting.rs`（6 条）、`server/tests/s4_auth_scope.rs`（5 条）、`core/tests/r002_write_chain.rs`、`server/tests/r015_auth.rs`、`server/tests/r016_permissions.rs` 覆盖写入链/掩码/只追加/认证。R-002 第 1–3 条与 R-016 第 1–3 条全部跑绿，报告矩阵标 `PASS`；R-015 第 6 条（首登强制改密）跑绿，但 R-015 其余条目属 S5/S6/S7，整行仍为 `未测`。本阶段补的实现缺口：sync push 与冲突裁决对不可见字段静默忽略并记 denied、机会/合同详情补 scope 403 与列表 scope 过滤、掩码币种字段名 `currency` 修正。
 
+> **S5 收口（2026-12-13）**：`bash scripts/s5_evidence.sh`（S5 定向 40 条全绿，证据 `deliverables/evidence/s5-gate.txt`）覆盖层级/禁环/删除保护、状态机 A/B、BR-01/02/05/06、E04 只追加；R-003/R-004/R-005/R-009/R-010 标 `PASS`。
+
+> **S6 收口（2026-12-13）**：`bash scripts/s6_evidence.sh`（全量 133 passed / 0 failed，S6 定向 36 条，静态审计 ok=true，证据 `deliverables/evidence/s6-gate.txt`）覆盖状态机 C/D、明细行合计差、BR-03/04/05。R-006、R-018 标 `PASS`；R-015 第 5 条（sign_date 上限）已过，整行仍因第 7 条（S7 自定义字段）保持 `未测`。本阶段补的实现缺口：阶段变更复位 `is_stale`、BR-03 提醒扫描、BR-04 停滞扫描。
+
 ## 0 登记总览
 
 | R | 优先级 | 验收条目数 | 用例数 | 主要落点 | 阶段 |
@@ -28,7 +32,7 @@
 | R-012 | P2 | 5 | 5 | core 指标 M-11 | S8 |
 | R-013 | P0 | 4 | 4 | core 加密 + key provider | S2/S8 |
 | R-014 | P1 | 4 | 4 | 全仓 K1–K3 静态检查 | S4 |
-| R-015 | P1 | 7 | 7 | core 校验 + server 认证 | S4/S5 |
+| R-015 | P1 | 7 | 7 | core 校验 + server 认证 | S4/S5/S6 |
 | R-016 | P1 | 3 | 3 | server 权限即时生效 | S4 |
 | R-017 | P2 | 4 | 4 | core i18n + web 资源文件 | S7 |
 | R-018 | P1 | 4 | 4 | core 合同明细校验 | S6 |
@@ -251,3 +255,16 @@
 | BR-01 四类命中键、空值反例、候选排序 | `test_br01_four_keys_and_empty_values`、`test_br01_candidates_ranked_by_hit_count` | `core/tests/r009_dedupe_merge.rs` |
 | BR-02 逐字段裁决、七类引用、归属任务、只读/重复源、撤销恢复 | `test_br02_*` 5 条 | `core/tests/r009_dedupe_merge.rs` |
 | BR-05 active→customer、churned 复活任务、金额 0 不触发 | `test_s5_br05_*` 3 条 | `core/tests/s5_master_data.rs` |
+
+## 6 S6 补充守卫用例（R-006/018 与 BR-03/04/05 的额外证据）
+
+| 守卫 | 用例 | 文件 |
+|---|---|---|
+| 合同 C 6×6 迁移矩阵（8 允许 / 28 拒绝）、terminated 必填 reason | `test_s6_contract_transition_matrix` | `core/tests/s6_followup.rs` |
+| 合同 C 跳过审批、逐级生效、终态不可变、终止来源 | `test_r006_*` 4 条 | `core/tests/r006_contract_state.rs` |
+| 任务 D 4×4 矩阵、done→open 本人 24h、expired 自动且不可回 | `test_s6_task_transition_matrix`、`test_s6_task_done_undo_owner_24h`、`test_s6_task_expired_auto_and_immutable` | `core/tests/s6_followup.rs` |
+| 明细行 >0.01 阻断且不落库、≤0.01 校准、行金额四舍五入 | `test_r018_*` 4 条、`test_s6_line_*` 2 条、`test_s6_contract_create_mismatch_does_not_persist` | `core/tests/r018_contract_lines.rs` |
+| BR-03 到点通知+audit(notify)、24h 一次、终态不提醒、免打扰顺延 | `test_s6_br03_*` 3 条 | `core/tests/s6_followup.rs` |
+| BR-04 S1/S2/S3 阈值、同阶段一次、frozen/amount=0 跳过、阶段复位 | `test_s6_br04_*` 3 条 | `core/tests/s6_followup.rs` |
+| BR-05 effective 自动转客户、幂等、churned 复活任务 | `test_s6_br05_effective_promotes_only_active_and_is_idempotent`、`test_s5_br05_*` 3 条 | `core/tests/s6_followup.rs`、`core/tests/s5_master_data.rs` |
+| sign_date 晚于 today+1 年拒绝 | `test_r015_sign_date_limit` | `core/tests/r015_validation.rs` |

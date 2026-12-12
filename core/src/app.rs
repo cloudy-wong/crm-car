@@ -54,6 +54,32 @@ impl App {
         store::create_contract(&mut self.db, &actor, &now, input)
     }
 
+    /// BR-03：扫描到点任务并提醒（宿主定时调用）。
+    pub fn run_due_reminders(&mut self) -> Result<crate::followup::ReminderRun> {
+        let actor = self.actor()?;
+        let now = self.now();
+        let notifier = self.ports.notifier.clone();
+        crate::followup::run_due_reminders(
+            &mut self.db,
+            &actor,
+            &now,
+            notifier.as_ref(),
+            crate::followup::ReminderPolicy::default(),
+        )
+    }
+
+    /// BR-04：扫描停滞商机并生成跟进任务（宿主定时调用）。
+    pub fn mark_stale_opportunities(&mut self) -> Result<crate::followup::StaleRun> {
+        let actor = self.actor()?;
+        let now = self.now();
+        crate::followup::mark_stale_opportunities(
+            &mut self.db,
+            &actor,
+            &now,
+            crate::followup::StaleThresholds::default(),
+        )
+    }
+
     pub fn push_sync(&mut self, changes: &[PushChange]) -> Result<Vec<PushResult>> {
         let actor = self.actor()?;
         let now = self.now();

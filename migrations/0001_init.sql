@@ -530,10 +530,12 @@ CREATE TABLE change_log (
   entity        TEXT NOT NULL,
   entity_id     TEXT NOT NULL,
   op            TEXT NOT NULL CHECK (op IN ('upsert','delete')),
-  row_version   INTEGER NOT NULL,
+  -- 被同步实体在本次变更后的 row_version / 墓碑时间；不是 change_log 行自身的乐观锁/软删列。
+  -- 日志行本身只追加：无 updated_at/row_version/deleted_at，UPDATE/DELETE 由 0002 触发器拒绝。
+  entity_row_version INTEGER NOT NULL,
+  entity_deleted_at  TEXT,
   payload       TEXT,
   payload_hash  TEXT NOT NULL,
-  deleted_at    TEXT,
   device_id     TEXT NOT NULL,
   at            TEXT NOT NULL
 );

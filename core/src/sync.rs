@@ -324,7 +324,7 @@ pub struct PullPage {
 pub fn pull(db: &Db, actor: &Actor, since: i64, limit: i64) -> Result<PullPage> {
     let limit = limit.clamp(1, 1000);
     let mut stmt = db.conn().prepare(
-        "SELECT seq, entity, entity_id, op, row_version, payload, deleted_at, at, device_id FROM change_log WHERE seq>?1 ORDER BY seq ASC LIMIT ?2",
+        "SELECT seq, entity, entity_id, op, entity_row_version, payload, entity_deleted_at, at, device_id FROM change_log WHERE seq>?1 ORDER BY seq ASC LIMIT ?2",
     )?;
     let rows = stmt.query_map(params![since, limit + 1], |r| {
         Ok((

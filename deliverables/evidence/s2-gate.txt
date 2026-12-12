@@ -1,0 +1,88 @@
+# S2 数据层门禁证据
+
+- 生成时间：2026-12-13T01:02:33+08:00
+- 命令：`bash scripts/s2_evidence.sh`
+- 主机：Linux 7.3.8-arch1-1 x86_64
+- 工具链：rustc 1.100.1 (20ddd0171 2026-11-25)；cargo 1.100.1 (3acc79c0c 2026-11-05)
+- 数据库：临时目录中的真实文件（不提交二进制）
+
+## 1. 迁移往返（up 0→2 → down 2→0 → up 0→2）
+```json
+{
+  "ascii_probes": [
+    "S2-PLAINTEXT-PROBE-ACCOUNT-13800138000",
+    "S2-PLAINTEXT-PROBE-SETTINGS-TOPSECRET",
+    "S2-PLAINTEXT-PROBE-DESCRIPTION"
+  ],
+  "cipher_provider": "openssl",
+  "cipher_version": "4.5.7 community",
+  "cn_probe": "S2-明文探针-客户绝密",
+  "db_path": "/tmp/crm-s2-gate.TKO8nJ/s2-gate.db",
+  "down": {
+    "foreign_keys_restored": 1,
+    "tables": 0,
+    "triggers": 0,
+    "user_version": 0
+  },
+  "migration_count": 2,
+  "probe_rows": 3,
+  "reopen_probe_ok": true,
+  "reup": {
+    "business_tables": 22,
+    "rows_left_from_previous_up": 0,
+    "tables": 35,
+    "triggers": 11,
+    "user_version": 2
+  },
+  "up": {
+    "business_tables": 22,
+    "foreign_key_check_violations": 0,
+    "integrity_check": "ok",
+    "tables": 35,
+    "triggers": 11,
+    "user_version": 2
+  },
+  "wrong_key_rejected": true
+}
+```
+- PASS 迁移数=2
+- PASS cipher_version 为 SQLCipher 版本号
+- PASS cipher_provider 非空
+- PASS up.user_version=2
+- PASS up.tables=35（22 业务 + 13 支撑）
+- PASS up.business_tables=22
+- PASS up.triggers=11
+- PASS up.integrity_check=ok
+- PASS up.foreign_key_check=0
+- PASS down.user_version=0
+- PASS down.tables=0
+- PASS down.triggers=0
+- PASS down.foreign_keys 恢复为开
+- PASS reup.user_version=2
+- PASS reup.tables=35
+- PASS reup 旧数据=0
+- PASS 错误密钥被拒绝
+- PASS 正确密钥重开可读探针
+
+## 2. 库文件头与类型
+```text
+-rw-r--r-- 1 Cloudy Cloudy 540672 12月13日 01:02 /tmp/crm-s2-gate.TKO8nJ/s2-gate.db
+a4e808799aa6291ac5f549406aff11b47e36cb6988457d0e52ae8ba5600e2ca3  /tmp/crm-s2-gate.TKO8nJ/s2-gate.db
+00000000: 9700 c1ee cd65 b8af 5b1b e1a0 9b54 e332  .....e..[....T.2
+00000010: d0db 0f3a 5445 487e 5332 583d a5c6 e976  ...:TEH~S2X=...v
+/tmp/crm-s2-gate.TKO8nJ/s2-gate.db: OpenPGP Secret Key
+```
+- PASS 文件头不是 SQLite format 3；前 16 字节（随机盐）= 9700c1eecd65b8af5b1be1a09b54e332
+
+## 3. strings / grep 明文扫描（期望全部 0 命中）
+- strings 命中 `S2-PLAINTEXT-PROBE-ACCOUNT-13800138000`：0
+- strings 命中 `S2-PLAINTEXT-PROBE-SETTINGS-TOPSECRET`：0
+- strings 命中 `S2-PLAINTEXT-PROBE-DESCRIPTION`：0
+- grep -a 命中中文明文探针：0
+- grep -a 命中明文测试密钥 hex：0
+- PASS 全部探针 0 命中
+
+## 4. 结论
+- 迁移可逆：up→down→up 往返通过，回滚后 user_version=0、用户表/触发器为 0，FK 校验恢复。
+- SQLCipher：`cipher_version=4.x`、`cipher_provider=openssl`（SQLCipher 专有 PRAGMA），文件头为随机盐，错误密钥无法打开。
+- strings 无明文：3 个 ASCII 探针 + 1 个中文探针 + 测试密钥 hex 均 0 命中。

@@ -93,16 +93,28 @@ impl Db {
     /// 回滚到空库（迁移可逆的验收路径）。
     pub fn migrate_down_all(&mut self) -> Result<()> {
         let current: i64 = self.conn.query_row("PRAGMA user_version", [], |r| r.get(0))?;
-        for idx in (0..MIGRATIONS.len()).rev() {
-            let version = (idx + 1) as i64;
-            let (name, _up, down) = MIGRATIONS[idx];
-            if version > current {
-                continue;
+        // 回滚脚本里的 `PRAGMA foreign_keys = OFF` 在事务内是 no-op；必须在事务外先关，
+        // 否则被引用表（如 attachment）先于引用方（contract）DROP 时会报 FOREIGN KEY constraint failed。
+        self.conn.execute_batch("PRAGMA foreign_keys = OFF;")?;
+        let outcome = (|| -> Result<()> {
+            for idx in (0..MIGRATIONS.len()).rev() {
+                let version = (idx + 1) as i64;
+                let (name, _up, down) = MIGRATIONS[idx];
+                if version > current {
+                    continue;
+                }
+                let tx = self.conn.transaction()?;
+                tx.execute_batch(down).map_err(|e| AppError::internal(format!("回滚 {name} 失败：{e}")))?;
+                tx.commit()?;
             }
-            let tx = self.conn.transaction()?;
-            tx.execute_batch(down).map_err(|e| AppError::internal(format!("回滚 {name} 失败：{e}")))?;
-            tx.commit()?;
+            Ok(())
+        })();
+        let restored = self.conn.execute_batch("PRAGMA foreign_keys = ON;");
+        if let Err(e) = outcome {
+            let _ = self.conn.execute_batch("PRAGMA foreign_keys = ON;");
+            return Err(e);
         }
+        restored?;
         Ok(())
     }
 
@@ -398,7 +410,7 @@ pub fn row_to_json(conn: &Connection, table: &str, id: &str) -> Result<Option<Va
 pub fn append_change(conn: &Connection, entity: &str, entity_id: &str, op: ChangeOp, row_version: i64, payload: &Value, deleted_at: Option<&str>, device_id: &str, at: &str) -> Result<()> {
     let payload_text = canonical_json(payload);
     conn.execute(
-        "INSERT INTO change_log (entity, entity_id, op, row_version, payload, payload_hash, deleted_at, device_id, at)
+        "INSERT INTO change_log (entity, entity_id, op, entity_row_version, payload, payload_hash, entity_deleted_at, device_id, at)
          VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
         params![entity, entity_id, op.as_str(), row_version, payload_text, sha256_hex(payload_text.as_bytes()), deleted_at, device_id, at],
     )?;

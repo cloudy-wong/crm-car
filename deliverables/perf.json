@@ -6,9 +6,9 @@
     "opportunities": 300000
   },
   "db": "data/crm-bench.db",
-  "import_50000_secs": 11.160950212,
+  "import_50000_secs": 10.967280008,
   "import_created": 50000,
-  "list_p95_ms": 121.470482,
+  "list_p95_ms": 124.005843,
   "metrics_count": 12,
   "ok": true,
   "pass": {
@@ -19,10 +19,10 @@
     "search": true,
     "startup": true
   },
-  "report_ms": 1384.302253,
-  "save_p95_ms": 29.249819,
-  "search_p95_ms": 110.882607,
-  "startup_ms": 204.617325,
+  "report_ms": 1371.853641,
+  "save_p95_ms": 29.378482,
+  "search_p95_ms": 112.120519,
+  "startup_ms": 221.372905,
   "targets": {
     "import_50000_secs": 600.0,
     "list_p95_ms": 1500.0,

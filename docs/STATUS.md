@@ -28,7 +28,7 @@
 - S5：客户层级 ≤5 禁环（含子树移动深度级联）、状态机 A/B 正反例、BR-01 去重四类键、BR-02 合并（逐字段裁决/七类引用/归属确认任务/7 天撤销）、BR-05 自动转客户、BR-06 赢单校验、E04 阶段历史只追加。证据：`deliverables/evidence/s5-gate.txt`（全量 118 passed；S5 定向 40 条）、`core/tests/s5_master_data.rs`（7 条）、`core/tests/r009_dedupe_merge.rs`（11 条）、`core/tests/r003_hierarchy.rs`、`r004_account_state.rs`、`r005_opportunity_state.rs`、`r010_win_validation.rs`。
 - S6：合同状态机 C 6×6 矩阵（8 允许/28 拒绝、terminated 必填 reason）、任务状态机 D 4×4 矩阵（done→open 仅本人 24h、expired 自动且不可回）、明细行合计差 >0.01 阻断/≤0.01 校准（创建与替换同守卫）、BR-03 提醒（到点通知+`audit(notify)`、免打扰顺延、同任务 24h 一次、终态不提醒）、BR-04 停滞（S1=14d/S2=21d/S3=14d、同阶段一次、frozen/amount=0 跳过、阶段变更复位）、BR-05 回归。证据：`deliverables/evidence/s6-gate.txt`（全量 133 passed；S6 定向 36 条；静态审计 ok=true）、`core/tests/s6_followup.rs`（12 条）、`core/tests/r006_contract_state.rs`（4 条）、`core/tests/r018_contract_lines.rs`（7 条）、`core/src/followup.rs`。
 - S7：自定义字段 12 型（正反例、必填、ref 存在性、单实体 50/索引 8 上限）、BR-16（仅 indexed、单次 ≤3、超限返回 `available_fields`）、E18 视图（私有/team/all、无权列剔除、字段删除 invalid）、BR-11 服务端搜索（前缀+包含、权重+last_activity、50 条、单字符仅前缀、500ms 降级）、附件 blob（SHA-256 去重/ref_count、200MB、内部附件 403、7 天清理）、导入三段（预检只写 E20/E21、四键判重、5000 行/块整批回滚、update 不覆盖 owner/status/created_at、errors.csv、>50% 中止、24h 映射复用）、导出（UTF-8 BOM、视图列/过滤含自定义字段、服务层掩码、>5 万 admin 确认+audit、不含附件二进制）、批量（200/201/越权/引用跳过 + 四动作）。证据：`deliverables/evidence/s7-gate.txt`（全量 151 passed；S7 定向 39 条；Web 13 条；静态审计 ok=true；verify.py 硬错误 0）、`core/tests/s7_extensions.rs`（13 条）、`server/tests/s7_extensions_api.rs`（5 条）、`web/src/s7.test.ts`（3 条）、`core/src/search.rs`。
-- S8：12 指标 M-01…M-12（M-11 用 E19 status 变更 + 窗口首日快照，不新增表）、10 图表 C-01…C-10 与 Web 12 卡/10 图、CSV/PNG 导出与下钻、指标缓存 5min+epoch 失效；双端同步端到端（桌面本地 SQLCipher + Web 会话 + 冲突裁决）；加密复核（strings/配置扫描/恢复码）；六项 P95 全达标（报表 1384ms）；VACUUM INTO 加密备份 + 清单校验恢复演练。证据：`deliverables/evidence/s8-gate.txt`（全量 164 passed；S8 定向 24 条；双端 17 PASS；备份清单一致；静态审计 ok=true；verify.py 硬错误 0）、`core/tests/s8_analytics.rs`（8 条）、`core/tests/s8_backup.rs`（4 条）、`server/examples/s8_dual_end.rs`、`core/src/backup.rs`、`web/src/s8.test.tsx`、`deliverables/perf.json`。
+- S8：12 指标 M-01…M-12（M-11 用 E19 status 变更 + 窗口首日快照，不新增表）、10 图表 C-01…C-10 与 Web 12 卡/10 图、CSV/PNG 导出与下钻、指标缓存 5min+epoch 失效；双端同步端到端（桌面本地 SQLCipher + Web 会话 + 冲突裁决）；加密复核（strings/配置扫描/恢复码）；六项 P95 全达标（报表 1371.9ms）；VACUUM INTO 加密备份 + 清单校验恢复演练。证据：`deliverables/evidence/s8-gate.txt`（全量 164 passed；S8 定向 24 条；双端 17 PASS；备份清单一致；静态审计 ok=true；verify.py 硬错误 0）、`core/tests/s8_analytics.rs`（8 条）、`core/tests/s8_backup.rs`（4 条）、`server/examples/s8_dual_end.rs`、`core/src/backup.rs`、`web/src/s8.test.tsx`、`deliverables/perf.json`。
 
 ## S5 已补齐的实现缺口（详见报告 §6.14）
 
@@ -91,11 +91,13 @@
 |---|---|---|
 | Rust 全量测试 | `cargo test --workspace` | **164 passed / 0 failed**（S8 新增 13 条：s8_analytics 8 + s8_backup 4 + sync_api 1） |
 | S8 门禁脚本 | `bash scripts/s8_evidence.sh` | 全量 164 + S8 定向 24 + 双端 17 PASS + 备份清单一致 + Web 15 + 静态审计 ok=true + verify 硬错误 0；`deliverables/evidence/s8-gate.txt` |
-| 六项 P95 | `bash scripts/perf.sh` | 列表 121.5ms / 搜索 110.9ms / 保存 29.2ms / 导入 11.2s / 报表 1384.3ms / 启动 204.6ms，六项全 PASS；`deliverables/perf.json` |
+| 六项 P95 | `bash scripts/perf.sh` | 列表 124.0ms / 搜索 112.1ms / 保存 29.4ms / 导入 11.0s / 报表 1371.9ms / 启动 221.4ms，六项全 PASS；`deliverables/perf.json` |
 | 双端同步 | `bash scripts/s8_dual_sync.sh` | 17 PASS / 0 FAIL（桌面本地 SQLCipher + Web 会话 + 冲突裁决 rv1→rv5） |
 | 备份恢复 | `crm-backup backup/verify/restore` | 清单一致；错误密钥/篡改/覆盖目标均拒绝 |
 | Web 测试 | `pnpm --dir web test` | **15 passed / 0 failed / 5 个测试文件** |
 | 报告自检 | `python3 kit/scripts/verify.py --report deliverables/施工与验收报告.md --repo .` | 11 节完整、R 矩阵 18 行；**硬错误 0**；警告 1 项：`存在可执行测试` |
+
+收口复核（2026-12-13 06:35）：`python3 kit/scripts/verify.py --report deliverables/施工与验收报告.md --repo . && bash scripts/perf.sh` 退出码 0；verify `ok=true`、`hard_failures=[]`（警告 1 项：`存在可执行测试`）；六项 P95 全 PASS：列表 124.0ms、搜索 112.1ms、保存 29.4ms、导入 11.0s、报表 1371.9ms、启动 221.4ms。
 
 ## S5 出口核对
 
@@ -183,7 +185,7 @@ python3 kit/scripts/verify.py --selftest && cargo test --workspace && bash scrip
 | S5 主数据 | 完成 | `bash scripts/s5_evidence.sh` + `cargo test --workspace` | 118 全量测试绿；S5 定向 40 条全绿；层级/禁环/删除保护、状态机 A/B、BR-01/02/05/06、E04 只追加有断言；修复 6 处守卫缺口；报告 §6 收口；证据落盘 |
 | S6 合同跟进 | 完成 | `bash scripts/s6_evidence.sh` + `cargo test --workspace` | 133 全量测试绿；S6 定向 36 条全绿；状态机 C/D、明细行 0.01、BR-03/04/05 有断言；修复 2 处实现缺口 + 1 处分层；报告 §6 收口；证据落盘 |
 | S7 扩展治理 | 完成 | `bash scripts/s7_evidence.sh` + `cargo test --workspace` | 151 全量测试绿；S7 定向 39 条全绿；Web 13 条；12 型/BR-16、视图/搜索、附件、导入预检不写库与整批回滚、导出 BOM/掩码、批量四动作有断言；报告 §7 收口；verify.py 硬错误 0；证据落盘 |
-| S8 分析验收 | 完成 | `bash scripts/s8_evidence.sh` + `cargo test --workspace` | 164 全量测试绿；S8 定向 24 条；双端真实 TCP 17 PASS；六项 P95 全达标（报表 1384ms/导入 11.2s）；备份恢复清单一致；报告 §8–§11 收口；verify.py 硬错误 0；证据落盘 |
+| S8 分析验收 | 完成 | `bash scripts/s8_evidence.sh` + `cargo test --workspace` | 164 全量测试绿；S8 定向 24 条；双端真实 TCP 17 PASS；六项 P95 全达标（报表 1371.9ms/导入 11.0s）；备份恢复清单一致；报告 §8–§11 收口；verify.py 硬错误 0；证据落盘 |
 
 ## 可复现命令
 
@@ -236,7 +238,7 @@ cd desktop/src-tauri && cargo check
 | SQLCipher 静态编译耗时（首次约数分钟） | 复用 `target/` 缓存；CI 固定 Rust 版本 |
 | SQLCipher 版本随 `rusqlite` bundled 依赖变化 | 升级依赖后重跑 `scripts/s2_evidence.sh`，确认 `cipher_version`/`cipher_provider` 与文件头证据 |
 | 读掩码与写过滤两处规则可能漂移 | `rules::can_view_field` 与 `rules::hidden_write_fields` 同文件；`test_s4_masking_matrix` 同时断言两边口径 |
-| 报表 P95 超标 | 已优化：M-03/M-04 SQL 聚合、M-11 批量读 E19、覆盖索引；实测 1384ms ≤2000ms（S8 证据） |
+| 报表 P95 超标 | 已优化：M-03/M-04 SQL 聚合、M-11 批量读 E19、覆盖索引；实测 1371.9ms ≤2000ms（S8 证据） |
 | 无图形会话无法打开 Tauri 窗口 | 以 `cargo check` + 命令层代码为证据；窗口手测列入未测清单，S8 前补 |
 | 无 PAM 会话时 login keyring 锁定 | 已实现 session collection 降级并实测；生产 PAM 路径列未测 |
 | 多用户 HTTP 权限未跨进程实测 | 已有同一 router 的全栈用例 + admin 真实 TCP；S8 做桌面↔Web 实机联调并留截图 |

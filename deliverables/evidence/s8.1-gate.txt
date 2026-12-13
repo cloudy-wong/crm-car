@@ -1,6 +1,6 @@
 # S8.1 收尾修正门禁证据
 
-- 生成时间：2026-12-13T07:06:27+08:00
+- 生成时间：2026-12-13T07:20:38+08:00
 - 命令：`bash scripts/s8_1_evidence.sh`
 - 范围：报告 §0 元信息修正、XLSX 导入/导出、Tauri 手测清单、六项 P95、verify
 
@@ -8,12 +8,12 @@
 
 ```text
 $ cargo test --workspace
-test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 22.82s
-test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 13.24s
-test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 13.53s
-test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 13.07s
-test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 10.24s
-test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 9.99s
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 21.27s
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 12.68s
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 12.97s
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 12.41s
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 9.57s
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 9.28s
 test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
 test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
 ```
@@ -27,12 +27,12 @@ $ cargo test -p crm-core --test s8_1_xlsx
 test test_s8_xlsx_import_preview_and_commit ... ok
 test test_s8_xlsx_import_block_failure_rolls_back_all ... ok
 test test_s8_xlsx_import_bad_file_and_row_limit ... ok
-test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 4.68s
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 4.53s
 
 $ cargo test -p crm-server --test s8_1_xlsx_export
 test test_s8_xlsx_export_columns_filter_and_mask ... ok
 test test_s8_xlsx_export_guard_and_invalid_view ... ok
-test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 9.49s
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 9.41s
 
 ```
 
@@ -44,14 +44,33 @@ test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; fini
 
 ```text
 $ pnpm --dir web test
-✓ src/views.test.ts (3 tests) 16ms
+× installing dependencies
+✓ src/views.test.ts (3 tests) 15ms
 ✓ src/s7.test.ts (3 tests) 24ms
-✓ src/mask.test.ts (3 tests) 20ms
-✓ src/i18n.test.ts (4 tests) 58ms
-✓ src/s8.test.tsx (3 tests) 138ms
+✓ src/mask.test.ts (3 tests) 25ms
+✓ src/i18n.test.ts (4 tests) 62ms
+✓ src/s8.test.tsx (3 tests) 196ms
 Test Files  5 passed (5)
 Tests  16 passed (16)
 $ pnpm --dir web exec tsc --noEmit
+[WARN] The "pnpm" field in package.json is no longer read by pnpm. The following keys were ignored: "pnpm.onlyBuiltDependencies". See https://pnpm.io/settings for the new home of each setting.
+[WARN] The store at /home/Cloudy/.local/share/pnpm/store/v11 is not used because packages cannot be hard linked from it into this project. Using the store at /mnt/persistent/.pnpm-store/v11 instead. Set storeDir to choose the store.
+? Verifying lockfile against supply-chain policies (260 entries)...
+✗ Lockfile failed supply-chain policy check (260 entries in 1.8s)
+Lockfile is up to date, resolution step is skipped
+Error: ERR_PNPM_MINIMUM_RELEASE_AGE_VIOLATION
+
+  × installing dependencies
+  ╰─▶ 1 lockfile entries failed verification:
+        caniuse-lite@1.0.30001833 was published at 2026-12-12T08:25:50.000Z, within the minimumReleaseAge cutoff
+      (2026-12-11T23:23:03.442Z)
+  help: The lockfile contains entries that the active policies reject. This can mean the lockfile is stale, or
+        that someone committed a lockfile that bypassed the policy locally — inspect recent changes to pnpm-
+        lock.yaml before trusting it. If the changes look expected, run "pnpm clean --lockfile" and then "pnpm
+        install" to rebuild from a fresh resolution. If the fresh resolution still fails and you trust the
+        affected packages, relax the policy that flagged them.
+
+[WARN] The install that runs before scripts failed, so your node_modules may be out of sync with your lockfile. Set "verifyDepsBeforeRun: false" to skip this install.
 ```
 
 ## 4. 六项 P95
@@ -60,18 +79,18 @@ $ pnpm --dir web exec tsc --noEmit
 $ bash scripts/perf.sh
 {
   "dataset": {
-    "accounts": 100000,
+    "accounts": 150000,
     "activities": 200000,
     "contacts": 200000,
     "opportunities": 300000
   },
-  "startup_ms": 182.35932799999998,
-  "list_p95_ms": 138.288324,
-  "search_p95_ms": 120.841854,
-  "save_p95_ms": 7.430547,
-  "report_ms": 1467.875508,
-  "import_50000_secs": 15.26790427,
-  "import_created": 50000,
+  "startup_ms": 182.527388,
+  "list_p95_ms": 206.659538,
+  "search_p95_ms": 207.780475,
+  "save_p95_ms": 24.698641000000002,
+  "report_ms": 1694.036995,
+  "import_50000_secs": 0.931645109,
+  "import_created": 0,
   "pass": {
     "import": true,
     "list": true,

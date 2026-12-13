@@ -55,8 +55,13 @@ const SECRET_ATTR_SERVICE: &str = "service";
 const SECRET_ATTR_SERVICE_VALUE: &str = "crm-car";
 const SECRET_ATTR_KEY: &str = "key";
 const SECRET_ATTR_KEY_VALUE: &str = "master";
-/// 无 PAM 会话时 login collection 锁定，降级到 gnome-keyring 的 session collection（仅当前登录会话）。
+/// gnome-keyring 的临时集合（仅当前登录会话）。生产默认**不**降级到这里；
+/// 只有显式设置 `CRM_ALLOW_SESSION_COLLECTION=1`（测试/一次性会话）才允许。
 const SESSION_COLLECTION: &str = "/org/freedesktop/secrets/collection/session";
+
+fn session_collection_allowed() -> bool {
+    std::env::var("CRM_ALLOW_SESSION_COLLECTION").map(|v| v == "1").unwrap_or(false)
+}
 
 /// Arch/Linux：secret-tool 走 Secret Service（libsecret）。
 pub struct LibSecretProvider;
@@ -144,7 +149,7 @@ impl KeyProvider for LibSecretProvider {
         let first = self.store_in(None, key);
         match first {
             Ok(()) => Ok(()),
-            Err(e) if e.message.contains("locked") => self.store_in(Some(SESSION_COLLECTION), key),
+            Err(e) if session_collection_allowed() && e.message.contains("locked") => self.store_in(Some(SESSION_COLLECTION), key),
             Err(e) => Err(e),
         }
     }

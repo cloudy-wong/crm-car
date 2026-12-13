@@ -830,7 +830,8 @@ async fn push_changes(State(state): State<ServerState>, headers: HeaderMap, Json
 async fn sync_status(State(state): State<ServerState>, headers: HeaderMap) -> ApiResult<Json<Value>> {
     let ctx = auth(&state, &headers)?;
     let db = lock(&state);
-    Ok(Json(sync::sync_status(&db, &ctx.actor)?))
+    let now = state.now();
+    Ok(Json(sync::sync_status(&db, &ctx.actor, &now)?))
 }
 
 async fn list_conflicts(State(state): State<ServerState>, headers: HeaderMap) -> ApiResult<Json<Value>> {

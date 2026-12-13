@@ -4,6 +4,7 @@ use crm_core::crypto::MasterKey;
 use crm_core::models::*;
 use crm_core::store;
 use crm_core::testkit::*;
+use chrono::{TimeZone, Utc};
 use std::path::Path;
 use tempfile::TempDir;
 
@@ -106,3 +107,63 @@ fn test_s8_restore_empty_backup_manifest_stable() {
 }
 
 fn _assert_manifest_type(_m: &BackupManifest) {}
+
+#[test]
+fn test_s8_2_scheduled_tick_daily_hourly_and_idempotent() {
+    let (fx, dir) = make_fixture();
+    let root = dir.path().join("backups");
+    let source = backup::manifest(fx.db.conn()).unwrap();
+
+    let daily = backup::scheduled_tick(&fx.db, &root, Utc.with_ymd_and_hms(2026, 6, 1, 0, 5, 0).unwrap(), 7, 48).unwrap();
+    assert_eq!(daily.kind, "daily");
+    assert!(!daily.skipped);
+    assert!(daily.path.ends_with("daily/crm-20260601.db"), "{}", daily.path);
+    assert_eq!(daily.manifest, source, "每日全量清单必须与源库一致");
+
+    let hourly = backup::scheduled_tick(&fx.db, &root, Utc.with_ymd_and_hms(2026, 6, 1, 1, 5, 0).unwrap(), 7, 48).unwrap();
+    assert_eq!(hourly.kind, "hourly");
+    assert!(!hourly.skipped);
+    assert!(hourly.path.ends_with("hourly/crm-20260601T01.db"), "{}", hourly.path);
+
+    let again = backup::scheduled_tick(&fx.db, &root, Utc.with_ymd_and_hms(2026, 6, 1, 1, 25, 0).unwrap(), 7, 48).unwrap();
+    assert!(again.skipped, "同一小时重复触发必须幂等");
+    assert_eq!(again.path, hourly.path);
+    assert_eq!(again.manifest, hourly.manifest);
+
+    let daily_files = std::fs::read_dir(root.join("daily")).unwrap().count();
+    let hourly_files = std::fs::read_dir(root.join("hourly")).unwrap().count();
+    assert_eq!(daily_files, 1);
+    assert_eq!(hourly_files, 1);
+
+    let err = backup::scheduled_tick(&fx.db, &root, Utc.with_ymd_and_hms(2026, 6, 1, 2, 5, 0).unwrap(), 0, 48).unwrap_err();
+    assert_eq!(err.code, crm_core::ErrorCode::Validation, "保留份数 0 必须拒绝");
+}
+
+#[test]
+fn test_s8_2_scheduled_retention_prunes_only_own_files() {
+    let (fx, dir) = make_fixture();
+    let root = dir.path().join("backups");
+    std::fs::create_dir_all(root.join("daily")).unwrap();
+    std::fs::create_dir_all(root.join("hourly")).unwrap();
+    // 非本命名规则的文件不得被清理。
+    std::fs::write(root.join("daily/keep-me.txt"), "x").unwrap();
+
+    let day1 = Utc.with_ymd_and_hms(2026, 6, 1, 0, 5, 0).unwrap();
+    backup::scheduled_tick(&fx.db, &root, day1, 1, 1).unwrap();
+    let day1_hour = Utc.with_ymd_and_hms(2026, 6, 1, 1, 5, 0).unwrap();
+    backup::scheduled_tick(&fx.db, &root, day1_hour, 1, 1).unwrap();
+
+    let day2 = Utc.with_ymd_and_hms(2026, 6, 2, 0, 5, 0).unwrap();
+    let daily2 = backup::scheduled_tick(&fx.db, &root, day2, 1, 1).unwrap();
+    assert_eq!(daily2.pruned.len(), 1, "保留 1 份应删除 day1 全量");
+    assert!(daily2.pruned[0].ends_with("daily/crm-20260601.db"));
+    assert!(root.join("daily/crm-20260602.db").exists());
+    assert!(!root.join("daily/crm-20260601.db").exists());
+    assert!(root.join("daily/keep-me.txt").exists());
+
+    let day2_hour = Utc.with_ymd_and_hms(2026, 6, 2, 1, 5, 0).unwrap();
+    let hourly2 = backup::scheduled_tick(&fx.db, &root, day2_hour, 1, 1).unwrap();
+    assert_eq!(hourly2.pruned.len(), 1, "保留 1 份应删除 day1 小时快照");
+    assert!(root.join("hourly/crm-20260602T01.db").exists());
+    assert!(!root.join("hourly/crm-20260601T01.db").exists());
+}

@@ -1,6 +1,6 @@
 //! 同步协议 v1 应用层：push（幂等 + 乐观锁 + 字段级合并 + 冲突表）与 pull（游标 + 字段裁剪）。
 
-use crate::foundation::{iso, Currency, Id, Result};
+use crate::foundation::{Currency, Id, Result};
 use crate::models::*;
 use crate::rules;
 use crate::store::{append_change, changes_json, get_i64, row_to_json, team_path, write, AuditAction, Db, ScopeRecord, WriteCtx};
@@ -458,7 +458,7 @@ pub fn pull(db: &Db, actor: &Actor, since: i64, limit: i64) -> Result<PullPage> 
     Ok(PullPage { changes, next_since, has_more })
 }
 
-pub fn sync_status(db: &Db, actor: &Actor) -> Result<Value> {
+pub fn sync_status(db: &Db, actor: &Actor, now: &str) -> Result<Value> {
     let last_sync: Option<String> = db.conn().query_row("SELECT MAX(at) FROM change_log", [], |r| r.get::<_, Option<String>>(0))?;
     // 只统计当前用户可见（scope 内）的 open 冲突，与列表口径一致。
     let conflicts = open_conflicts(db, actor)?.len() as i64;
@@ -469,7 +469,7 @@ pub fn sync_status(db: &Db, actor: &Actor) -> Result<Value> {
         "pending_count": pending,
         "conflict_count": conflicts,
         "metrics_epoch": epoch,
-        "server_time": iso(chrono::Utc::now()),
+        "server_time": now,
         "user": actor.user_id.as_str(),
     }))
 }

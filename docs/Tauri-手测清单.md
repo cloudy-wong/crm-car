@@ -1,8 +1,12 @@
-# Tauri 桌面真机手测清单（S8.1）
+# Tauri 桌面真机手测清单（S8.2）
 
 > 目的：补齐 ArchLinux 桌面端（Tauri 2 + WebKitGTK）的窗口级手测证据。
-> 当前环境：本机为无显示服务器的会话（无 `DISPLAY`/`WAYLAND_DISPLAY`），**本清单 6 步均未执行**，标记为「未测」。
-> 影响：桌面业务逻辑已由 `core` 本地 SQLCipher 库、`scripts/s8_dual_sync.sh`（桌面侧本地建客户/商机 + 真实 server 同步）与 `desktop/src-tauri` 的 `cargo check` 覆盖；**窗口渲染、输入、托盘/文件对话框、打包安装**仍缺真机证据，不能据此宣称桌面端整体验收通过。
+> 当前环境：**有 KDE Wayland 会话**（2026-12-13 实测 `DISPLAY=:1`、`WAYLAND_DISPLAY=wayland-1`、WebKitGTK 2.54.4）。
+> 已完成：`cargo build` 成功，窗口在 Wayland 启动并渲染登录页（1280×800，证据 `deliverables/evidence/tauri-manual/02-tauri-window.png`）。
+> **6 步交互仍未执行**：登录/改密/列表/详情/冲突/导出需要人工输入；截图可用
+> `python3 scripts/kwin_screenshot.py <out.png>`（KWin ScreenShot2，绕开 spectacle 配置写入限制）。
+> 重要缺口：桌面壳的本地 SQLCipher 命令（`init_local_db` 等）**尚未被 Web UI 调用**，当前桌面只是 WebView + HTTP；
+> 「桌面全离线」尚未接线，不能据窗口截图宣称通过。
 
 ## 前置条件
 
@@ -26,6 +30,8 @@
 
 ## 未测项与后续
 
-- **图表 PNG 手测**：`DashboardPage` 的 SVG→canvas PNG 需真实浏览器；自动化只覆盖 SVG/CSV，保留在报告 §10 未测清单。
-- **30 人并发 / RPO / RTO**：本期为自托管单进程 + 手动 `crm-backup`；未做并发压测、定时备份与异地容灾，保留在报告 §10 未测清单并写明影响。
+- **6 步交互**：窗口已能打开；登录、强制改密、列表、详情、冲突裁决、CSV/XLSX 导出需人工按上表执行并截图。
+- **本地离线模式**：`desktop/src-tauri` 暴露了本地库命令，但 `web/` 未调用；需要把桌面模式接成离线队列/本地仓储后才能宣称。
+- **图表 PNG**：已用真实 Chromium 159 验证 `exportSvgAsPng`（720×360，`deliverables/evidence/png/chart-export.png`）；Tauri 的 WebKitGTK 路径仍可在 6 步中顺带确认。
+- **30 人并发 / 异地容灾**：自托管单进程未压测；异地容灾按需求不做。本地备份已有 `tick` + systemd/cron 模板，RPO≤1h、RTO 演练见报告 §8.3。
 - 若手测发现 UI 缺陷：按 `docs/STATUS.md` 记录复现步骤、提交号与影响，先修再更新本清单；不得用「下次再说」跳过。

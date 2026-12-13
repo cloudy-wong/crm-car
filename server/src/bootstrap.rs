@@ -47,7 +47,7 @@ pub fn ensure_admin(db: &mut Db, password: &str) -> ApiResult<String> {
 
 pub fn open_from_env() -> Result<(Db, MasterKey), String> {
     let path = std::env::var("CRM_DB").unwrap_or_else(|_| "data/crm-server.db".to_string());
-    let key_hex = std::env::var("CRM_KEY_HEX").map_err(|_| "缺少 CRM_KEY_HEX（32 字节 hex；生产由 libsecret/恢复码提供）".to_string())?;
+    let key_hex = key_hex_from_env()?;
     let key = MasterKey::from_hex(&key_hex).map_err(|e| e.message)?;
     let path = std::path::PathBuf::from(path);
     if let Some(parent) = path.parent() {
@@ -56,4 +56,109 @@ pub fn open_from_env() -> Result<(Db, MasterKey), String> {
     let mut db = Db::open(&path, &key).map_err(|e| e.message)?;
     db.migrate().map_err(|e| e.message)?;
     Ok((db, key))
+}
+
+/// 主密钥来源（生产/无 PAM 环境推荐显式注入，不依赖 keyring 的 session 临时集合）：
+/// 1. `CRM_KEY_HEX`：开发/测试；
+/// 2. `CRM_KEY_FILE`：文件内容为 hex，权限必须是 0600/0400；
+/// 3. systemd 凭据：`$CREDENTIALS_DIRECTORY/crm_key`（`LoadCredential=crm_key:/etc/crm/crm.key`）。
+pub fn key_hex_from_env() -> Result<String, String> {
+    key_from_sources(
+        std::env::var("CRM_KEY_HEX").ok(),
+        std::env::var("CRM_KEY_FILE").ok(),
+        std::env::var("CREDENTIALS_DIRECTORY").ok(),
+    )
+}
+
+pub fn key_from_sources(hex: Option<String>, key_file: Option<String>, credentials_dir: Option<String>) -> Result<String, String> {
+    if let Some(hex) = hex.map(|s| s.trim().to_string()).filter(|s| !s.is_empty()) {
+        return Ok(hex);
+    }
+    if let Some(path) = key_file.map(|s| s.trim().to_string()).filter(|s| !s.is_empty()) {
+        return read_key_file(std::path::Path::new(&path), "CRM_KEY_FILE");
+    }
+    if let Some(dir) = credentials_dir.map(|s| s.trim().to_string()).filter(|s| !s.is_empty()) {
+        let path = std::path::Path::new(&dir).join("crm_key");
+        if path.exists() {
+            return read_key_file(&path, "systemd 凭据");
+        }
+    }
+    Err("缺少主密钥：设置 CRM_KEY_HEX，或用 CRM_KEY_FILE / systemd 凭据（$CREDENTIALS_DIRECTORY/crm_key，权限 0600）".into())
+}
+
+/// 读取密钥文件：拒绝组/其他用户可读，拒绝空文件；内容为 64 位 hex（由 `MasterKey::from_hex` 再校验）。
+pub fn read_key_file(path: &std::path::Path, source: &str) -> Result<String, String> {
+    let meta = std::fs::metadata(path).map_err(|e| format!("{source} 读取失败（{}）：{e}", path.display()))?;
+    if !meta.is_file() {
+        return Err(format!("{source} 不是普通文件：{}", path.display()));
+    }
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let mode = meta.permissions().mode() & 0o777;
+        if mode & 0o077 != 0 {
+            return Err(format!(
+                "{source} 权限过宽（{:o}），要求仅属主可读（0600 或 0400）：{}",
+                mode,
+                path.display()
+            ));
+        }
+    }
+    let text = std::fs::read_to_string(path).map_err(|e| format!("{source} 读取失败（{}）：{e}", path.display()))?;
+    let hex = text.trim();
+    if hex.is_empty() {
+        return Err(format!("{source} 为空：{}", path.display()));
+    }
+    Ok(hex.to_string())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::os::unix::fs::PermissionsExt;
+
+    fn write_secret(path: &std::path::Path, mode: u32) {
+        std::fs::write(path, "00112233445566778899aabbccddeeff\n").unwrap();
+        std::fs::set_permissions(path, std::fs::Permissions::from_mode(mode)).unwrap();
+    }
+
+    #[test]
+    fn test_s8_2_key_source_priority_and_key_file() {
+        let dir = tempfile::TempDir::new().unwrap();
+        let path = dir.path().join("crm.key");
+        write_secret(&path, 0o600);
+        assert_eq!(key_from_sources(Some("aa".into()), Some(path.display().to_string()), None).unwrap(), "aa");
+        assert_eq!(
+            key_from_sources(None, Some(path.display().to_string()), None).unwrap(),
+            "00112233445566778899aabbccddeeff"
+        );
+    }
+
+    #[test]
+    fn test_s8_2_key_file_rejects_group_readable_and_empty() {
+        let dir = tempfile::TempDir::new().unwrap();
+        let path = dir.path().join("crm.key");
+        write_secret(&path, 0o644);
+        let err = read_key_file(&path, "CRM_KEY_FILE").unwrap_err();
+        assert!(err.contains("权限过宽"), "{err}");
+
+        let empty = dir.path().join("empty.key");
+        std::fs::write(&empty, "\n").unwrap();
+        std::fs::set_permissions(&empty, std::fs::Permissions::from_mode(0o600)).unwrap();
+        assert!(read_key_file(&empty, "CRM_KEY_FILE").unwrap_err().contains("为空"));
+    }
+
+    #[test]
+    fn test_s8_2_systemd_credentials_dir() {
+        let dir = tempfile::TempDir::new().unwrap();
+        let cred = dir.path().join("crm_key");
+        write_secret(&cred, 0o400);
+        assert_eq!(
+            key_from_sources(None, None, Some(dir.path().display().to_string())).unwrap(),
+            "00112233445566778899aabbccddeeff"
+        );
+        let empty_dir = tempfile::TempDir::new().unwrap();
+        let err = key_from_sources(None, None, Some(empty_dir.path().display().to_string())).unwrap_err();
+        assert!(err.contains("缺少主密钥"), "{err}");
+    }
 }

@@ -195,6 +195,7 @@ fn test_sync_conflict_list_scoped_and_masked() {
     assert_eq!(rep_view[0]["entity_id"], rep_account.id.as_str());
     assert_eq!(rep_view[0]["server_fields"]["tax_no"], "********321Y", "rep 税号尾 4 位");
     assert!(rep_view[0]["server_fields"].get("internal_note").is_none(), "rep 不可见内部备注");
-    assert_eq!(sync::sync_status(&fx.db, &rep).unwrap()["conflict_count"], 1, "status 计数与可见列表一致");
-    assert_eq!(sync::sync_status(&fx.db, &manager).unwrap()["conflict_count"], 2);
+    let status_now = "2026-06-01T00:00:00Z";
+    assert_eq!(sync::sync_status(&fx.db, &rep, status_now).unwrap()["conflict_count"], 1, "status 计数与可见列表一致");
+    assert_eq!(sync::sync_status(&fx.db, &manager, status_now).unwrap()["conflict_count"], 2);
 }

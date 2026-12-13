@@ -93,7 +93,8 @@ impl App {
 
     pub fn sync_status(&self) -> Result<Value> {
         let actor = self.actor()?;
-        crate::sync::sync_status(&self.db, &actor)
+        let now = self.now();
+        crate::sync::sync_status(&self.db, &actor, &now)
     }
 
     pub fn metrics(&self, start: &str, end: &str) -> Result<Vec<crate::metrics::MetricResult>> {

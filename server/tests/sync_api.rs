@@ -7,6 +7,19 @@ use crm_core::models::*;
 use serde_json::json;
 
 #[tokio::test]
+async fn test_s8_2_sync_status_uses_injected_clock() {
+    let ctx = Ctx::new();
+    let token = ctx.token("admin").await;
+    let (status, body) = ctx.json(Method::GET, "/sync/status", &token, None).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(
+        body["server_time"].as_str(),
+        Some(ctx.actors.now.as_str()),
+        "server_time 必须来自注入的 Clock，而不是直接 Utc::now()"
+    );
+}
+
+#[tokio::test]
 async fn test_sync_device_registration_and_bidirectional() {
     let ctx = Ctx::new();
     let rep = ctx.actors.rep.clone();

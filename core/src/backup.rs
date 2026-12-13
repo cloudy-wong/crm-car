@@ -5,10 +5,11 @@
 
 use crate::foundation::{AppError, Result};
 use crate::store::Db;
+use chrono::{DateTime, Utc};
 use rusqlite::Connection;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 /// 备份清单：恢复后逐项比对，任一差异即失败并保留原库。
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -102,4 +103,75 @@ pub fn restore_to_path(backup: &Path, dest: &Path, key: &crate::crypto::MasterKe
         return Err(AppError::internal("恢复校验失败：行数/审计序号与备份清单不一致"));
     }
     Ok(actual)
+}
+
+/// 定时备份结果：`kind` 为 `daily`（每日全量）或 `hourly`（每小时快照）。
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct ScheduledBackup {
+    pub kind: String,
+    pub path: String,
+    pub manifest: BackupManifest,
+    /// 同一小时重复触发时返回 true，不再生成第二个文件。
+    pub skipped: bool,
+    /// 本次按保留策略删除的旧备份。
+    pub pruned: Vec<String>,
+}
+
+/// 备份调度的一步（cron/systemd timer 每小时调用一次）：
+/// - 当日还没有 `daily/crm-YYYYMMDD.db` 时，先做**每日全量**；
+/// - 否则为该小时 `hourly/crm-YYYYMMDDTHH.db` 做**每小时快照**（全量副本，非页级增量）；
+/// - 同一小时重复执行会校验已有文件并跳过（幂等）；
+/// - 只清理本函数命名规则下的文件，保留最近 `daily_keep` / `hourly_keep` 份。
+///
+/// 时间一律用 UTC 命名，避免时区/夏令时歧义。RPO 由调度频率决定：小时任务正常时 ≤1h，
+/// 只跑每日全量时 ≤24h；未实现 15 分钟级增量，不宣称该指标。
+pub fn scheduled_tick(db: &Db, root: &Path, now: DateTime<Utc>, daily_keep: usize, hourly_keep: usize) -> Result<ScheduledBackup> {
+    if daily_keep == 0 || hourly_keep == 0 {
+        return Err(AppError::validation("保留份数必须 ≥1"));
+    }
+    let daily_dir = root.join("daily");
+    let hourly_dir = root.join("hourly");
+    std::fs::create_dir_all(&daily_dir).map_err(|e| AppError::internal(format!("创建每日备份目录失败：{e}")))?;
+    std::fs::create_dir_all(&hourly_dir).map_err(|e| AppError::internal(format!("创建每小时备份目录失败：{e}")))?;
+
+    let daily = daily_dir.join(format!("crm-{}.db", now.format("%Y%m%d")));
+    let hourly = hourly_dir.join(format!("crm-{}.db", now.format("%Y%m%dT%H")));
+
+    if !daily.exists() {
+        let manifest = backup_to(db, &daily)?;
+        let pruned = prune_backup_dir(&daily_dir, daily_keep, &daily)?;
+        return Ok(ScheduledBackup { kind: "daily".into(), path: daily.display().to_string(), manifest, skipped: false, pruned });
+    }
+
+    if hourly.exists() {
+        let manifest = verify_backup(&hourly, db.key())?;
+        return Ok(ScheduledBackup { kind: "hourly".into(), path: hourly.display().to_string(), manifest, skipped: true, pruned: vec![] });
+    }
+
+    let manifest = backup_to(db, &hourly)?;
+    let pruned = prune_backup_dir(&hourly_dir, hourly_keep, &hourly)?;
+    Ok(ScheduledBackup { kind: "hourly".into(), path: hourly.display().to_string(), manifest, skipped: false, pruned })
+}
+
+fn prune_backup_dir(dir: &Path, keep: usize, current: &Path) -> Result<Vec<String>> {
+    let mut files: Vec<PathBuf> = Vec::new();
+    for entry in std::fs::read_dir(dir).map_err(|e| AppError::internal(format!("读取备份目录失败：{e}")))? {
+        let entry = entry.map_err(|e| AppError::internal(format!("读取备份目录项失败：{e}")))?;
+        let path = entry.path();
+        let name = path.file_name().and_then(|s| s.to_str()).unwrap_or("");
+        if path.is_file() && name.starts_with("crm-") && name.ends_with(".db") {
+            files.push(path);
+        }
+    }
+    files.sort();
+    let mut pruned = Vec::new();
+    while files.len() > keep {
+        let old = files.remove(0);
+        if old == current {
+            continue;
+        }
+        std::fs::remove_file(&old).map_err(|e| AppError::internal(format!("删除旧备份失败（{}）：{e}", old.display())))?;
+        pruned.push(old.display().to_string());
+    }
+    Ok(pruned)
 }

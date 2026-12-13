@@ -1,0 +1,13 @@
+[Unit]
+Description=每小时执行 CRM-Car 备份
+Requires=crm-backup.service
+
+[Timer]
+OnCalendar=hourly
+Persistent=true
+RandomizedDelaySec=300
+AccuracySec=1min
+Unit=crm-backup.service
+
+[Install]
+WantedBy=timers.target

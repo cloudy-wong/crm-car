@@ -1,22 +1,22 @@
 # STATUS · CRM-Car 施工状态
 
 > 唯一进度源：本文件「当前阶段」+ `docs/R-MATRIX.md`。中断后从「当前阶段」续跑。
-> 本次交接点：**S8.1 出口**。入口复跑 S8 门禁全绿；S8.1 补 XLSX 导入导出、修正报告 §0 元信息、写 Tauri 手测清单；全量 169 passed、六项 P95 全达标；S9 起不进入。
+> 本次交接点：**S8.2 出口**。入口复跑 S8.2 门禁；补 Clock 注入、生产密钥路径、备份调度/RPO/RTO、真实浏览器 PNG、Tauri 窗口启动；全量 175 passed；S9 起不进入。
 
 ## 元信息
 
 | 项 | 值 |
 |---|---|
 | 工作区 | `/mnt/persistent/DSH NEXT/CRM-Car` |
-| 交接时间 | 2026-12-13（Asia/Shanghai）S8.1 收口 |
+| 交接时间 | 2026-12-13（Asia/Shanghai）S8.2 收口 |
 | 执行者 | DSH 会话 `lead` |
 | 需求基线 | `requirements/需求想法细节.txt` sha256 `758112c349ad4cfc50891887949e9f590c67efbf817f675879c7d86ee5f28d11`（637 行 / 33496 字符） |
 | 技术栈 | A2：Tauri 2 + Rust 领域核 + React/TS；Cargo workspace + pnpm |
-| 交接 tag | `s8.1`（S8.1 收口；`s8`、`s7`…`s0-s1` 保留可回退） |
+| 交接 tag | `s8.2`（S8.2 收口；`s8.1`、`s8`、`s7`…`s0-s1` 保留可回退） |
 
 ## 当前阶段
 
-**S8.1 出口（本期交付收口）**。S0–S8.1 门禁已复跑；S9 起不进入。
+**S8.2 出口（本期交付收口）**。S0–S8.2 门禁已复跑；S9 起不进入。
 
 已完成并留有证据：
 
@@ -29,7 +29,8 @@
 - S6：合同状态机 C 6×6 矩阵（8 允许/28 拒绝、terminated 必填 reason）、任务状态机 D 4×4 矩阵（done→open 仅本人 24h、expired 自动且不可回）、明细行合计差 >0.01 阻断/≤0.01 校准（创建与替换同守卫）、BR-03 提醒（到点通知+`audit(notify)`、免打扰顺延、同任务 24h 一次、终态不提醒）、BR-04 停滞（S1=14d/S2=21d/S3=14d、同阶段一次、frozen/amount=0 跳过、阶段变更复位）、BR-05 回归。证据：`deliverables/evidence/s6-gate.txt`（全量 133 passed；S6 定向 36 条；静态审计 ok=true）、`core/tests/s6_followup.rs`（12 条）、`core/tests/r006_contract_state.rs`（4 条）、`core/tests/r018_contract_lines.rs`（7 条）、`core/src/followup.rs`。
 - S7：自定义字段 12 型（正反例、必填、ref 存在性、单实体 50/索引 8 上限）、BR-16（仅 indexed、单次 ≤3、超限返回 `available_fields`）、E18 视图（私有/team/all、无权列剔除、字段删除 invalid）、BR-11 服务端搜索（前缀+包含、权重+last_activity、50 条、单字符仅前缀、500ms 降级）、附件 blob（SHA-256 去重/ref_count、200MB、内部附件 403、7 天清理）、导入三段（预检只写 E20/E21、四键判重、5000 行/块整批回滚、update 不覆盖 owner/status/created_at、errors.csv、>50% 中止、24h 映射复用）、导出（UTF-8 BOM、视图列/过滤含自定义字段、服务层掩码、>5 万 admin 确认+audit、不含附件二进制）、批量（200/201/越权/引用跳过 + 四动作）。证据：`deliverables/evidence/s7-gate.txt`（全量 151 passed；S7 定向 39 条；Web 13 条；静态审计 ok=true；verify.py 硬错误 0）、`core/tests/s7_extensions.rs`（13 条）、`server/tests/s7_extensions_api.rs`（5 条）、`web/src/s7.test.ts`（3 条）、`core/src/search.rs`。
 - S8：12 指标 M-01…M-12（M-11 用 E19 status 变更 + 窗口首日快照，不新增表）、10 图表 C-01…C-10 与 Web 12 卡/10 图、CSV/PNG 导出与下钻、指标缓存 5min+epoch 失效；双端同步端到端（桌面本地 SQLCipher + Web 会话 + 冲突裁决）；加密复核（strings/配置扫描/恢复码）；六项 P95 全达标（报表 1371.9ms）；VACUUM INTO 加密备份 + 清单校验恢复演练。证据：`deliverables/evidence/s8-gate.txt`（全量 164 passed；S8 定向 24 条；双端 17 PASS；备份清单一致；静态审计 ok=true；verify.py 硬错误 0）、`core/tests/s8_analytics.rs`（8 条）、`core/tests/s8_backup.rs`（4 条）、`server/examples/s8_dual_end.rs`、`core/src/backup.rs`、`web/src/s8.test.tsx`、`deliverables/perf.json`。
-- S8.1：XLSX 导入（`calamine` 读首表，复用预检/5000 行块/整批回滚）与 XLSX 导出（`rust_xlsxwriter`，`/export/accounts.xlsx`，复用视图列/过滤/服务层掩码）；补 s8_1_xlsx 3 条、s8_1_xlsx_export 2 条、Web XLSX 接线 1 条；报告 §0 元信息修正为「S0–S8 已收口，未测项以 §10 为准」；新增 `docs/Tauri-手测清单.md`（6 步，本机无显示服务器标未测+原因）。证据：`deliverables/evidence/s8.1-gate.txt`。
+- S8.1：XLSX 导入（`calamine` 读首表，复用预检/5000 行块/整批回滚）与 XLSX 导出（`rust_xlsxwriter`，`/export/accounts.xlsx`，复用视图列/过滤/服务层掩码）；补 s8_1_xlsx 3 条、s8_1_xlsx_export 2 条、Web XLSX 接线 1 条；报告 §0 元信息修正为「S0–S8 已收口，未测项以 §10 为准」；新增 `docs/Tauri-手测清单.md`（6 步；当时误判无显示服务器，S8.2 已纠正）。证据：`deliverables/evidence/s8.1-gate.txt`。
+- S8.2：`sync_status` 改注入 `now`（FixedClock 用例）；Secret Service 生产路径改为 PAM/显式 `CRM_KEY_FILE`（0600/0400）/systemd 凭据，session collection 仅 `CRM_ALLOW_SESSION_COLLECTION=1` 降级；`crm-backup tick` 每日全量+每小时快照（幂等/保留/清理）与 `scripts/systemd` timer/cron；真实 Chromium 159 验证 PNG 导出；Tauri 在 KDE Wayland 启动窗口并渲染登录页。证据：`deliverables/evidence/s8.2-gate.txt`、`deliverables/evidence/png/chart-export.png`、`deliverables/evidence/tauri-manual/02-tauri-window.png`。
 
 ## S5 已补齐的实现缺口（详见报告 §6.14）
 
@@ -115,6 +116,20 @@
 
 收口复核（2026-12-13 07:08）：`bash scripts/s8_1_evidence.sh` 退出码 0；全量 **169 passed / 0 failed**；S8.1 定向 5 条；Web 16 条；六项 P95 全 PASS（报表 1467.9ms ≤2000ms）；静态审计 `ok=true`；`verify.py` 硬错误 0。
 
+## 本次交接复跑结果（2026-12-13，S8.2 收口）
+
+| 检查 | 命令 | 结果 |
+|---|---|---|
+| Rust 全量测试 | `cargo test --workspace` | **175 passed / 0 failed**（S8.2 新增 6 条：s8_backup +2、sync_api +1、bootstrap +3） |
+| S8.2 门禁脚本 | `bash scripts/s8_2_evidence.sh` | 定向 17 条；真实 Chromium PNG 720×360；0600 key file 可读、0644 拒绝；备份 tick 幂等、restore 481ms；证据 `deliverables/evidence/s8.2-gate.txt` |
+| 真实浏览器 PNG | `node scripts/png_export_check.mjs ...` | Chromium 159.0.8154.58，720×360，10,118 bytes；证据 `deliverables/evidence/png/chart-export.png` |
+| 备份调度 | `crm-backup tick` + `scripts/systemd` | 每日全量 `daily/crm-20260601.db` + 小时快照 `hourly/crm-20260601T01.db`；15 万客户库 restore 481ms；RPO≤1h；15min 增量未实现 |
+| Web 测试 | `pnpm --dir web test` | **16 passed / 0 failed / 5 个测试文件** |
+| 静态审计 | `python3 scripts/static_check.py --repo .` | `ok=true`，`failures=[]` |
+| 报告自检 | `python3 kit/scripts/verify.py --report deliverables/施工与验收报告.md --repo .` | 报告 44,674 字符（12000–45000 内）；**硬错误 0**；警告 1 项（`存在可执行测试` 启发式） |
+| 桌面构建/启动 | `cd desktop/src-tauri && cargo build` | 成功；KDE Wayland 启动 1280×800 窗口、登录页渲染，截图 `deliverables/evidence/tauri-manual/02-tauri-window.png` |
+| rustfmt 现状 | `cargo fmt --check` | 已安装（1.11.0）；exit 1：63 文件/1093 hunk 未格式化；`rustup` 与 Arch `rust` 冲突，不安装 |
+
 ## S5 出口核对
 
 | 出口项 | 结果 | 证据 |
@@ -168,23 +183,35 @@
 | STATUS 更新 | 完成 | 本文件 |
 | git tag s7 | 已打（指向本次提交） | `git tag s7` |
 
+## S8.2 出口核对
+
+| 出口项 | 结果 | 证据 |
+|---|---|---|
+| `sync_status` 走注入时钟 | 通过 | `server/tests/sync_api.rs::test_s8_2_sync_status_uses_injected_clock` |
+| 生产密钥路径（0600/0400、systemd 凭据、0644 拒绝） | 通过 | `server/src/bootstrap.rs` 3 条单测；`scripts/s8_2_evidence.sh` 第 4 节 |
+| 备份每日全量 + 每小时快照、幂等、保留 | 通过 | `core/tests/s8_backup.rs` 2 条；`scripts/systemd/` |
+| RPO/RTO 演练 | 通过（有边界） | 15 万客户库 restore 481ms、清单一致；RPO≤1h；未实现 15min 增量、异地容灾不做 |
+| 真实浏览器 PNG | 通过 | `scripts/png_export_check.mjs` → Chromium 159 720×360 PNG；`s8.2-gate.txt` 第 2 节 |
+| Tauri 窗口启动 | 通过（部分） | 1280×800 登录页截图 `tauri-manual/02-tauri-window.png`；6 步交互/本地离线模式未做 |
+| 全量测试 | 通过 | `cargo test --workspace` 175 passed / 0 failed |
+
 ## 未完成项（交接清单）
 
-1. **S9 及以后不进入**：本期交付到 S8；部署/打包、30 人并发、Windows/Android 客户端、异地容灾不在范围。
-2. **Tauri 桌面窗口手测**：无图形会话，仅 `cargo check` 与 core 本地库/同步脚本验证；6 步清单见 `docs/Tauri-手测清单.md`，窗口交互、托盘、文件对话框留桌面环境复测。
-3. **图表 PNG 浏览器导出**：SVG/CSV 已测；jsdom 无 canvas，PNG 需真实浏览器手测。
+1. **S9 及以后不进入**：本期交付到 S8；部署/打包、30 人并发、Windows/Android 客户端、异地容灾不在范围。部署/打包另行安排（`tauri.conf.json` 的 `bundle.active=false`，当前无安装包）；若要交付安装包需另开 S9。
+2. **Tauri 桌面窗口手测**：S8.2 已在 KDE Wayland 构建并启动窗口（1280×800 登录页，`deliverables/evidence/tauri-manual/02-tauri-window.png`）；6 步交互（登录/改密/列表/详情/冲突/导出）仍未执行。**桌面壳的本地 SQLCipher 命令尚未被 Web UI 调用**（当前桌面=WebView+HTTP），离线本地模式需接线后才能宣称；打包/托盘/文件对话框也未测。
+3. **图表 PNG 浏览器导出**：S8.2 已用真实 Chromium 159（headless + CDP）执行 `exportSvgAsPng`，落盘 720×360 PNG（`deliverables/evidence/png/chart-export.png`）——已解决。jsdom 仍无 canvas，单测不覆盖该路径。
 4. **旧版 `.xls` / ODS**：本期实现 CSV + XLSX 双向；`.xls`/ODS 未接，错误回流仍为 CSV。
-5. **备份调度与容灾**：`crm-backup` 为手动 CLI；未接 cron/异地容灾，不宣称 RPO/RTO。
-6. **Secret Service 生产解锁路径**：无 PAM 时降级 session collection；不同发行版需现场复核。
-7. **`sync_status.server_time` 仍用系统时钟**：未走注入 `Clock` 端口；不影响同步游标与指标。
-8. **删除为最后写入生效**：`op=delete` 不校验 `base_row_version`，并发「更新 vs 删除」不生成 conflict；本期未收紧。
-9. **rustfmt 未安装**：`cargo fmt --check` 无法运行；如需 CI 先 `rustup component add rustfmt`。
-10. **verify.py 警告**：唯一警告「存在可执行测试」为启发式计数（`r0xx_*.rs` 等文件名不匹配 `test_*` 前缀），硬错误 0。
+5. **备份调度与容灾**：`crm-backup tick` + `scripts/systemd` timer/cron 已提供（每日全量 + 每小时快照，幂等/保留）；15 万客户库实测 restore 481ms、清单一致，RTO≤4h 有演练证据；RPO 在小时任务正常运行时 ≤1h。**未实现 15min 增量**；异地容灾按需求不做，不宣称。
+6. **Secret Service 生产解锁路径**：生产正常桌面走 PAM 解锁 login collection；服务器/headless 用 `CRM_KEY_FILE`（0600/0400）或 systemd 凭据 `$CREDENTIALS_DIRECTORY/crm_key`（有单测，0644 拒绝）。session collection 只在 `CRM_ALLOW_SESSION_COLLECTION=1` 时降级；不同发行版 PAM/KWallet 仍需现场复核。
+7. **`sync_status.server_time`**：已改为注入 `now`（handler/app/desktop 均传 Clock），FixedClock 用例通过；无遗留。
+8. **删除为最后写入生效**：`op=delete` 不校验 `base_row_version`，并发「更新 vs 删除」不生成 conflict，按最后处理生效。**本期判定为非阻塞边界**：墓碑+备份可恢复；若要严格“不静默丢数据”，需删除也校验版本并生成冲突，属行为变更。
+9. **rustfmt**：已安装（`/usr/bin/rustfmt` 1.11.0，Arch `rust` 包自带）；`cargo fmt --check` 可运行，但 62 个文件/1109 个 hunk 未格式化（exit 1），不是“未安装”。`rustup` 与 Arch `rust` 冲突，**不要装 rustup**；CI 如需 fmt 先统一工具链再跑 `cargo fmt`。
+10. **verify.py 警告**：唯一警告「存在可执行测试」为启发式计数（按文件名 `test_*`/`.test.` 匹配，`r0xx_*.rs` 不计入），实际 `cargo test --workspace` 175 passed；硬错误 0，保持不变。
 
 ## 下次第一条命令
 
 ```bash
-python3 kit/scripts/verify.py --selftest && cargo test --workspace && bash scripts/s8_1_evidence.sh && pnpm --dir web test && python3 scripts/static_check.py --repo . && python3 kit/scripts/verify.py --report deliverables/施工与验收报告.md --repo .
+python3 kit/scripts/verify.py --selftest && cargo test --workspace && bash scripts/s8_2_evidence.sh && pnpm --dir web test && python3 scripts/static_check.py --repo . && python3 kit/scripts/verify.py --report deliverables/施工与验收报告.md --repo .
 ```
 
 本期交付到 S8.1 收口；若继续演进，先按 `AGENTS.md` §12 评估 Windows/Android 或部署打包，不在未更新需求基线前扩范围。
@@ -203,6 +230,7 @@ python3 kit/scripts/verify.py --selftest && cargo test --workspace && bash scrip
 | S7 扩展治理 | 完成 | `bash scripts/s7_evidence.sh` + `cargo test --workspace` | 151 全量测试绿；S7 定向 39 条全绿；Web 13 条；12 型/BR-16、视图/搜索、附件、导入预检不写库与整批回滚、导出 BOM/掩码、批量四动作有断言；报告 §7 收口；verify.py 硬错误 0；证据落盘 |
 | S8 分析验收 | 完成 | `bash scripts/s8_evidence.sh` + `cargo test --workspace` | 164 全量测试绿；S8 定向 24 条；双端真实 TCP 17 PASS；六项 P95 全达标（报表 1371.9ms/导入 11.0s）；备份恢复清单一致；报告 §8–§11 收口；verify.py 硬错误 0；证据落盘 |
 | S8.1 收尾修正 | 完成 | `bash scripts/s8_1_evidence.sh` + `cargo test --workspace` | 169 全量测试绿；XLSX 导入 3 条 + 导出 2 条；Web 16 条；报告 §0 修正、§10 未测清单更新；Tauri 手测清单 6 步（未测+原因）；P95 全达标；verify 硬错误 0；证据落盘 |
+| S8.2 收尾验证 | 完成 | `bash scripts/s8_2_evidence.sh` + `cargo test --workspace` | 175 全量测试绿；Clock 注入/密钥来源/备份 tick 共 17 条定向；真实 Chromium PNG 720×360；15 万客户库 restore 481ms；Tauri 窗口启动并渲染登录页；报告/STATUS 更新；verify 硬错误 0；证据落盘 |
 
 ## 可复现命令
 
@@ -235,6 +263,10 @@ bash scripts/s3_evidence.sh
 # S2 门禁（回归）
 cargo test -p crm-core --test s2_migration
 bash scripts/s2_evidence.sh
+# S8.2 门禁（Clock / 密钥来源 / 备份 tick / RPO/RTO / 真实浏览器 PNG）
+bash scripts/s8_2_evidence.sh
+cargo test -p crm-core --test s8_backup
+cargo test -p crm-server --lib --test sync_api
 # 静态审计 / 报告自检
 python3 scripts/static_check.py --repo .
 python3 kit/scripts/verify.py --selftest
@@ -244,8 +276,9 @@ bash scripts/seed.sh --accounts 100000 --contacts 200000 --opps 300000 --activit
 bash scripts/perf.sh
 # libsecret 证据
 bash scripts/secret_service_test.sh
-# 桌面壳
-cd desktop/src-tauri && cargo check
+# 桌面壳（S8.2 已构建并启动；截图用 KWin ScreenShot2）
+(cd desktop/src-tauri && cargo build)
+python3 scripts/kwin_screenshot.py deliverables/evidence/tauri-manual/02-tauri-window.png
 ```
 
 ## 风险与缓解
@@ -256,11 +289,12 @@ cd desktop/src-tauri && cargo check
 | SQLCipher 版本随 `rusqlite` bundled 依赖变化 | 升级依赖后重跑 `scripts/s2_evidence.sh`，确认 `cipher_version`/`cipher_provider` 与文件头证据 |
 | 读掩码与写过滤两处规则可能漂移 | `rules::can_view_field` 与 `rules::hidden_write_fields` 同文件；`test_s4_masking_matrix` 同时断言两边口径 |
 | 报表 P95 超标 | 已优化：M-03/M-04 SQL 聚合、M-11 批量读 E19、覆盖索引；实测 1467.9ms ≤2000ms（S8 证据） |
-| 无图形会话无法打开 Tauri 窗口 | 以 `cargo check` + 命令层代码为证据；窗口手测列入未测清单，S8 前补 |
-| 无 PAM 会话时 login keyring 锁定 | 已实现 session collection 降级并实测；生产 PAM 路径列未测 |
-| 多用户 HTTP 权限未跨进程实测 | 已有同一 router 的全栈用例 + admin 真实 TCP；S8 做桌面↔Web 实机联调并留截图 |
-| 报告 §7–§11 尚未完成 | 按 S7–S8 每阶段只填本节，避免最后攒报告 |
-| 提醒/停滞扫描未接调度器 | `App` 已暴露入口；S8 桌面联调接定时器与托盘，并对 30 万商机做压测 |
+| 桌面窗口/交互/打包未完成 | S8.2 已在 KDE Wayland 启动窗口并渲染登录页；6 步交互、托盘、文件对话框、安装包仍未测 |
+| 桌面本地离线模式未接线 | `desktop/src-tauri` 有本地 SQLCipher 命令，但 `web/` 未调用；当前桌面=WebView+HTTP，需把离线队列/本地仓储接进 UI |
+| 无 PAM 会话时 login keyring 锁定 | 生产走 PAM；服务器/headless 用 0600 key file 或 systemd 凭据（有测试）；session collection 仅显式 opt-in；PAM 路径未在真实发行版复核 |
+| 多用户 HTTP 权限未跨进程实测 | 已有同一 router 的全栈用例 + admin 真实 TCP；S8 用 `s8_dual_sync.sh` 做桌面↔Web 同步 17 PASS，UI 联调未做 |
+| 报告 §7–§11 尚未完成 | 已收口；S8.2 只增量更新 §8.2/§8.3/§9.4/§10/§11，避免攒报告 |
+| 提醒/停滞扫描未接调度器 | `App` 已暴露入口，仍由宿主调用；未接系统定时器/托盘，30 万商机压测未做 |
 | 提醒去重依赖 audit_log | 先通知后审计，审计失败可能 24h 内重复提醒；S8 评估幂等键或通知日志表 |
 | 合并撤销不回收归属确认任务 | 任务可人工关闭；S8 联调时评估是否自动取消，未在 S5 扩大范围 |
 | 导入创建判重与新建判重口径不一致 | S5 只宣称 create_account 四类键；S7 与 BR-08 统一导入路径并补用例 |

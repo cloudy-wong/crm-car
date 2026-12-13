@@ -1,12 +1,15 @@
-//! M12 备份/恢复 CLI：加密备份、只读校验、恢复演练（清单比对）。
+//! M12 备份/恢复 CLI：加密备份、只读校验、恢复演练（清单比对）、定时调度一步。
 //!
 //! 用法：
 //!   CRM_KEY_HEX=... cargo run -p crm-server --bin crm-backup -- backup  data/crm.db /backup/crm-20261213.db
 //!   CRM_KEY_HEX=... cargo run -p crm-server --bin crm-backup -- verify  /backup/crm-20261213.db
 //!   CRM_KEY_HEX=... cargo run -p crm-server --bin crm-backup -- restore /backup/crm-20261213.db /tmp/crm-restored.db
+//!   CRM_KEY_FILE=/etc/crm/crm.key cargo run -p crm-server --bin crm-backup -- tick data/crm.db /backup
+//!       [--now 2026-12-13T00:05:00Z] [--daily-keep 7] [--hourly-keep 48]
 use crm_core::backup;
 use crm_core::crypto::MasterKey;
 use crm_core::store::Db;
+use crm_server::bootstrap;
 use serde_json::json;
 use std::path::Path;
 
@@ -19,7 +22,7 @@ fn main() {
 
 fn run() -> Result<(), String> {
     let args: Vec<String> = std::env::args().collect();
-    let key_hex = std::env::var("CRM_KEY_HEX").map_err(|_| "缺少 CRM_KEY_HEX".to_string())?;
+    let key_hex = bootstrap::key_hex_from_env()?;
     let key = MasterKey::from_hex(&key_hex).map_err(|e| e.message)?;
     match args.get(1).map(String::as_str) {
         Some("backup") => {
@@ -46,7 +49,38 @@ fn run() -> Result<(), String> {
                 json!({"ok": true, "command": "restore", "backup": file, "dest": dest, "manifest": manifest})
             );
         }
-        _ => return Err("用法：backup <db> <out> | verify <backup> | restore <backup> <dest>".into()),
+        Some("tick") => {
+            let db_path = args.get(2).ok_or("用法：tick <db> <backup-root> [--now RFC3339] [--daily-keep N] [--hourly-keep N]")?;
+            let root = args.get(3).ok_or("用法：tick <db> <backup-root> [--now RFC3339] [--daily-keep N] [--hourly-keep N]")?;
+            let mut now = chrono::Utc::now();
+            let mut daily_keep = 7usize;
+            let mut hourly_keep = 48usize;
+            let mut i = 4;
+            while i < args.len() {
+                match args[i].as_str() {
+                    "--now" => {
+                        let value = args.get(i + 1).ok_or("--now 需要 RFC3339 时间")?;
+                        now = chrono::DateTime::parse_from_rfc3339(value)
+                            .map_err(|e| format!("--now 不是 RFC3339：{e}"))?
+                            .with_timezone(&chrono::Utc);
+                        i += 2;
+                    }
+                    "--daily-keep" => {
+                        daily_keep = args.get(i + 1).ok_or("--daily-keep 需要数字")?.parse().map_err(|e| format!("--daily-keep 非数字：{e}"))?;
+                        i += 2;
+                    }
+                    "--hourly-keep" => {
+                        hourly_keep = args.get(i + 1).ok_or("--hourly-keep 需要数字")?.parse().map_err(|e| format!("--hourly-keep 非数字：{e}"))?;
+                        i += 2;
+                    }
+                    other => return Err(format!("未知参数：{other}")),
+                }
+            }
+            let db = Db::open(Path::new(db_path), &key).map_err(|e| e.message)?;
+            let result = backup::scheduled_tick(&db, Path::new(root), now, daily_keep, hourly_keep).map_err(|e| e.message)?;
+            println!("{}", json!({"ok": true, "command": "tick", "db": db_path, "root": root, "result": result}));
+        }
+        _ => return Err("用法：backup <db> <out> | verify <backup> | restore <backup> <dest> | tick <db> <backup-root> [--now RFC3339] [--daily-keep N] [--hourly-keep N]".into()),
     }
     Ok(())
 }

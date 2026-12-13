@@ -125,7 +125,7 @@ fn local_metrics(state: State<'_, AppState>, start: String, end: String) -> Resu
 
 #[tauri::command]
 fn local_sync_status(state: State<'_, AppState>) -> Result<Value, String> {
-    with_local(&state, |local| sync::sync_status(&local.db, &local.actor).map_err(|e| e.message))
+    with_local(&state, |local| sync::sync_status(&local.db, &local.actor, &now()).map_err(|e| e.message))
 }
 
 /// 桌面 → 服务端拉取（Tauri 侧走 ureq；错误原样返回给 UI，不静默丢数据）。

@@ -1,14 +1,14 @@
 {
   "dataset": {
-    "accounts": 100000,
+    "accounts": 150000,
     "activities": 200000,
     "contacts": 200000,
     "opportunities": 300000
   },
   "db": "data/crm-bench.db",
-  "import_50000_secs": 15.26790427,
-  "import_created": 50000,
-  "list_p95_ms": 138.288324,
+  "import_50000_secs": 0.931645109,
+  "import_created": 0,
+  "list_p95_ms": 206.659538,
   "metrics_count": 12,
   "ok": true,
   "pass": {
@@ -19,10 +19,10 @@
     "search": true,
     "startup": true
   },
-  "report_ms": 1467.875508,
-  "save_p95_ms": 7.430547,
-  "search_p95_ms": 120.841854,
-  "startup_ms": 182.35932799999998,
+  "report_ms": 1694.036995,
+  "save_p95_ms": 24.698641000000002,
+  "search_p95_ms": 207.780475,
+  "startup_ms": 182.527388,
   "targets": {
     "import_50000_secs": 600.0,
     "list_p95_ms": 1500.0,

@@ -22,6 +22,7 @@ else
 fi
 
 export KEYRING_BIN
+export CRM_ALLOW_SESSION_COLLECTION=1
 dbus-run-session -- bash -c '
   set -euo pipefail
   export XDG_RUNTIME_DIR=/tmp/crm-keyring-run

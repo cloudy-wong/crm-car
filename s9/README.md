@@ -6,6 +6,8 @@
 > - **S9-A 多用户**：管理员开号/用户管理 UI、身份同步、桌面 profile、按登录用户 actor/token、本地权限对齐、归属/转交同步、离线拒绝 UX。
 > - **S9-B 运行边界**：30 人并发（SQLite 调优+压测）、附件二进制同步、异地容灾（RPO 15min / RTO 2h）。
 
+**重要**：`s9/` 本身**不是**上下文隔离机制，只是外部记忆与提示词库。真正隔离靠 [SESSION-PROTOCOL.md](SESSION-PROTOCOL.md)：一个子阶段一个新顶层会话 + 会话内 fresh 子代理 + 硬预算；工作区只负责让新会话快速恢复。
+
 ## 结论：可以结合多智能体
 
 **可以，但不建议“多个 agent 同时改代码”。** 推荐：
@@ -30,6 +32,7 @@
 | `STATE.md` | S9 唯一进度源；每次会话结束更新 |
 | `TASKS.md` | 任务清单与验收口径（可按单元勾选） |
 | `CHAIN.md` | 顺序会话链：A 完成后用一次性 `schedule target=new` 开 B；含防重复/停链 |
+| `SESSION-PROTOCOL.md` | 单会话协议：6 步生命周期、角色预算、任务包/交接包、拆分与测量 |
 | `prompts/orchestrator.md` | 主会话编排提示词 |
 | `prompts/phase-worker.md` | 阶段实现子代理提示词模板 |
 | `prompts/verifier.md` | 独立验收子代理提示词模板 |

@@ -30,3 +30,15 @@
 ## 结论
 PASS / FAIL
 ```
+
+## CONTEXT 模板（每单元都写，用于校准单元大小）
+
+```text
+unit=
+top_tool_calls=
+top_context_pct=unknown
+worker_attempts=
+verifier_rounds=
+files_read=
+结论：合适 / 应拆分
+```

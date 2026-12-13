@@ -1,10 +1,10 @@
 # S9 状态（唯一进度源）
 
-> 最后更新：2026-12-13（S9.0A 校准会话已排期）
-> 基线：tag `s8.4d` / `c4a69d9`；现有仓库工作区干净。
-> 当前单元：**S9.0A（校准）**，由一次性 schedule 在新顶层会话执行；0A 通过校准后自链 0B，0B 再链 0C；0C 后停，等待用户确认 A1。
-> 下一步：等待 S9.0A 会话按 `s9/prompts/units/0a.md` 启动并写回 `CONTEXT.md`。
-> 调度 id：`schedule-aab85545-295d-47ba-8c5d-668d0a8ffaec`（一次性，2026-12-13 19:12:29 +08:00，target=new）。
+> 最后更新：2026-12-13（S9.0A 完成，独立评审 2 轮 PASS；tag `s9.0a`）
+> 基线：tag `s8.4d` / `c4a69d9`；S9.0A 设计单元已收口，业务代码未动。
+> 当前单元：**S9.0B（附件同步设计）**，由一次性 schedule 在新顶层会话执行；0B 通过校准后自链 0C；0C 后停，等待用户确认 A1。
+> 下一步：等待 S9.0B 会话按 `s9/prompts/units/0b.md` 启动并写回 `CONTEXT.md`。
+> 0B 调度：一次性、target=new；下一单元以 `s9/queue/CHAIN` 为准（`next=S9.0B`）。
 
 ## 1. 已确认决策
 
@@ -24,10 +24,10 @@
 
 | 单元 | 状态 | 证据/备注 |
 |---|---|---|
-| 0A 身份/租户/权限设计 | 已排期 | schedule 新会话；校准会话 |
-| 0B 附件设计 | 待 0A 校准 | 0A 通过预算后自链 |
+| 0A 身份/租户/权限设计 | 完成 | `design/identity.md`、`evidence/0a/{SUMMARY,REVIEW,CONTEXT}.md`；评审 2 轮 PASS；tag `s9.0a` |
+| 0B 附件设计 | 已排期 | 一次性 schedule target=new；启动读 `prompts/units/0b.md` |
 | 0C 容灾设计 | 待 0B 校准 | 0B 通过预算后自链；0C 后停 |
-| A1 用户管理 API | 未开始 | 依赖 0A |
+| A1 用户管理 API | 未开始 | 依赖 0A（已完成） |
 | A2 用户管理 UI | 未开始 | 依赖 A1 |
 | A3 身份同步 | 未开始 | 依赖 0A/A1 |
 | A4 桌面 profile | 未开始 | 依赖 A3 |
@@ -47,7 +47,9 @@
 | Web | 20 passed |
 | 静态审计 | ok=true |
 | verify.py | ok=true, hard_failures=[], warnings=[] |
-| S9 任何单元 | 未开始 |
+| S9.0A 设计评审 | PASS（2 轮：FAIL 5 条→修复→PASS；见 `s9/evidence/0a/REVIEW.md`） |
+| S9.0A 静态审计 | ok=true, checked=14, failures=[]（纯文档，verifier 复跑） |
+| S9.0A cargo/Web | 未跑（按 0A 门禁：只设计、不涉代码） |
 
 ## 4. 会话日志
 
@@ -55,10 +57,13 @@
 |---|---|---|---|
 | 2026-12-13 | 工作区建立 | 完成 | 读 `s9/STATE.md`；起 0A/0B/0C 设计子代理 |
 | 2026-12-13 | S9.0A 排期 | 等待启动 | 读 `s9/prompts/units/0a.md`；只做 0A；按预算决定是否链 0B |
+| 2026-12-13 | S9.0A 身份设计 | 完成（评审 2 轮 PASS，tag `s9.0a`） | 读 `s9/prompts/units/0b.md`；只做 0B |
 
 ## 5. 已知小尾巴
 
 - 根 `docs/STATUS.md`、`deliverables/施工与验收报告.md`、`docs/S8.4-B-同步协议映射.md` 还有 3 处“托盘立即同步未实测/部分”的旧口径；S8.4-B 证据 `c43f419` 已证明 PASS。建议在 S9.12 整合时一并修正，避免现在碰旧工作流文件。
+- `identity.md` 验收矩阵 34 条（17 正 / 17 反）结果列均为“待实现”，A1–A6 需逐条落用例；设计期未跑 cargo/Web。
+- 顶层 0A 的计量见 `evidence/0a/CONTEXT.md`：单文件计 18 次、编排 8 次；结论为单元大小合适。
 
 ## 6. 开工前检查
 
@@ -67,4 +72,4 @@
 - 不在 `crm-car-design/` 下读写。
 - 代码单元从当前 master 开分支 `s9/<unit>`；不直接改 master。
 - 设计单元（0A/0B/0C）只改 `s9/` 文档，可直接在 master 提交。
-- 链状态在 `s9/queue/CHAIN`（git 忽略）：`enabled=1, next=S9.0A`。
+- 链状态在 `s9/queue/CHAIN`（git 忽略）：`enabled=1, next=S9.0B`。

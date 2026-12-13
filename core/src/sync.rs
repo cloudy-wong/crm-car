@@ -11,7 +11,7 @@ use rusqlite::{params, OptionalExtension};
 use serde_json::{json, Map, Value};
 use std::collections::{BTreeMap, HashSet};
 
-fn table_for(entity: &str) -> Option<&'static str> {
+pub(crate) fn table_for(entity: &str) -> Option<&'static str> {
     Some(match entity {
         "account" => "account",
         "contact" => "contact",
@@ -23,7 +23,7 @@ fn table_for(entity: &str) -> Option<&'static str> {
     })
 }
 
-fn allowed_fields(entity: &str) -> &'static [&'static str] {
+pub(crate) fn allowed_fields(entity: &str) -> &'static [&'static str] {
     match entity {
         "account" => &[
             "name",
@@ -93,7 +93,7 @@ fn allowed_fields(entity: &str) -> &'static [&'static str] {
     }
 }
 
-fn value_to_sql(v: &Value) -> rusqlite::types::Value {
+pub(crate) fn value_to_sql(v: &Value) -> rusqlite::types::Value {
     match v {
         Value::Null => rusqlite::types::Value::Null,
         Value::Bool(b) => rusqlite::types::Value::Integer(*b as i64),
@@ -795,6 +795,18 @@ pub struct PullPage {
 }
 
 pub fn pull(db: &Db, actor: &Actor, since: i64, limit: i64) -> Result<PullPage> {
+    pull_with_own(db, actor, since, limit, false)
+}
+
+/// `include_own=true` 时不过滤本设备产生的变更：同步客户端 push 后需要拉回服务端
+/// 的规范结果（merged 字段 / 冲突裁决后的 row_version），否则游标会跳过自己的写入。
+pub fn pull_with_own(
+    db: &Db,
+    actor: &Actor,
+    since: i64,
+    limit: i64,
+    include_own: bool,
+) -> Result<PullPage> {
     let limit = limit.clamp(1, 1000);
     let mut stmt = db.conn().prepare(
         "SELECT seq, entity, entity_id, op, entity_row_version, payload, entity_deleted_at, at, device_id FROM change_log WHERE seq>?1 ORDER BY seq ASC LIMIT ?2",
@@ -820,7 +832,7 @@ pub fn pull(db: &Db, actor: &Actor, since: i64, limit: i64) -> Result<PullPage> 
         all.into_iter().take(limit as usize)
     {
         next_since = seq;
-        if device_id == actor.device_id {
+        if !include_own && device_id == actor.device_id {
             continue; // 不回灌自己的变更
         }
         let table = match table_for(&entity) {
@@ -884,14 +896,36 @@ pub fn pull(db: &Db, actor: &Actor, since: i64, limit: i64) -> Result<PullPage> 
 }
 
 pub fn sync_status(db: &Db, actor: &Actor, now: &str) -> Result<Value> {
-    let last_sync: Option<String> =
-        db.conn()
+    // 本地同步引擎把完成时间写进 sync_state；远端 server 无该键时退回 change_log 最近时间。
+    let sync_last: Option<String> = db
+        .conn()
+        .query_row(
+            "SELECT value FROM sync_state WHERE key='last_sync_at'",
+            [],
+            |r| r.get::<_, String>(0),
+        )
+        .optional()?;
+    let last_sync: Option<String> = match sync_last {
+        Some(v) if !v.trim().is_empty() => Some(v),
+        _ => db
+            .conn()
             .query_row("SELECT MAX(at) FROM change_log", [], |r| {
                 r.get::<_, Option<String>>(0)
-            })?;
+            })?,
+    };
     // 只统计当前用户可见（scope 内）的 open 冲突，与列表口径一致。
     let conflicts = open_conflicts(db, actor)?.len() as i64;
-    let pending: i64 = 0;
+    // 本地同步引擎会在 sync_state 写入上次同步后的待推送数；远端 server 无该表行时为 0。
+    let pending: i64 = db
+        .conn()
+        .query_row(
+            "SELECT value FROM sync_state WHERE key='pending_count'",
+            [],
+            |r| r.get::<_, String>(0),
+        )
+        .optional()?
+        .and_then(|v| v.parse::<i64>().ok())
+        .unwrap_or(0);
     let epoch = crate::store::cache_epoch(db.conn(), "metrics")?;
     Ok(json!({
         "last_sync_at": last_sync,

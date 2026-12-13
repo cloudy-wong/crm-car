@@ -1257,8 +1257,12 @@ async fn pull_changes(
     ctx.require_ready()?;
     let since: i64 = q.get("since").and_then(|s| s.parse().ok()).unwrap_or(0);
     let limit: i64 = q.get("limit").and_then(|s| s.parse().ok()).unwrap_or(500);
+    let include_own = matches!(
+        q.get("include_own").map(String::as_str),
+        Some("1") | Some("true")
+    );
     let db = lock(&state);
-    let page = sync::pull(&db, &ctx.actor, since, limit)?;
+    let page = sync::pull_with_own(&db, &ctx.actor, since, limit, include_own)?;
     Ok(Json(
         json!({"changes": page.changes, "next_since": page.next_since, "has_more": page.has_more}),
     ))

@@ -26,6 +26,7 @@ pub mod rules;
 pub mod search;
 pub mod store;
 pub mod sync;
+pub mod sync_client;
 pub mod testkit;
 
 pub use foundation::{AppError, Clock, Currency, ErrorCode, FixedClock, Id, Money, SystemClock};

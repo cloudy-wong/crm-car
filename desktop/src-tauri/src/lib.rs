@@ -12,6 +12,7 @@ use crm_core::ports::{DiskFiles, Files};
 use crm_core::rules;
 use crm_core::store::{self, Db};
 use crm_core::sync;
+use crm_core::sync_client::{self, PullBatch, SyncConfig, SyncReport, SyncTransport};
 use crm_server::{bootstrap, ServerState};
 use serde::Deserialize;
 use serde_json::{json, Value};
@@ -530,6 +531,190 @@ fn sync_push(server: String, token: String, changes: Value) -> Result<Value, Str
     resp.into_json::<Value>().map_err(|e| e.to_string())
 }
 
+// ---------------------------------------------------------------------------
+// S8.4-B 自动同步：HTTP 传输 + 后台循环 + 本地 /sync/run
+// ---------------------------------------------------------------------------
+
+#[derive(Clone)]
+struct HttpSyncTransport {
+    base: String,
+    token: String,
+}
+
+impl HttpSyncTransport {
+    fn get(&self, path: &str) -> Result<Value, String> {
+        let url = format!("{}{}", self.base.trim_end_matches('/'), path);
+        ureq::get(&url)
+            .set("Authorization", &format!("Bearer {}", self.token))
+            .call()
+            .map_err(|e| format!("GET {path} 失败：{e}"))?
+            .into_json::<Value>()
+            .map_err(|e| format!("GET {path} 响应不是 JSON：{e}"))
+    }
+
+    fn post(&self, path: &str, body: &Value) -> Result<Value, String> {
+        let url = format!("{}{}", self.base.trim_end_matches('/'), path);
+        ureq::post(&url)
+            .set("Authorization", &format!("Bearer {}", self.token))
+            .set("Content-Type", "application/json")
+            .send_json(body.clone())
+            .map_err(|e| format!("POST {path} 失败：{e}"))?
+            .into_json::<Value>()
+            .map_err(|e| format!("POST {path} 响应不是 JSON：{e}"))
+    }
+}
+
+impl SyncTransport for HttpSyncTransport {
+    fn push(&self, changes: &[PushChange]) -> Result<Vec<PushResult>, String> {
+        let body = json!({ "changes": changes });
+        let value = self.post("/sync/changes", &body)?;
+        let results = value.get("results").cloned().unwrap_or_else(|| json!([]));
+        serde_json::from_value(results).map_err(|e| format!("解析 push 结果失败：{e}"))
+    }
+
+    fn pull(&self, since: i64, limit: i64) -> Result<PullBatch, String> {
+        // include_own=1：设备需要拉回自己 push 产生的规范结果（merged/裁决后的 rv）。
+        let value = self.get(&format!(
+            "/sync/changes?since={since}&limit={limit}&include_own=1"
+        ))?;
+        let changes = value.get("changes").cloned().unwrap_or_else(|| json!([]));
+        let changes =
+            serde_json::from_value(changes).map_err(|e| format!("解析 pull 失败：{e}"))?;
+        Ok(PullBatch {
+            changes,
+            next_since: value
+                .get("next_since")
+                .and_then(Value::as_i64)
+                .unwrap_or(since),
+            has_more: value
+                .get("has_more")
+                .and_then(Value::as_bool)
+                .unwrap_or(false),
+        })
+    }
+
+    fn open_conflicts(&self) -> Result<Vec<ConflictRecord>, String> {
+        let value = self.get("/conflicts")?;
+        let items = value.get("items").cloned().unwrap_or_else(|| json!([]));
+        serde_json::from_value(items).map_err(|e| format!("解析冲突列表失败：{e}"))
+    }
+
+    fn resolve_conflict(
+        &self,
+        id: &str,
+        resolution: &str,
+        fields: Option<serde_json::Map<String, Value>>,
+    ) -> Result<(), String> {
+        self.post(
+            &format!("/conflicts/{id}/resolve"),
+            &json!({"resolution": resolution, "fields": fields}),
+        )?;
+        Ok(())
+    }
+}
+
+/// 桌面自动同步服务：与本地服务共用同一把 Db 锁；失败只记录，不影响本地 CRUD。
+#[derive(Clone)]
+struct SyncService {
+    db: Arc<Mutex<Db>>,
+    actor: Actor,
+    transport: HttpSyncTransport,
+    interval_secs: u64,
+}
+
+impl SyncService {
+    fn run_once(&self) -> Result<SyncReport, String> {
+        let mut guard = self.db.lock().map_err(|_| "本地库锁不可用".to_string())?;
+        let now = crm_core::foundation::utc_now_iso();
+        Ok(sync_client::sync_once(
+            &mut guard,
+            &self.actor,
+            &now,
+            &SyncConfig::default(),
+            &self.transport,
+        ))
+    }
+}
+
+/// 配置来源：环境变量优先，其次库内 `sync_state`（设备 token 在加密库内）。
+fn sync_service_from_config(db: &Arc<Mutex<Db>>, actor: &Actor) -> Option<SyncService> {
+    let env_server = std::env::var("CRM_SYNC_SERVER")
+        .ok()
+        .map(|v| v.trim().to_string())
+        .filter(|v| !v.is_empty());
+    let env_token = std::env::var("CRM_SYNC_TOKEN")
+        .ok()
+        .map(|v| v.trim().to_string())
+        .filter(|v| !v.is_empty());
+    let (server, token) = match (env_server, env_token) {
+        (Some(s), Some(t)) => {
+            if let Ok(guard) = db.lock() {
+                let _ = sync_client::set_remote_config(
+                    &guard,
+                    &s,
+                    &t,
+                    &crm_core::foundation::utc_now_iso(),
+                );
+            }
+            (s, t)
+        }
+        _ => {
+            let guard = db.lock().ok()?;
+            sync_client::remote_config(&guard).ok().flatten()?
+        }
+    };
+    let interval_secs = std::env::var("CRM_SYNC_INTERVAL_SECS")
+        .ok()
+        .and_then(|v| v.parse::<u64>().ok())
+        .unwrap_or(30);
+    Some(SyncService {
+        db: db.clone(),
+        actor: actor.clone(),
+        transport: HttpSyncTransport {
+            base: server,
+            token,
+        },
+        interval_secs,
+    })
+}
+
+fn spawn_sync_loop(service: Arc<SyncService>) {
+    if service.interval_secs == 0 {
+        return;
+    }
+    std::thread::spawn(move || loop {
+        match service.run_once() {
+            Ok(report) if !report.ok() => eprintln!("后台同步完成但有问题：{:?}", report.errors),
+            Ok(_) => {}
+            Err(e) => eprintln!("后台同步失败：{e}"),
+        }
+        std::thread::sleep(std::time::Duration::from_secs(service.interval_secs));
+    });
+}
+
+/// 桌面本地路由：立即同步一次，供 UI/脚本触发（无配置时返回 409）。
+async fn sync_run(
+    state: axum::extract::State<Option<Arc<SyncService>>>,
+) -> Result<axum::Json<Value>, (axum::http::StatusCode, String)> {
+    let service: Option<Arc<SyncService>> = (*state).clone();
+    let Some(service) = service else {
+        return Err((
+            axum::http::StatusCode::CONFLICT,
+            "未配置远端同步：设置 CRM_SYNC_SERVER / CRM_SYNC_TOKEN".into(),
+        ));
+    };
+    match tokio::task::spawn_blocking(move || service.run_once()).await {
+        Ok(Ok(report)) => Ok(axum::Json(
+            serde_json::to_value(&report).unwrap_or_else(|_| json!({})),
+        )),
+        Ok(Err(e)) => Err((axum::http::StatusCode::INTERNAL_SERVER_ERROR, e)),
+        Err(e) => Err((
+            axum::http::StatusCode::INTERNAL_SERVER_ERROR,
+            format!("同步任务失败：{e}"),
+        )),
+    }
+}
+
 fn default_db_path() -> PathBuf {
     if let Ok(path) = std::env::var("CRM_DB") {
         return PathBuf::from(path);
@@ -620,6 +805,7 @@ struct Boot {
     first_run_url: Option<String>,
     tray_db: Arc<Mutex<Db>>,
     tray_actor: Actor,
+    sync_service: Option<Arc<SyncService>>,
 }
 
 /// 桌面本地优先：在进程内启动与 server 同一套 axum 路由 + 本地 SQLCipher 库，
@@ -650,11 +836,17 @@ fn start_local_server(app: &AppHandle) -> Result<Boot, String> {
         Arc::new(crm_core::SystemClock),
     );
     let tray_db = state.db.clone();
+    let sync_service = sync_service_from_config(&tray_db, &actor).map(Arc::new);
 
     let dist = web_dist_dir(app)?;
     let index = dist.join("index.html");
     #[allow(unused_mut)]
     let mut app_router = crm_server::router(state);
+    app_router = app_router.merge(
+        axum::Router::new()
+            .route("/sync/run", axum::routing::post(sync_run))
+            .with_state(sync_service.clone()),
+    );
     #[cfg(debug_assertions)]
     if std::env::var("CRM_DEV_EVAL").ok().as_deref() == Some("1") {
         app_router = app_router.route("/dev/eval", axum::routing::post(dev_eval));
@@ -706,6 +898,7 @@ fn start_local_server(app: &AppHandle) -> Result<Boot, String> {
         first_run_url,
         tray_db,
         tray_actor: actor,
+        sync_service,
     })
 }
 
@@ -752,13 +945,20 @@ fn toggle_window(app: &AppHandle) {
     }
 }
 
-fn build_tray(app: &AppHandle, db: Arc<Mutex<Db>>, actor: Actor) -> tauri::Result<()> {
+fn build_tray(
+    app: &AppHandle,
+    db: Arc<Mutex<Db>>,
+    actor: Actor,
+    sync_service: Option<Arc<SyncService>>,
+) -> tauri::Result<()> {
     let toggle = MenuItemBuilder::with_id("toggle-window", "显示 / 隐藏主窗口").build(app)?;
+    let sync_now = MenuItemBuilder::with_id("sync-now", "立即同步").build(app)?;
     let status: MenuItem<_> =
         MenuItemBuilder::with_id("sync-status", sync_status_text(&db, &actor)).build(app)?;
     let quit = MenuItemBuilder::with_id("quit", "退出 CRM-Car").build(app)?;
     let menu = MenuBuilder::new(app)
         .item(&toggle)
+        .item(&sync_now)
         .item(&status)
         .separator()
         .item(&quit)
@@ -785,8 +985,26 @@ fn build_tray(app: &AppHandle, db: Arc<Mutex<Db>>, actor: Actor) -> tauri::Resul
     let status_for_menu = status.clone();
     let db_for_menu = db.clone();
     let actor_for_menu = actor.clone();
+    let service_for_menu = sync_service.clone();
     tray.on_menu_event(move |app, event| match event.id().as_ref() {
         "toggle-window" => toggle_window(app),
+        "sync-now" => match &service_for_menu {
+            Some(service) => {
+                let service = service.clone();
+                let _ = status_for_menu.set_text("同步状态：正在同步…");
+                std::thread::spawn(move || match service.run_once() {
+                    Ok(report) if !report.ok() => {
+                        eprintln!("手动同步完成但有问题：{:?}", report.errors)
+                    }
+                    Ok(_) => {}
+                    Err(e) => eprintln!("手动同步失败：{e}"),
+                });
+            }
+            None => {
+                let _ = status_for_menu
+                    .set_text("同步状态：未配置远端（CRM_SYNC_SERVER / CRM_SYNC_TOKEN）");
+            }
+        },
         "sync-status" => {
             let text = sync_status_text(&db_for_menu, &actor_for_menu);
             let _ = status_for_menu.set_text(text);
@@ -819,7 +1037,21 @@ pub fn run() {
                 .resizable(true)
                 .initialization_script(&script)
                 .build()?;
-            build_tray(app.handle(), boot.tray_db, boot.tray_actor)?;
+            let sync_service = boot.sync_service.clone();
+            // 无图形托盘宿主/沙箱（如自动化验收）可显式关闭托盘；默认仍创建。
+            if std::env::var("CRM_DISABLE_TRAY").ok().as_deref() == Some("1") {
+                eprintln!("CRM_DISABLE_TRAY=1：跳过托盘创建");
+            } else {
+                build_tray(
+                    app.handle(),
+                    boot.tray_db,
+                    boot.tray_actor,
+                    sync_service.clone(),
+                )?;
+            }
+            if let Some(service) = sync_service {
+                spawn_sync_loop(service);
+            }
             if let Some(first_url) = boot.first_run_url {
                 let parsed: tauri::Url = first_url
                     .parse()

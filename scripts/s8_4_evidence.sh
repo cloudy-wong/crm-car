@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# S8.4-A/C 门禁：测试 + 静态审计 + 报告自检 + 桌面/安装证据汇总。
+# S8.4 门禁（A/C/B）：测试 + 静态审计 + 报告自检 + 双实例/桌面同步 + 安装证据汇总。
 # 用法：bash scripts/s8_4_evidence.sh
 # 说明：本脚本不重新执行 tauri build（耗时且依赖网络/发行版工具）；若产物存在则校验并记录。
 set -uo pipefail
@@ -26,7 +26,7 @@ run_log() {
   return 0
 }
 
-say "# S8.4-A/C 门禁 $(date -Iseconds)"
+say "# S8.4-A/C/B 门禁 $(date -Iseconds)"
 say "commit $(git rev-parse --short HEAD 2>/dev/null || echo unknown)"
 
 section "1. verify.py 自检 + 报告自检"
@@ -103,9 +103,38 @@ if [ -f "$KEYRING_LOG" ]; then
   grep -E "First|首次|重启|清理|label =" "$KEYRING_LOG" | head -8 | tee -a "$OUT" || true
 fi
 
-section "9. 汇总"
+section "9. S8.4-B 同步：集成用例 + 真实 TCP 双实例"
+run_log s84_sync_core cargo test -p crm-core --test s8_4_sync
+grep -E "^test |^test result:" target/s8_4/s84_sync_core.log | tee -a "$OUT"
+say "\$ bash scripts/s8_4_sync.sh"
+bash scripts/s8_4_sync.sh > target/s8_4/s84_sync_e2e.log 2>&1
+code=$?
+grep -E "^(PASS|FAIL)|S84-SYNC-SUMMARY" target/s8_4/s84_sync_e2e.log | tee -a "$OUT"
+say "[exit=$code] log=target/s8_4/s84_sync_e2e.log"
+[ "$code" -eq 0 ] || FAIL=1
+say "\$ bash scripts/s8_dual_sync.sh（S8 回归，默认 pull 语义不变）"
+bash scripts/s8_dual_sync.sh > target/s8_4/s8_dual_sync.log 2>&1
+code=$?
+grep -E "^(PASS|FAIL)|DUAL-END-SUMMARY" target/s8_4/s8_dual_sync.log | tee -a "$OUT"
+say "[exit=$code] log=target/s8_4/s8_dual_sync.log"
+[ "$code" -eq 0 ] || FAIL=1
+
+section "10. S8.4-B 桌面真实进程自动同步"
+if [ -x desktop/src-tauri/target/debug/crm-desktop ] && [ -n "${WAYLAND_DISPLAY:-}${DISPLAY:-}" ]; then
+  say "\$ bash scripts/s8_4_desktop_sync.sh"
+  bash scripts/s8_4_desktop_sync.sh > target/s8_4/s84_desktop_sync.log 2>&1
+  code=$?
+  grep -E "^(PASS|FAIL)|S84-DESKTOP-SUMMARY" target/s8_4/s84_desktop_sync.log | tee -a "$OUT"
+  say "[exit=$code] log=target/s8_4/s84_desktop_sync.log"
+  [ "$code" -eq 0 ] || FAIL=1
+else
+  say "未执行：缺 desktop 二进制或无图形会话（二进制/显示环境）"
+  FAIL=1
+fi
+
+section "11. 汇总"
 if [ "$FAIL" -eq 0 ]; then
-  say "S8.4 门禁：PASS（各步骤 exit=0；产物/手测证据见上）"
+  say "S8.4 门禁：PASS（各步骤 exit=0；A/C/B 产物与证据见上）"
 else
   say "S8.4 门禁：FAIL（见上）"
 fi

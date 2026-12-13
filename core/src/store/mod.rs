@@ -6,6 +6,7 @@
 pub mod accounts;
 pub mod custom;
 pub mod opps;
+pub mod sync_apply;
 
 pub use crate::models::{AuditAction, AuditResult};
 pub use accounts::*;
@@ -29,6 +30,11 @@ pub const MIGRATIONS: &[(&str, &str, &str)] = &[
         "0002_triggers",
         include_str!("../../../migrations/0002_triggers.sql"),
         include_str!("../../../migrations/0002_triggers.down.sql"),
+    ),
+    (
+        "0003_sync_client",
+        include_str!("../../../migrations/0003_sync_client.sql"),
+        include_str!("../../../migrations/0003_sync_client.down.sql"),
     ),
 ];
 

@@ -5,7 +5,7 @@
 
 use crate::foundation::{AppError, Result};
 use crate::store::Db;
-use chrono::{DateTime, Utc};
+use chrono::{DateTime, Timelike, Utc};
 use rusqlite::Connection;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
@@ -146,7 +146,7 @@ pub fn restore_to_path(
     Ok(actual)
 }
 
-/// 定时备份结果：`kind` 为 `daily`（每日全量）或 `hourly`（每小时快照）。
+/// 定时备份结果：`kind` 为 `daily`（每日全量）、`hourly`（每小时快照）或 `slot`（自定义分钟槽快照）。
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct ScheduledBackup {
     pub kind: String,
@@ -158,14 +158,7 @@ pub struct ScheduledBackup {
     pub pruned: Vec<String>,
 }
 
-/// 备份调度的一步（cron/systemd timer 每小时调用一次）：
-/// - 当日还没有 `daily/crm-YYYYMMDD.db` 时，先做**每日全量**；
-/// - 否则为该小时 `hourly/crm-YYYYMMDDTHH.db` 做**每小时快照**（全量副本，非页级增量）；
-/// - 同一小时重复执行会校验已有文件并跳过（幂等）；
-/// - 只清理本函数命名规则下的文件，保留最近 `daily_keep` / `hourly_keep` 份。
-///
-/// 时间一律用 UTC 命名，避免时区/夏令时歧义。RPO 由调度频率决定：小时任务正常时 ≤1h，
-/// 只跑每日全量时 ≤24h；未实现 15 分钟级增量，不宣称该指标。
+/// 默认每小时备份（兼容旧调用）。
 pub fn scheduled_tick(
     db: &Db,
     root: &Path,
@@ -173,18 +166,48 @@ pub fn scheduled_tick(
     daily_keep: usize,
     hourly_keep: usize,
 ) -> Result<ScheduledBackup> {
-    if daily_keep == 0 || hourly_keep == 0 {
+    scheduled_slot_tick(db, root, now, daily_keep, hourly_keep, 60)
+}
+
+/// 备份调度的一步（cron/systemd timer 每个 slot 调用一次）：
+/// - 当日还没有 `daily/crm-YYYYMMDD.db` 时，先做**每日全量**；
+/// - 否则为当前 slot 生成 `hourly/`（60 分钟）或 `slots/`（15 分钟等）快照；
+/// - 同一小时重复执行会校验已有文件并跳过（幂等）；
+/// - 只清理本函数命名规则下的文件，保留最近 `daily_keep` / `slots_keep` 份。
+///
+/// 时间一律用 UTC 命名，避免时区/夏令时歧义。`slot_minutes` 必须是 60 的约数（1–60）。
+/// 快照是**全量副本**，不是页级增量；RPO 由调度频率决定（15 分钟槽正常时 ≤15min）。
+pub fn scheduled_slot_tick(
+    db: &Db,
+    root: &Path,
+    now: DateTime<Utc>,
+    daily_keep: usize,
+    slots_keep: usize,
+    slot_minutes: u32,
+) -> Result<ScheduledBackup> {
+    if daily_keep == 0 || slots_keep == 0 {
         return Err(AppError::validation("保留份数必须 ≥1"));
     }
+    if slot_minutes == 0 || slot_minutes > 60 || 60 % slot_minutes != 0 {
+        return Err(AppError::validation("slot_minutes 必须是 1–60 且整除 60"));
+    }
     let daily_dir = root.join("daily");
-    let hourly_dir = root.join("hourly");
+    let (slot_dir, slot_name) = if slot_minutes == 60 {
+        (root.join("hourly"), now.format("%Y%m%dT%H").to_string())
+    } else {
+        let minute = (now.minute() / slot_minutes) * slot_minutes;
+        (
+            root.join("slots"),
+            format!("{}{:02}", now.format("%Y%m%dT%H"), minute),
+        )
+    };
     std::fs::create_dir_all(&daily_dir)
         .map_err(|e| AppError::internal(format!("创建每日备份目录失败：{e}")))?;
-    std::fs::create_dir_all(&hourly_dir)
-        .map_err(|e| AppError::internal(format!("创建每小时备份目录失败：{e}")))?;
+    std::fs::create_dir_all(&slot_dir)
+        .map_err(|e| AppError::internal(format!("创建 slot 备份目录失败：{e}")))?;
 
     let daily = daily_dir.join(format!("crm-{}.db", now.format("%Y%m%d")));
-    let hourly = hourly_dir.join(format!("crm-{}.db", now.format("%Y%m%dT%H")));
+    let slot = slot_dir.join(format!("crm-{slot_name}.db"));
 
     if !daily.exists() {
         let manifest = backup_to(db, &daily)?;
@@ -198,22 +221,22 @@ pub fn scheduled_tick(
         });
     }
 
-    if hourly.exists() {
-        let manifest = verify_backup(&hourly, db.key())?;
+    if slot.exists() {
+        let manifest = verify_backup(&slot, db.key())?;
         return Ok(ScheduledBackup {
-            kind: "hourly".into(),
-            path: hourly.display().to_string(),
+            kind: if slot_minutes == 60 { "hourly" } else { "slot" }.into(),
+            path: slot.display().to_string(),
             manifest,
             skipped: true,
             pruned: vec![],
         });
     }
 
-    let manifest = backup_to(db, &hourly)?;
-    let pruned = prune_backup_dir(&hourly_dir, hourly_keep, &hourly)?;
+    let manifest = backup_to(db, &slot)?;
+    let pruned = prune_backup_dir(&slot_dir, slots_keep, &slot)?;
     Ok(ScheduledBackup {
-        kind: "hourly".into(),
-        path: hourly.display().to_string(),
+        kind: if slot_minutes == 60 { "hourly" } else { "slot" }.into(),
+        path: slot.display().to_string(),
         manifest,
         skipped: false,
         pruned,

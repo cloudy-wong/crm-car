@@ -302,7 +302,19 @@ function AccountsPage({ api, locale, drill }: { api: ApiClient; locale: Locale; 
         </tbody>
       </table>
       {rows.length === 0 && <p>{t(locale, "accounts.empty")}</p>}
-      {selected && <AccountDetail api={api} account={selected} locale={locale} onClose={() => setSelected(null)} />}
+      {selected && (
+        <AccountDetail
+          key={selected.id}
+          api={api}
+          account={selected}
+          locale={locale}
+          onClose={() => setSelected(null)}
+          onSaved={(updated) => {
+            setSelected(sanitizeAccount(updated, role));
+            load(search);
+          }}
+        />
+      )}
       <ViewEditor api={api} locale={locale} onSaved={() => { loadViews(); load(search); }} />
     </section>
   );
@@ -447,17 +459,64 @@ function NewAccountForm({ api, locale, onCreated }: { api: ApiClient; locale: Lo
   );
 }
 
-function AccountDetail({ api, account, locale, onClose }: { api: ApiClient; account: Account; locale: Locale; onClose: () => void }) {
+function AccountDetail({
+  api,
+  account,
+  locale,
+  onClose,
+  onSaved,
+}: {
+  api: ApiClient;
+  account: Account;
+  locale: Locale;
+  onClose: () => void;
+  onSaved?: (updated: Account) => void;
+}) {
   const [attachments, setAttachments] = useState<AttachmentMeta[]>([]);
   const [internal, setInternal] = useState(false);
+  const [name, setName] = useState(account.name);
+  const [phone, setPhone] = useState(account.phone ?? "");
+  const [industry, setIndustry] = useState(account.industry ?? "");
+  const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
   const load = useCallback(() => {
     api.listAttachments("account", account.id).then(setAttachments).catch((e) => setError(String(e)));
   }, [api, account.id]);
   useEffect(load, [load]);
+  const save = async () => {
+    setError("");
+    setSaving(true);
+    try {
+      const updated = await api.updateAccount(
+        account.id,
+        { name, phone: phone || null, industry: industry || null },
+        account.row_version,
+      );
+      onSaved?.(updated);
+    } catch (e) {
+      setError(e instanceof ApiError ? e.message : String(e));
+    } finally {
+      setSaving(false);
+    }
+  };
   return (
     <div className="drawer">
       <h3>{t(locale, "accounts.detail")}</h3>
+      <label>
+        {t(locale, "accounts.name")}
+        <input value={name} onChange={(e) => setName(e.target.value)} />
+      </label>
+      <label>
+        {t(locale, "accounts.phone")}
+        <input value={phone} onChange={(e) => setPhone(e.target.value)} />
+      </label>
+      <label>
+        {t(locale, "accounts.industry")}
+        <input value={industry} onChange={(e) => setIndustry(e.target.value)} />
+      </label>
+      <button disabled={saving} onClick={() => void save()}>
+        {t(locale, "accounts.save")}
+      </button>
       <pre>{JSON.stringify(account, null, 2)}</pre>
       <h4>{t(locale, "attachments.title")}</h4>
       <div className="toolbar">

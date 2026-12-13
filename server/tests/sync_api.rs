@@ -20,6 +20,161 @@ async fn test_s8_2_sync_status_uses_injected_clock() {
 }
 
 #[tokio::test]
+async fn test_s8_3_stale_delete_conflict_and_resolution() {
+    let ctx = Ctx::new();
+    let rep = ctx.actors.rep.clone();
+    let account = ctx.account(&rep, "删除冲突客户", AccountStatus::Active);
+    let rv: i64 = {
+        let db = ctx.state.db.lock().unwrap();
+        db.conn()
+            .query_row(
+                "SELECT row_version FROM account WHERE id=?1",
+                [account.as_str()],
+                |r| r.get(0),
+            )
+            .unwrap()
+    };
+    let token = ctx.token("admin").await;
+
+    // 另一设备先更新，服务端 rv+1。
+    let update = json!({
+        "change_id": Id::new().as_str(),
+        "entity": "account",
+        "entity_id": account.as_str(),
+        "op": "upsert",
+        "base_row_version": rv,
+        "fields": {"name": "更新后的客户"},
+        "base_fields": {"name": "删除冲突客户"}
+    });
+    let (status, pushed) = ctx
+        .json(
+            Method::POST,
+            "/sync/changes",
+            &token,
+            Some(json!({"changes": [update]})),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{pushed}");
+    assert_eq!(pushed["results"][0]["status"], "applied");
+
+    // 旧客户端基于 rv 删除：必须进 conflict，而不是直接覆盖。
+    let delete = json!({
+        "change_id": Id::new().as_str(),
+        "entity": "account",
+        "entity_id": account.as_str(),
+        "op": "delete",
+        "base_row_version": rv,
+        "fields": {},
+        "base_fields": {},
+        "deleted_at": ctx.actors.now
+    });
+    let (status, pushed) = ctx
+        .json(
+            Method::POST,
+            "/sync/changes",
+            &token,
+            Some(json!({"changes": [delete]})),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{pushed}");
+    assert_eq!(pushed["results"][0]["status"], "conflict");
+    assert_eq!(pushed["results"][0]["conflict_fields"][0], "deleted_at");
+
+    let (_, list) = ctx.json(Method::GET, "/conflicts", &token, None).await;
+    let conflict = list["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|c| c["entity_id"] == account.as_str())
+        .unwrap()
+        .clone();
+    let conflict_id = conflict["id"].as_str().unwrap().to_string();
+
+    // 保留服务端：记录保持未删除。
+    let (status, _) = ctx
+        .json(
+            Method::POST,
+            &format!("/conflicts/{conflict_id}/resolve"),
+            &token,
+            Some(json!({"resolution": "server"})),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK);
+    let deleted: Option<String> = {
+        let db = ctx.state.db.lock().unwrap();
+        db.conn()
+            .query_row(
+                "SELECT deleted_at FROM account WHERE id=?1",
+                [account.as_str()],
+                |r| r.get(0),
+            )
+            .unwrap()
+    };
+    assert!(deleted.is_none(), "保留服务端不得删除");
+
+    // 再来一次并选择客户端：执行墓碑删除并写 op=delete。
+    let delete2 = json!({
+        "change_id": Id::new().as_str(),
+        "entity": "account",
+        "entity_id": account.as_str(),
+        "op": "delete",
+        "base_row_version": rv,
+        "fields": {},
+        "base_fields": {},
+        "deleted_at": ctx.actors.now
+    });
+    let (_, pushed2) = ctx
+        .json(
+            Method::POST,
+            "/sync/changes",
+            &token,
+            Some(json!({"changes": [delete2]})),
+        )
+        .await;
+    assert_eq!(pushed2["results"][0]["status"], "conflict");
+    let (_, list2) = ctx.json(Method::GET, "/conflicts", &token, None).await;
+    let conflict2 = list2["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|c| c["entity_id"] == account.as_str())
+        .unwrap()
+        .clone();
+    let id2 = conflict2["id"].as_str().unwrap().to_string();
+    let (status, _) = ctx
+        .json(
+            Method::POST,
+            &format!("/conflicts/{id2}/resolve"),
+            &token,
+            Some(json!({"resolution": "client"})),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "删除裁决应成功");
+    let (deleted2, deletes): (Option<String>, i64) = {
+        let db = ctx.state.db.lock().unwrap();
+        let deleted2 = db
+            .conn()
+            .query_row(
+                "SELECT deleted_at FROM account WHERE id=?1",
+                [account.as_str()],
+                |r| r.get(0),
+            )
+            .unwrap();
+        let deletes = db
+            .conn()
+            .query_row(
+                "SELECT COUNT(*) FROM change_log WHERE op='delete' AND entity_id=?1",
+                [account.as_str()],
+                |r| r.get(0),
+            )
+            .unwrap();
+        (deleted2, deletes)
+    };
+    assert!(deleted2.is_some(), "选择客户端必须写墓碑");
+    assert_eq!(deletes, 1, "删除裁决必须写一条 op=delete");
+}
+
+#[tokio::test]
 async fn test_sync_device_registration_and_bidirectional() {
     let ctx = Ctx::new();
     let rep = ctx.actors.rep.clone();

@@ -1,0 +1,136 @@
+# S8.3 门禁 2026-12-13T15:13:25+08:00
+commit f797352
+
+## 1. 定向测试（Clock / 备份 / 密钥来源）
+610 | pub(crate) fn map_common(
+    |               ^^^^^^^^^^
+    |
+    = note: `#[warn(dead_code)]` (part of `#[warn(unused)]`) on by default
+
+
+running 7 tests
+.......
+test result: ok. 7 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.42s
+
+
+
+running 4 tests
+....
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.08s
+
+261 |                     Some(m) if actor.role == RoleCode::Viewer => "********".to_string(),
+    |                          ^ help: if this is intentional, prefix it with an underscore: `_m`
+
+
+running 3 tests
+...
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+  |
+  = note: `#[warn(unused_imports)]` (part of `#[warn(unused)]`) on by default
+
+
+running 5 tests
+.....
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 9.76s
+
+
+## 2. 真实 Chromium（Blink）PNG 导出
+
+  target/s8_3/charts.js  8.5kb
+
+⚡ Done in 19ms
+{"ok":true,"engine":"Chrome/159.0.8154.58","out":"deliverables/evidence/png/chart-export.png","bytes":10118,"width":720,"height":360,"pngSignature":"PNG"}
+deliverables/evidence/png/chart-export.png: PNG image data, 720 x 360, 8-bit/color RGBA, non-interlaced
+{'size': (720, 360), 'non_white_pixels': 55373}
+
+## 3. 备份 tick / RPO / RTO
+warning: unused imports: `Locale`, `format_date`, and `parse_date`
+ --> core/src/store/accounts.rs:2:25
+  |
+2 | use crate::foundation::{format_date, parse_date, Id, Locale, Result};
+  |                         ^^^^^^^^^^^  ^^^^^^^^^^      ^^^^^^
+  |
+  = note: `#[warn(unused_imports)]` (part of `#[warn(unused)]`) on by default
+
+warning: function `map_common` is never used
+   --> core/src/store/mod.rs:610:15
+    |
+610 | pub(crate) fn map_common(
+    |               ^^^^^^^^^^
+    |
+    = note: `#[warn(dead_code)]` (part of `#[warn(unused)]`) on by default
+
+warning: unused import: `rusqlite::params`
+ --> server/src/export.rs:5:5
+  |
+5 | use rusqlite::params;
+  |     ^^^^^^^^^^^^^^^^
+  |
+  = note: `#[warn(unused_imports)]` (part of `#[warn(unused)]`) on by default
+
+warning: unused import: `Arc`
+  --> server/src/http.rs:17:17
+   |
+17 | use std::sync::{Arc, MutexGuard};
+   |                 ^^^
+
+warning: variable does not need to be mutable
+   --> server/src/auth.rs:332:9
+    |
+332 |     let mut db = state.db.lock().expect("db lock");
+    |         ----^^
+    |         |
+    |         help: remove this `mut`
+    |
+    = note: `#[warn(unused_mut)]` (part of `#[warn(unused)]`) on by default
+
+warning: unused variable: `device_id`
+   --> server/src/auth.rs:341:36
+    |
+341 |     let Some((session_id, user_id, device_id, expires, revoked)) = found else {
+    |                                    ^^^^^^^^^ help: if this is intentional, prefix it with an underscore: `_device_id`
+    |
+    = note: `#[warn(unused_variables)]` (part of `#[warn(unused)]`) on by default
+
+warning: unused variable: `m`
+   --> server/src/export.rs:261:26
+    |
+261 |                     Some(m) if actor.role == RoleCode::Viewer => "********".to_string(),
+    |                          ^ help: if this is intentional, prefix it with an underscore: `_m`
+
+drill db=data/crm-bench.db（性能库 15 万客户/20 万联系人/30 万商机）
+{"command":"tick","db":"data/crm-bench.db","ok":true,"result":{"kind":"daily","manifest":{"audit_latest_at":"2026-12-12T23:26:23Z","audit_seq":64,"change_log_seq":60,"schema_version":2,"tables":{"account":150000,"activity":200000,"attachment":0,"audit_log":64,"background_job":0,"cache_epoch":2,"change_log":60,"conflict":0,"contact":200000,"contract":0,"contract_line":0,"custom_field_def":0,"custom_field_value":0,"device":0,"fx_rate":0,"import_batch":2,"import_row_error":0,"merge_log":0,"metric_cache":0,"notification":0,"opportunity":300000,"password_history":0,"product":0,"role":5,"saved_view":0,"session":0,"settings":0,"stage_history":0,"storage_usage":1,"sync_applied":0,"tag":0,"tag_link":0,"task":0,"team":3,"user":1}},"path":"target/s8_3/drill/daily/crm-20260601.db","pruned":[],"skipped":false},"root":"target/s8_3/drill"}
+{"command":"tick","db":"data/crm-bench.db","ok":true,"result":{"kind":"hourly","manifest":{"audit_latest_at":"2026-12-12T23:26:23Z","audit_seq":64,"change_log_seq":60,"schema_version":2,"tables":{"account":150000,"activity":200000,"attachment":0,"audit_log":64,"background_job":0,"cache_epoch":2,"change_log":60,"conflict":0,"contact":200000,"contract":0,"contract_line":0,"custom_field_def":0,"custom_field_value":0,"device":0,"fx_rate":0,"import_batch":2,"import_row_error":0,"merge_log":0,"metric_cache":0,"notification":0,"opportunity":300000,"password_history":0,"product":0,"role":5,"saved_view":0,"session":0,"settings":0,"stage_history":0,"storage_usage":1,"sync_applied":0,"tag":0,"tag_link":0,"task":0,"team":3,"user":1}},"path":"target/s8_3/drill/hourly/crm-20260601T01.db","pruned":[],"skipped":false},"root":"target/s8_3/drill"}
+{"command":"tick","db":"data/crm-bench.db","ok":true,"result":{"kind":"hourly","manifest":{"audit_latest_at":"2026-12-12T23:26:23Z","audit_seq":64,"change_log_seq":60,"schema_version":2,"tables":{"account":150000,"activity":200000,"attachment":0,"audit_log":64,"background_job":0,"cache_epoch":2,"change_log":60,"conflict":0,"contact":200000,"contract":0,"contract_line":0,"custom_field_def":0,"custom_field_value":0,"device":0,"fx_rate":0,"import_batch":2,"import_row_error":0,"merge_log":0,"metric_cache":0,"notification":0,"opportunity":300000,"password_history":0,"product":0,"role":5,"saved_view":0,"session":0,"settings":0,"stage_history":0,"storage_usage":1,"sync_applied":0,"tag":0,"tag_link":0,"task":0,"team":3,"user":1}},"path":"target/s8_3/drill/hourly/crm-20260601T01.db","pruned":[],"skipped":true},"root":"target/s8_3/drill"}
+RPO：15 分钟 slot 任务正常时 ≤15min；每小时任务 ≤1h；每日全量 ≤24h
+target/s8_3/drill/daily:
+总计 385248
+drwxr-xr-x 1 Cloudy Cloudy         0 12月13日 15:15 .
+drwxr-xr-x 1 Cloudy Cloudy         0 12月13日 15:14 ..
+-rw-r--r-- 1 Cloudy Cloudy 394493952 12月13日 15:15 crm-20260601.db
+
+target/s8_3/drill/hourly:
+总计 385248
+drwxr-xr-x 1 Cloudy Cloudy         0 12月13日 15:15 .
+drwxr-xr-x 1 Cloudy Cloudy         0 12月13日 15:14 ..
+-rw-r--r-- 1 Cloudy Cloudy 394493952 12月13日 15:15 crm-20260601T01.db
+{"command":"tick","db":"data/crm-bench.db","ok":true,"result":{"kind":"daily","manifest":{"audit_latest_at":"2026-12-12T23:26:23Z","audit_seq":64,"change_log_seq":60,"schema_version":2,"tables":{"account":150000,"activity":200000,"attachment":0,"audit_log":64,"background_job":0,"cache_epoch":2,"change_log":60,"conflict":0,"contact":200000,"contract":0,"contract_line":0,"custom_field_def":0,"custom_field_value":0,"device":0,"fx_rate":0,"import_batch":2,"import_row_error":0,"merge_log":0,"metric_cache":0,"notification":0,"opportunity":300000,"password_history":0,"product":0,"role":5,"saved_view":0,"session":0,"settings":0,"stage_history":0,"storage_usage":1,"sync_applied":0,"tag":0,"tag_link":0,"task":0,"team":3,"user":1}},"path":"target/s8_3/drill15/daily/crm-20260601.db","pruned":[],"skipped":false},"root":"target/s8_3/drill15"}
+{"command":"tick","db":"data/crm-bench.db","ok":true,"result":{"kind":"slot","manifest":{"audit_latest_at":"2026-12-12T23:26:23Z","audit_seq":64,"change_log_seq":60,"schema_version":2,"tables":{"account":150000,"activity":200000,"attachment":0,"audit_log":64,"background_job":0,"cache_epoch":2,"change_log":60,"conflict":0,"contact":200000,"contract":0,"contract_line":0,"custom_field_def":0,"custom_field_value":0,"device":0,"fx_rate":0,"import_batch":2,"import_row_error":0,"merge_log":0,"metric_cache":0,"notification":0,"opportunity":300000,"password_history":0,"product":0,"role":5,"saved_view":0,"session":0,"settings":0,"stage_history":0,"storage_usage":1,"sync_applied":0,"tag":0,"tag_link":0,"task":0,"team":3,"user":1}},"path":"target/s8_3/drill15/slots/crm-20260601T0015.db","pruned":[],"skipped":false},"root":"target/s8_3/drill15"}
+{"command":"tick","db":"data/crm-bench.db","ok":true,"result":{"kind":"slot","manifest":{"audit_latest_at":"2026-12-12T23:26:23Z","audit_seq":64,"change_log_seq":60,"schema_version":2,"tables":{"account":150000,"activity":200000,"attachment":0,"audit_log":64,"background_job":0,"cache_epoch":2,"change_log":60,"conflict":0,"contact":200000,"contract":0,"contract_line":0,"custom_field_def":0,"custom_field_value":0,"device":0,"fx_rate":0,"import_batch":2,"import_row_error":0,"merge_log":0,"metric_cache":0,"notification":0,"opportunity":300000,"password_history":0,"product":0,"role":5,"saved_view":0,"session":0,"settings":0,"stage_history":0,"storage_usage":1,"sync_applied":0,"tag":0,"tag_link":0,"task":0,"team":3,"user":1}},"path":"target/s8_3/drill15/slots/crm-20260601T0015.db","pruned":[],"skipped":true},"root":"target/s8_3/drill15"}
+总计 385248
+drwxr-xr-x 1 Cloudy Cloudy         0 12月13日 15:15 .
+drwxr-xr-x 1 Cloudy Cloudy         0 12月13日 15:15 ..
+-rw-r--r-- 1 Cloudy Cloudy 394493952 12月13日 15:15 crm-20260601T0015.db
+## 4. 生产密钥路径（0600 key file）
+port_batch":2,"import_row_error":0,"merge_log":0,"metric_cache":0,"notification":0,"opportunity":300000,"password_history":0,"product":0,"role":5,"saved_view":0,"session":0,"settings":0,"stage_history":0,"storage_usage":1,"sync_applied":0,"tag":0,"tag_link":0,"task":0,"team":3,"user":1}},"ok":true}
+
+PASS：0644 key file 被拒绝（要求 0600/0400）
+
+## 5. 恢复演练（RTO）
+port_batch":2,"import_row_error":0,"merge_log":0,"metric_cache":0,"notification":0,"opportunity":300000,"password_history":0,"product":0,"role":5,"saved_view":0,"session":0,"settings":0,"stage_history":0,"storage_usage":1,"sync_applied":0,"tag":0,"tag_link":0,"task":0,"team":3,"user":1}},"ok":true}
+restore_ms=802
+RTO PASS：802ms < 4h（本次数据集：crm-bench.db）
+
+## 结论
+PASS：Clock 注入、0600/0400 密钥文件、每日全量+15 分钟/每小时快照、真实 Chromium PNG、恢复清单一致

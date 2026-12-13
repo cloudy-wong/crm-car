@@ -196,6 +196,57 @@ fn push_one(db: &mut Db, actor: &Actor, now: &str, change: &PushChange) -> Resul
         (Some((server, server_rv)), op) => {
             let base_rv = change.base_row_version.unwrap_or(0);
             if op == ChangeOp::Delete {
+                // 已删除：重复删除幂等，不再产生新版本或冲突。
+                if server
+                    .get("deleted_at")
+                    .map(|v| !v.is_null())
+                    .unwrap_or(false)
+                {
+                    return Ok(PushResult {
+                        change_id: change.change_id.clone(),
+                        status: PushStatus::Applied,
+                        row_version: server_rv,
+                        conflict_fields: vec![],
+                        reason: Some("实体已删除，删除幂等".into()),
+                    });
+                }
+                // 删除也参与乐观锁：base 版本与库中不一致（期间有人更新）时，
+                // 不再“最后写入的删除直接覆盖”，而是进 conflict 交给 UI 裁决，避免静默丢数据。
+                if change.base_row_version.is_none() || base_rv != server_rv {
+                    let conflict_id = Id::new();
+                    let conflict_fields = vec!["deleted_at".to_string()];
+                    let client_fields = json!({
+                        "deleted_at": change.deleted_at.clone().unwrap_or_else(|| now.to_string()),
+                        "row_version": base_rv,
+                    });
+                    db.conn().execute(
+                        "INSERT INTO conflict (id, entity, entity_id, server_row_version, client_row_version, client_change_id, server_fields, client_fields, conflict_fields, status, created_at)
+                         VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,'open',?10)",
+                        params![
+                            conflict_id.as_str(),
+                            change.entity,
+                            change.entity_id.as_str(),
+                            server_rv,
+                            base_rv,
+                            change.change_id.as_str(),
+                            serde_json::to_string(&server)?,
+                            serde_json::to_string(&client_fields)?,
+                            serde_json::to_string(&conflict_fields)?,
+                            now
+                        ],
+                    )?;
+                    return Ok(PushResult {
+                        change_id: change.change_id.clone(),
+                        status: PushStatus::Conflict,
+                        row_version: server_rv,
+                        conflict_fields,
+                        reason: Some(if change.base_row_version.is_none() {
+                            "删除缺少 base_row_version，需 UI 裁决（BR-07）".into()
+                        } else {
+                            "删除与更新冲突，需 UI 裁决（BR-07）".into()
+                        }),
+                    });
+                }
                 let (owner, tpath) = owner_team_path(db.conn(), &change.entity, &server)?;
                 let pending = write(
                     db,
@@ -932,6 +983,80 @@ pub fn resolve_conflict(
         serde_json::from_str(&conflict_fields_raw).unwrap_or_default();
     let table = table_for(&entity)
         .ok_or_else(|| crate::foundation::AppError::validation("冲突实体不支持"))?;
+    // 删除冲突：客户端快照带 deleted_at。裁决“保留客户端/勾选删除”时执行墓碑删除，
+    // 而不是把 deleted_at 当普通字段更新（否则 change_log 会记成 upsert）。
+    let delete_requested = conflict_fields.iter().any(|f| f == "deleted_at")
+        && match resolution {
+            "client" => client
+                .get("deleted_at")
+                .map(|v| !v.is_null())
+                .unwrap_or(false),
+            "fields" => chosen_fields
+                .as_ref()
+                .and_then(|m| m.get("deleted_at"))
+                .map(|v| !v.is_null())
+                .unwrap_or(false),
+            _ => false,
+        };
+    if delete_requested {
+        let owner_str = server
+            .get("owner_id")
+            .and_then(|v| v.as_str())
+            .unwrap_or("");
+        let owner = Id::from_str_checked(owner_str).unwrap_or_else(|_| actor.user_id.clone());
+        let path = team_of(db.conn(), &owner)
+            .and_then(|t| team_path(db.conn(), &t))
+            .unwrap_or_else(|_| "/".into());
+        let already_deleted = server
+            .get("deleted_at")
+            .map(|v| !v.is_null())
+            .unwrap_or(false);
+        if !already_deleted {
+            write(
+                db,
+                WriteCtx::new(actor, "M1", AuditAction::Delete, &entity, &entity_id)
+                    .at(now)
+                    .changes(changes_json(vec![("deleted_at", json!(null), json!(now))])),
+                'D',
+                Some(ScopeRecord {
+                    owner_id: &owner,
+                    team_path: &path,
+                }),
+                |tx| {
+                    tx.execute(
+                        &format!("UPDATE {table} SET deleted_at=?2, updated_at=?2, updated_by=?3, row_version=row_version+1 WHERE id=?1"),
+                        params![entity_id.as_str(), now, actor.user_id.as_str()],
+                    )?;
+                    append_change(
+                        tx,
+                        &entity,
+                        &entity_id,
+                        ChangeOp::Delete,
+                        server
+                            .get("row_version")
+                            .and_then(|v| v.as_i64())
+                            .unwrap_or(0)
+                            + 1,
+                        &json!({}),
+                        Some(now),
+                        &actor.device_id,
+                        now,
+                    )?;
+                    Ok(())
+                },
+            )?;
+        }
+        db.conn().execute(
+            "UPDATE conflict SET status='resolved', resolution=?2, resolved_by=?3, resolved_at=?4 WHERE id=?1",
+            params![
+                conflict_id.as_str(),
+                resolution,
+                actor.user_id.as_str(),
+                now
+            ],
+        )?;
+        return Ok(());
+    }
     let mut apply = Map::new();
     match resolution {
         "server" => {}

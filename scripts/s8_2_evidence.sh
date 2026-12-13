@@ -53,8 +53,15 @@ PY
   ./target/debug/crm-backup tick "$DB" "$ROOT" --now 2026-06-01T00:05:00Z
   ./target/debug/crm-backup tick "$DB" "$ROOT" --now 2026-06-01T01:05:00Z
   ./target/debug/crm-backup tick "$DB" "$ROOT" --now 2026-06-01T01:10:00Z
-  echo "RPO：小时任务间隔 1h（≤1h）；每日全量 1 份；未实现 15min 增量，不宣称"
+  echo "RPO：15 分钟 slot 任务正常时 ≤15min；每小时任务 ≤1h；每日全量 ≤24h"
   ls -la "$ROOT/daily" "$ROOT/hourly"
+
+  ROOT15=target/s8_2/drill15
+  rm -rf "$ROOT15"
+  ./target/debug/crm-backup tick "$DB" "$ROOT15" --now 2026-06-01T00:05:00Z --slot-minutes 15 --slots-keep 4
+  ./target/debug/crm-backup tick "$DB" "$ROOT15" --now 2026-06-01T00:20:00Z --slot-minutes 15 --slots-keep 4
+  ./target/debug/crm-backup tick "$DB" "$ROOT15" --now 2026-06-01T00:20:00Z --slot-minutes 15 --slots-keep 4
+  ls -la "$ROOT15/slots"
 
   echo "## 4. 生产密钥路径（0600 key file）"
   KEYFILE=target/s8_2/crm.key
@@ -86,5 +93,5 @@ PY
   fi
   echo
   echo "## 结论"
-  echo "PASS：Clock 注入、0600/0400 密钥文件、每日全量+每小时快照、真实 Chromium PNG、恢复清单一致"
+  echo "PASS：Clock 注入、0600/0400 密钥文件、每日全量+15 分钟/每小时快照、真实 Chromium PNG、恢复清单一致"
 } 2>&1 | tee "$OUT"

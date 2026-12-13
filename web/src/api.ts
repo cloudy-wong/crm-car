@@ -152,7 +152,10 @@ export class ApiClient {
   cachedRole: User["role"] | null = null;
   cachedScope: User["scope"] | null = null;
 
-  constructor(baseUrl = "http://127.0.0.1:8787", private fetcher: typeof fetch = fetch) {
+  constructor(
+    baseUrl = (globalThis as { __CRM_API_BASE__?: string }).__CRM_API_BASE__ ?? "http://127.0.0.1:8787",
+    private fetcher: typeof fetch = (input, init) => fetch(input, init),
+  ) {
     this.baseUrl = baseUrl.replace(/\/$/, "");
   }
 

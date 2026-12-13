@@ -1,9 +1,9 @@
 [Unit]
-Description=每小时执行 CRM-Car 备份
+Description=每 15 分钟执行 CRM-Car 备份
 Requires=crm-backup.service
 
 [Timer]
-OnCalendar=hourly
+OnCalendar=*:0/15
 Persistent=true
 RandomizedDelaySec=300
 AccuracySec=1min

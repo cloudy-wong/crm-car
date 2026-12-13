@@ -20,6 +20,10 @@ tauri = { version = "2", features = [] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 crm-core = { path = "../../core" }
+crm-server = { path = "../../server" }
+axum = { version = "0.7" }
+tokio = { version = "1", features = ["rt-multi-thread", "net"] }
+tower-http = { version = "0.6", features = ["cors", "fs"] }
 ureq = { version = "2", features = ["json"] }
 rusqlite = { version = "0.32", features = ["bundled-sqlcipher-vendored-openssl", "chrono", "serde_json"] }
 

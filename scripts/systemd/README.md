@@ -1,9 +1,11 @@
 # CRM-Car 备份定时任务
 
 `crm-backup tick` 是幂等的一步：当天还没有 `daily/crm-YYYYMMDD.db` 时做每日全量，
-否则做当前小时的 `hourly/crm-YYYYMMDDTHH.db` 快照；同一小时重复执行只校验并跳过。
-RPO 由触发频率决定：小时任务正常时 ≤1h；只跑每日全量时 ≤24h。**未实现 15 分钟级增量**，
-不要宣称该指标。
+否则做当前 slot 的快照（默认 `--slot-minutes 15` → `slots/crm-YYYYMMDDTHHMM.db`；
+`--slot-minutes 60` → `hourly/crm-YYYYMMDDTHH.db`）。同一 slot 重复执行只校验并跳过。
+RPO 由触发频率决定：15 分钟任务正常时 ≤15min；只跑每小时任务时 ≤1h；只跑每日全量时 ≤24h。
+**快照是全量副本，不是 SQLCipher 页级增量**；15 分钟频率的存储开销随库大小线性增长，
+96 份 ≈ 24 小时，请按库大小调整 `--slots-keep`。
 
 ## systemd（推荐）
 
@@ -24,7 +26,7 @@ systemctl list-timers crm-backup.timer
 ## cron（备选）
 
 ```cron
-5 * * * * crm /usr/local/bin/crm-backup tick /var/lib/crm/crm.db /var/lib/crm/backups --daily-keep 7 --hourly-keep 48
+*/15 * * * * crm /usr/local/bin/crm-backup tick /var/lib/crm/crm.db /var/lib/crm/backups --daily-keep 7 --slots-keep 96 --slot-minutes 15
 ```
 
 cron 的 `crm` 用户需能读 `/etc/crm/crm.key`（0600），并在需要时清空旧的 `CRM_KEY_HEX`。
@@ -32,7 +34,7 @@ cron 的 `crm` 用户需能读 `/etc/crm/crm.key`（0600），并在需要时清
 ## 恢复演练
 
 ```bash
-crm-backup verify /var/lib/crm/backups/hourly/crm-YYYYMMDDTHH.db
+crm-backup verify /var/lib/crm/backups/slots/crm-YYYYMMDDTHHMM.db
 crm-backup restore /var/lib/crm/backups/daily/crm-YYYYMMDD.db /tmp/crm-restored.db
 ```
 

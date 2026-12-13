@@ -223,3 +223,47 @@ fn test_s8_2_scheduled_retention_prunes_only_own_files() {
     assert!(root.join("hourly/crm-20260602T01.db").exists());
     assert!(!root.join("hourly/crm-20260601T01.db").exists());
 }
+
+#[test]
+fn test_s8_3_fifteen_minute_slots_and_idempotency() {
+    let (fx, dir) = make_fixture();
+    let root = dir.path().join("backups");
+    let daily = Utc.with_ymd_and_hms(2026, 6, 1, 0, 5, 0).unwrap();
+    backup::scheduled_slot_tick(&fx.db, &root, daily, 7, 2, 15).unwrap();
+
+    let at_0105 = Utc.with_ymd_and_hms(2026, 6, 1, 1, 5, 0).unwrap();
+    let first = backup::scheduled_slot_tick(&fx.db, &root, at_0105, 7, 2, 15).unwrap();
+    assert_eq!(first.kind, "slot");
+    assert!(
+        first.path.ends_with("slots/crm-20260601T0100.db"),
+        "{}",
+        first.path
+    );
+
+    let at_0110 = Utc.with_ymd_and_hms(2026, 6, 1, 1, 10, 0).unwrap();
+    let same = backup::scheduled_slot_tick(&fx.db, &root, at_0110, 7, 2, 15).unwrap();
+    assert!(same.skipped, "同一 15 分钟槽必须幂等");
+    assert_eq!(same.path, first.path);
+
+    let at_0120 = Utc.with_ymd_and_hms(2026, 6, 1, 1, 20, 0).unwrap();
+    let second = backup::scheduled_slot_tick(&fx.db, &root, at_0120, 7, 2, 15).unwrap();
+    assert!(
+        second.path.ends_with("slots/crm-20260601T0115.db"),
+        "{}",
+        second.path
+    );
+    assert_eq!(second.pruned.len(), 0, "保留 2 份时还不应清理");
+
+    let at_0135 = Utc.with_ymd_and_hms(2026, 6, 1, 1, 35, 0).unwrap();
+    let third = backup::scheduled_slot_tick(&fx.db, &root, at_0135, 7, 2, 15).unwrap();
+    assert_eq!(third.pruned.len(), 1, "保留 2 份应删除最旧 slot");
+    assert!(
+        third.path.ends_with("slots/crm-20260601T0130.db"),
+        "{}",
+        third.path
+    );
+    assert!(!root.join("slots/crm-20260601T0100.db").exists());
+
+    let err = backup::scheduled_slot_tick(&fx.db, &root, at_0135, 7, 2, 7).unwrap_err();
+    assert_eq!(err.code, crm_core::ErrorCode::Validation);
+}

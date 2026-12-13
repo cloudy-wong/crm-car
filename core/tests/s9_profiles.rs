@@ -507,7 +507,7 @@ fn s9_a4_migrate_legacy() {
     );
     let new_path = store.profile_db(&report.record.profile_id);
     let migrated = Db::open(&new_path, &legacy_key).expect("open migrated db");
-    assert_eq!(migrated.user_version().unwrap(), 5);
+    assert_eq!(migrated.user_version().unwrap(), 6);
     let integrity: String = migrated
         .conn()
         .query_row("PRAGMA integrity_check", [], |r| r.get(0))

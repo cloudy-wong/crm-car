@@ -153,7 +153,29 @@ pub fn router(state: ServerState) -> Router {
         .route("/conflicts/:id/resolve", post(resolve_conflict))
         .route("/blob", post(upload_blob))
         .route("/blob/:id", get(download_blob))
-        .route("/attachments", get(list_attachments))
+        // S9.B2 附件协议（服务端权限/审计/GC/元数据下行）
+        .route("/blobs/init", post(crate::attachments::init))
+        .route(
+            "/blobs/uploads/:id",
+            get(crate::attachments::upload_status).delete(crate::attachments::cancel_upload),
+        )
+        .route(
+            "/blobs/uploads/:id/chunks/:idx",
+            axum::routing::put(crate::attachments::put_chunk).layer(
+                axum::extract::DefaultBodyLimit::max(
+                    crm_core::crypto::BLOB_CHUNK_SIZE as usize + 64,
+                ),
+            ),
+        )
+        .route(
+            "/blobs/uploads/:id/complete",
+            post(crate::attachments::complete),
+        )
+        .route("/attachments", get(crate::attachments::list))
+        .route("/attachments/:id", delete(crate::attachments::delete_ref))
+        .route("/attachments/:id/content", get(crate::attachments::content))
+        .route("/admin/blobs/gc", post(crate::attachments::gc))
+        .route("/sync/attachments", get(crate::attachments::sync))
         .route("/tags", get(list_tags))
         .route(
             "/admin/users/:id/permissions",
@@ -1670,20 +1692,46 @@ async fn upload_blob(
         bytes.ok_or_else(|| ApiError::new(crm_core::ErrorCode::Validation, "缺少 file 字段"))?;
     let entity_id = entity_id
         .ok_or_else(|| ApiError::new(crm_core::ErrorCode::Validation, "缺少 entity_id"))?;
-    let mut db = lock(&state)?;
-    let now = state.now();
-    let meta = store::upload_attachment(
-        &mut db,
-        state.files.as_ref(),
-        &state.key,
+    // F1：旧 `/blob` 与 `/attachments` 同判（父实体 scope + M6 C + internal admin-only）。
+    // 门禁在写库/落盘之前，被拒时不会产生 E15 或 blob 文件，并写 E19 denied。
+    let ip = crate::attachments::audit_ip(&headers);
+    crate::attachments::legacy_gate_upload(
+        &state,
         &ctx.actor,
-        &now,
         &entity_type,
         &entity_id,
-        &file_name,
-        &mime,
-        &bytes,
         is_internal,
+        &ip,
+    )
+    .await?;
+    let now = state.now();
+    // 旧 store 行为保持不变（同 hash 去重 / ref_count），s7 用例依赖。
+    let meta = {
+        let mut db = lock(&state)?;
+        store::upload_attachment(
+            &mut db,
+            state.files.as_ref(),
+            &state.key,
+            &ctx.actor,
+            &now,
+            &entity_type,
+            &entity_id,
+            &file_name,
+            &mime,
+            &bytes,
+            is_internal,
+        )?
+    };
+    // 成功后写 E19 create（entity_id=E15 id）；审计失败 fail-closed 返回 500。
+    crate::attachments::legacy_audit_created(
+        &state,
+        &ctx.actor,
+        &meta.id,
+        &meta.content_hash,
+        &meta.storage_key,
+        meta.size_bytes,
+        meta.is_internal,
+        &ip,
     )?;
     Ok(Json(json!({
         "id": meta.id.as_str(),
@@ -1702,44 +1750,20 @@ async fn download_blob(
 ) -> ApiResult<Response> {
     let ctx = auth(&state, &headers)?;
     ctx.require_ready()?;
+    // F1：按 E15 的父实体做 scope + M6 R + internal admin-only；成功先写 E19 export
+    // 再取字节（fail-closed），被拒写 E19 denied 后 403。manager/director 读 internal 也 403。
+    let id = Id::from_str_checked(&id)?;
+    let ip = crate::attachments::audit_ip(&headers);
+    let meta = crate::attachments::legacy_gate_download(&state, &ctx.actor, &id, &ip).await?;
+    crate::attachments::legacy_audit_export(&state, &ctx.actor, &id, &meta, &ip)?;
     let db = read(&state).await?;
-    let bytes = store::download_attachment(
-        &db,
-        state.files.as_ref(),
-        &state.key,
-        &ctx.actor,
-        &Id::from_str_checked(&id)?,
-    )?;
+    let bytes = store::download_attachment(&db, state.files.as_ref(), &state.key, &ctx.actor, &id)?;
     Ok((
         StatusCode::OK,
         [(header::CONTENT_TYPE, "application/octet-stream")],
         bytes,
     )
         .into_response())
-}
-
-async fn list_attachments(
-    State(state): State<ServerState>,
-    headers: HeaderMap,
-    Query(q): Query<HashMap<String, String>>,
-) -> ApiResult<Json<Value>> {
-    let ctx = auth(&state, &headers)?;
-    ctx.require_ready()?;
-    let entity_type = q
-        .get("entity_type")
-        .cloned()
-        .unwrap_or_else(|| "account".into());
-    let entity_id = q
-        .get("entity_id")
-        .ok_or_else(|| ApiError::new(crm_core::ErrorCode::Validation, "entity_id 必填"))?;
-    let db = read(&state).await?;
-    let items = store::list_attachments(
-        db.conn(),
-        &ctx.actor,
-        &entity_type,
-        &Id::from_str_checked(entity_id)?,
-    )?;
-    Ok(Json(json!({"items": items})))
 }
 
 async fn list_tags(

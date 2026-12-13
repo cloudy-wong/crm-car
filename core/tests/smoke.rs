@@ -5,7 +5,7 @@ use crm_core::testkit::*;
 #[test]
 fn smoke_fixture_migrate_and_read() {
     let mut fx = fixture();
-    assert_eq!(fx.db.user_version().unwrap(), 5);
+    assert_eq!(fx.db.user_version().unwrap(), 6);
     let rep = fx.rep.clone();
     let account = insert_account(&mut fx, &rep, "冒烟客户", AccountStatus::Active).unwrap();
     let loaded = store::get_account(fx.db.conn(), &account.id).unwrap();

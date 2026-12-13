@@ -1,11 +1,10 @@
 # S9 状态（唯一进度源）
 
-> 最后更新：2026-12-14（S9.A5 完成并合并，tag `s9.a5`；A6 已排期；链 `enabled=1,next=S9.A6`）
-> 基线：tag `s9.a4`；0A/0B/0C 设计 + A1–A5 代码已收口。
-> 当前单元：**S9.A6（归属/转交/离线拒绝）已排期**（一次性新会话）；A2→A6 链最后一单元，A6 PASS 后停链等用户确认 B1。
-> 下一步：等待 A6 会话按 `prompts/units/a6.md` + `chain-a2-a6.md` 启动；A6 完成后置 `enabled=0, next=S9.B1`。
-> 链状态：`s9/queue/CHAIN` = `enabled=1, next=S9.A6`；A6 锁已创建。
-> A6 一次性 schedule：`schedule-a93cc6d2-9d02-4571-85e9-b32861c1851b`，`2026-12-13T17:22:00Z`（01:22:00 +08），target=new。
+> 最后更新：2026-12-14（S9.A6 完成并合并，tag `s9.a6`；**A2→A6 链已收口停止**）
+> 基线：tag `s9.a5`（`5739c0e`）；0A/0B/0C 设计 + A1–A6 代码已收口。
+> 当前单元：**无（链已停）**。A6 是 A2→A6 链最后一单元，PASS 后按 `chain-a2-a6.md` 停链。
+> 下一步：**B1 等待用户确认**（不排期、不开分支）；用户确认后从 `prompts/units/b1.md` 起新会话。
+> 链状态：`s9/queue/CHAIN` = `enabled=0, next=S9.B1`；A6 锁已删除；无待执行 schedule。
 
 ## 1. 已确认决策
 
@@ -33,7 +32,7 @@
 | A3 身份同步 | 完成 | `GET /sync/identity` + 独立 identity_apply + push 拒绝 + epoch；core 7/7、server 1/1；verifier 2 轮 FAIL→PASS；`evidence/a3/`；tag `s9.a3` |
 | A4 桌面 profile | 完成 | `core/src/profile.rs` 等 9 文件；core 9/9 + desktop 8/8；verifier 2 轮 FAIL→PASS；`evidence/a4/`；tag `s9.a4` |
 | A5 权限/掩码对齐 | 完成 | verifier 3 轮 FAIL→FAIL→PASS；core 5/5 + server 9/9；workspace 247/0；merge `ae1729d`；tag `s9.a5`；见 `evidence/a5/` |
-| A6 归属/转交/离线拒绝 | 已排期 | 依赖 A5；一次性 schedule target=new；启动读 `prompts/units/a6.md` |
+| A6 归属/转交/离线拒绝 | 完成 | 4 实体 `/owner` 端点 + 归属白名单 + push Rejected + `/sync/rejected` + Web 红点；core 8/0、server 3/0、workspace 258/0；verifier 2 轮 FAIL→PASS（F1 team_id 绕过、F2 缺 base_row_version）；merge `e2de508`；tag `s9.a6`；见 `evidence/a6/` |
 | B1 30 人并发 | 未开始 | 依赖 A5；B2 不阻塞 |
 | B2 附件服务端/协议 | 未开始 | 依赖 0B/A5 |
 | B3 附件客户端 | 未开始 | 依赖 B2 |
@@ -72,6 +71,9 @@
 | S9.A5 定向测试 | core `s9_permissions` 5/0、server `s9_permissions_http` 9/0、web 30/0、tsc 0（实现者 + 三轮 verifier 独立复跑一致） |
 | S9.A5 全量门禁 | `bash s9/scripts/full-gate.sh a5 --skip-desktop` PASS：workspace 247、web 30、static ok=true、verify exit 0（合并后主会话复跑） |
 | S9.A5 评审 | 第 1 轮 FAIL（F1 401 循环）→ 修复 → 第 2 轮 FAIL（F3 掩码手机回写）→ 停链 → 用户恢复后修 F3 → 第 3 轮 PASS；见 `evidence/a5/REVIEW.md`；tag `s9.a5` |
+| S9.A6 定向测试 | core `s9_owner_transfer` 8 passed / 0；server `s9_owner_transfer` 3 passed / 0（主会话独立复跑） |
+| S9.A6 全量门禁 | `bash s9/scripts/full-gate.sh a6 --skip-desktop` PASS：cargo/web/tsc/fmt/fmt_desktop/static/verify_selftest/verify_report 全 exit=0；workspace 258、web 30、static ok=true checked=14、verify hard=[] warnings=[]（主会话复跑同结果） |
+| S9.A6 评审 | 第 1 轮 FAIL（F1 严重：`input.team_id` 绕过跨团队；F2 严重：缺 `base_row_version` 仍 200）→ 退回修复 1 次 → 第 2 轮 PASS；见 `evidence/a6/REVIEW.md`；merge `e2de508`；tag `s9.a6` |
 
 ## 4. 会话日志
 
@@ -90,6 +92,7 @@
 | 2026-12-13 | S9.A3 身份同步 | 完成（core 7/7 + server 1/1；workspace 224/0；verifier 2 轮 FAIL→PASS；tag `s9.a3`） | 等待 A4 会话；启动读 `s9/prompts/units/a4.md`，开分支 `s9/a4-desktop-profile` |
 | 2026-12-13 | S9.A4 桌面 profile | 完成（core 9/9 + desktop 8/8；workspace 233/0；verifier 2 轮 FAIL→PASS；tag `s9.a4`） | 等待 A5 会话；启动读 `s9/prompts/units/a5.md`，开分支 `s9/a5-permissions` |
 | 2026-12-14 | S9.A5 权限/掩码对齐 | 完成（verifier 3 轮 FAIL→FAIL→PASS；F3 修复 `2c84bfa`；workspace 247/0；merge `ae1729d`；tag `s9.a5`） | 等待 A6 会话；启动读 `s9/prompts/units/a6.md`，开分支 `s9/a6-owner-transfer` |
+| 2026-12-14 | S9.A6 归属/转交/离线拒绝 | 完成（verifier 2 轮 FAIL→PASS；core 8/0 + server 3/0；workspace 258/0；merge `e2de508`；tag `s9.a6`；链已停） | 等待用户确认 B1；确认后读 `s9/prompts/units/b1.md`，开分支 `s9/b1-concurrency` |
 
 ## 5. 已知小尾巴
 
@@ -107,6 +110,7 @@
 - A3 已知边界：`/auth/me` 的 `permissions_epoch` 取 max(permission, identity:global)（A1 用例证明必要，与设计“identity:user ?? global”略偏）；`identity_apply` 删除为整行墓碑 upsert（依赖整行 payload）；role 无管理写路径（测试用 append_change 补 role 行）；A1 无团队 DELETE（停用仅 active=0）；身份 >500 人分页与真实 TCP 双端联调未做（属 A5/A6）。见 `evidence/a3/REVIEW.md`。
 - A4 非阻断边界（`evidence/a4/REVIEW.md`）：桌面 online 仅看 `server_url` 非空、refresh 失败被吞仍 ReadWrite（真断网不触发只读）；device token 未闭环（sync 仍读 env/DB remote_token，迁移 profile 的 `dev-` 非 ULID 且未注册）；新 profile 无恢复码、文件回退仍记 `key_source=secret-service` 且落 `secrets/`；HTTP 契约测试为自写 axum 复刻而非 `crm_server::router`；第二实例用 core 子进程覆盖锁原语、未 spawn 桌面二进制。前两条建议 A5 同步 actor/token 时处理。
 - A5 已关闭 F1/F2/F3；残留边界（`evidence/a5/REVIEW.md`）：清空 phone 发 null 但 server `AccountPatch.phone: Option` 视为未提供（白名单外，未清空）；`ownerFullAllowed/maskMobile` 暂无生产调用点/无 Web 单测（白名单不含测试文件）；手机全码仍只经 export 验证、HTTP `/contacts/:id` 未覆盖；epoch 仅成功 `/auth/me` 后检出（持续聚焦无 401/403 不主动刷新）；viewer 写金额整体 rejected（无 M1.U，字段级忽略用 rep 验证）；`precheck_write` 未接 sync 入队点/桌面调用；export 对 viewer 主联系人手机全掩码属 S7 既有口径。
+- A6 残留边界（`evidence/a6/REVIEW.md`）：F4 `/sync/rejected` 读 server 侧 `sync_entity`（客户端表），独立部署恒空，UI 可见未端到端证明（真实桌面双端/TCP 未做）；F6 合同端点用父客户「当前」row_version 回传，对客户端陈旧 `parent_base_row_version` 无效（规格层缺口，建议后续补字段）；F7 push 仅在 `to_apply` 含 `team_id` 时强制覆盖（不含时不校验不一致）；F8 过时注释/重复 denied 审计未清理；`web/src/i18n.ts` 白名单外改动经 verifier 判定必要且最小（R-017 禁 TSX 硬编码中文）。
 
 ## 6. 开工前检查
 
@@ -115,4 +119,4 @@
 - 不在 `crm-car-design/` 下读写。
 - 代码单元从当前 master 开分支 `s9/<unit>`；不直接改 master。
 - 设计单元（0A/0B/0C）只改 `s9/` 文档，可直接在 master 提交。
-- 链状态在 `s9/queue/CHAIN`（git 忽略）：`enabled=1, next=S9.A6`；A6 完成后置 `enabled=0, next=S9.B1`，等待用户确认。
+- 链状态在 `s9/queue/CHAIN`（git 忽略）：`enabled=0, next=S9.B1`；A2→A6 链已收口，B1 及以后等待用户确认后再排期。

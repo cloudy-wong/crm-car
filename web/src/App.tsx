@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { ApiClient, ApiError, type Account, type AttachmentMeta, type Conflict, type CustomFieldDef, type Opportunity, type SavedView as ApiSavedView, type SyncStatus } from "./api";
+import { ApiClient, ApiError, type Account, type AttachmentMeta, type Conflict, type CustomFieldDef, type Opportunity, type RejectedItem, type SavedView as ApiSavedView, type SyncStatus } from "./api";
 import { AdminUsers } from "./AdminUsers";
 import { detectLocale, formatDate, t, type Locale } from "./i18n";
 import {
@@ -908,19 +908,54 @@ function ImportPage({ api, locale }: { api: ApiClient; locale: Locale }) {
 
 function ConflictsPage({ api, locale }: { api: ApiClient; locale: Locale }) {
   const [items, setItems] = useState<Conflict[]>([]);
-  const load = useCallback(() => { api.listConflicts().then(setItems).catch(() => undefined); }, [api]);
+  const [rejected, setRejected] = useState<RejectedItem[]>([]);
+  const load = useCallback(() => {
+    api.listConflicts().then(setItems).catch(() => undefined);
+    api.listRejected().then(setRejected).catch(() => undefined);
+  }, [api]);
   useEffect(load, [load]);
+  const rejectReasonKey = (code: string | null) =>
+    code === "E_OWNER_DENIED"
+      ? "conflicts.rejectedDenied"
+      : code === "E_OWNER_INACTIVE"
+        ? "conflicts.rejectedInactive"
+        : code === "E_OWNER_SCOPE"
+          ? "conflicts.rejectedScope"
+          : "conflicts.rejectedDefault";
+  const rejectedLabel = (code: string | null) =>
+    code ? `${code} · ${t(locale, rejectReasonKey(code))}` : t(locale, "conflicts.rejectedDefault");
   return (
     <section>
       <h2>{t(locale, "conflicts.title")}</h2>
+      {/* S9.A6: rejected offline writes keep local content; retry or discard here. */}
+      <div className="rejected-list">
+        <h3><span className="warn">●</span> {t(locale, "conflicts.rejectedTitle")}</h3>
+        {rejected.length === 0 && <p>{t(locale, "conflicts.rejectedEmpty")}</p>}
+        {rejected.map((r) => {
+          const label = String(r.local_fields.name ?? r.local_fields.title ?? r.entity_id);
+          return (
+            <div key={`${r.entity}:${r.entity_id}`} className="conflict rejected">
+              <p><span className="warn">●</span> {r.entity} {label}</p>
+              <p>{rejectedLabel(r.last_error)}</p>
+              <p>{t(locale, "conflicts.rejectedLocalKept")}</p>
+              <button onClick={() => void api.retryRejected(r.entity, r.entity_id).then(load)}>{t(locale, "conflicts.retry")}</button>
+              <button onClick={() => void api.discardRejected(r.entity, r.entity_id).then(load)}>{t(locale, "conflicts.discard")}</button>
+            </div>
+          );
+        })}
+      </div>
       {items.length === 0 && <p>{t(locale, "conflicts.empty")}</p>}
-      {items.map((c) => (
-        <div key={c.id} className="conflict">
-          <p>{c.entity} {c.entity_id} · {c.conflict_fields.join(", ")}</p>
-          <button onClick={() => void api.resolveConflict(c.id, "server").then(load)}>{t(locale, "conflicts.server")}</button>
-          <button onClick={() => void api.resolveConflict(c.id, "client").then(load)}>{t(locale, "conflicts.client")}</button>
-        </div>
-      ))}
+      {items.map((c) => {
+        const ownerConflict = c.conflict_fields.some((f) => f === "owner_id" || f === "team_id");
+        return (
+          <div key={c.id} className="conflict">
+            <p>{c.entity} {c.entity_id} · {c.conflict_fields.join(", ")}</p>
+            {ownerConflict && <p className="warn">{t(locale, "conflicts.ownerConflict")}</p>}
+            <button onClick={() => void api.resolveConflict(c.id, "server").then(load)}>{t(locale, "conflicts.server")}</button>
+            <button onClick={() => void api.resolveConflict(c.id, "client").then(load)}>{t(locale, "conflicts.client")}</button>
+          </div>
+        );
+      })}
     </section>
   );
 }

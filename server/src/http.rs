@@ -84,6 +84,7 @@ pub fn router(state: ServerState) -> Router {
                 .delete(delete_account),
         )
         .route("/accounts/:id/transfer", post(transfer_account))
+        .route("/accounts/:id/owner", patch(transfer_account_owner))
         .route("/accounts/merge", post(merge_accounts))
         .route("/accounts/merge/:id/undo", post(undo_merge))
         .route(
@@ -95,17 +96,23 @@ pub fn router(state: ServerState) -> Router {
             "/opportunities/:id/transition",
             post(transition_opportunity),
         )
+        .route(
+            "/opportunities/:id/owner",
+            patch(transfer_opportunity_owner),
+        )
         .route("/opportunities/:id/undo-win", post(undo_win))
         .route("/contracts", get(list_contracts).post(create_contract))
         .route("/contracts/:id", get(get_contract))
         .route("/contracts/:id/lines", patch(replace_contract_lines))
         .route("/contracts/:id/transition", post(transition_contract))
+        .route("/contracts/:id/owner", patch(transfer_contract_owner))
         .route(
             "/contracts/:id/opportunity",
             post(link_contract_opportunity),
         )
         .route("/tasks", get(list_tasks).post(create_task))
         .route("/tasks/:id/transition", post(transition_task))
+        .route("/tasks/:id/owner", patch(transfer_task_owner))
         .route(
             "/custom-fields",
             get(list_custom_fields).post(define_custom_field),
@@ -128,6 +135,15 @@ pub fn router(state: ServerState) -> Router {
         .route("/sync/devices", post(register_device))
         .route("/sync/changes", get(pull_changes).post(push_changes))
         .route("/sync/status", get(sync_status))
+        .route("/sync/rejected", get(list_rejected))
+        .route(
+            "/sync/rejected/:entity/:entity_id/retry",
+            post(retry_rejected),
+        )
+        .route(
+            "/sync/rejected/:entity/:entity_id/discard",
+            post(discard_rejected),
+        )
         .route("/sync/identity", get(sync_identity))
         .route("/conflicts", get(list_conflicts))
         .route("/conflicts/:id/resolve", post(resolve_conflict))
@@ -337,21 +353,56 @@ async fn update_account(
     State(state): State<ServerState>,
     headers: HeaderMap,
     Path(id): Path<String>,
-    Json(req): Json<UpdateEnvelope>,
+    Json(raw): Json<Value>,
 ) -> ApiResult<Json<Value>> {
     let ctx = auth(&state, &headers)?;
     ctx.require_ready()?;
+    let account_id = Id::from_str_checked(&id)?;
     let mut db = lock(&state);
     let now = state.now();
+    // S9.A6：普通 upsert 不得自报归属；忽略并写 denied 审计（归属只走 /owner 端点）。
+    let forged = owner_forged_keys(&raw);
+    let req: UpdateEnvelope = serde_json::from_value(raw)
+        .map_err(|e| ApiError::new(crm_core::ErrorCode::Validation, format!("请求体无效：{e}")))?;
+    if !forged.is_empty() {
+        sync::audit_owner_forge(
+            db.conn_mut(),
+            &ctx.actor,
+            &now,
+            "account",
+            account_id.as_str(),
+            &forged,
+        )?;
+    }
     let account = store::update_account(
         &mut db,
         &ctx.actor,
         &now,
-        &Id::from_str_checked(&id)?,
+        &account_id,
         req.patch,
         req.expected_row_version,
     )?;
     Ok(Json(masked_account(&db, &ctx.actor, &account)))
+}
+
+fn owner_forged_keys(raw: &Value) -> Vec<String> {
+    let mut keys = Vec::new();
+    if raw.get("owner_id").is_some() {
+        keys.push("owner_id".to_string());
+    }
+    if raw.get("team_id").is_some() {
+        keys.push("team_id".to_string());
+    }
+    if let Some(patch) = raw.get("patch").and_then(|v| v.as_object()) {
+        for key in ["owner_id", "team_id"] {
+            if patch.contains_key(key) {
+                keys.push(key.to_string());
+            }
+        }
+    }
+    keys.sort();
+    keys.dedup();
+    keys
 }
 
 async fn delete_account(
@@ -393,6 +444,121 @@ async fn transfer_account(
         req.transfer_opportunities,
     )?;
     Ok(Json(masked_account(&db, &ctx.actor, &account)))
+}
+
+#[derive(Debug, Deserialize)]
+struct OwnerTransferRequest {
+    owner_id: Id,
+    #[serde(default)]
+    team_id: Option<Id>,
+    #[serde(default)]
+    reason: Option<String>,
+    #[serde(default)]
+    base_row_version: Option<i64>,
+}
+
+fn transfer_response(db: &Db, actor: &Actor, entity: &str, row: Value) -> CoreResult<Value> {
+    match entity {
+        "account" => {
+            let account: Account = serde_json::from_value(row)
+                .map_err(|e| crm_core::AppError::internal(format!("客户序列化失败：{e}")))?;
+            Ok(masked_account(db, actor, &account))
+        }
+        "opportunity" => {
+            let id =
+                Id::from_str_checked(row.get("id").and_then(|v| v.as_str()).unwrap_or_default())?;
+            let opp = store::get_opportunity(db.conn(), &id)?;
+            Ok(masked_opportunity(db, actor, &opp))
+        }
+        "contract" => {
+            let id =
+                Id::from_str_checked(row.get("id").and_then(|v| v.as_str()).unwrap_or_default())?;
+            let contract = store::get_contract(db.conn(), &id)?;
+            let (owner, team): (String, String) = db.conn().query_row(
+                "SELECT owner_id, team_id FROM account WHERE id=?1",
+                [contract.account_id.as_str()],
+                |r| Ok((r.get(0)?, r.get(1)?)),
+            )?;
+            let owner = Id::from_str_checked(&owner)?;
+            let path = team_path_of(db, &Id::from_str_checked(&team)?)?;
+            let mut value = masked_contract(&owner, actor, &path, &contract);
+            // 合同表本身没有 owner_id/team_id：返回继承自客户的归属，供 UI 展示。
+            if let Some(obj) = value.as_object_mut() {
+                obj.insert("owner_id".into(), json!(owner.as_str()));
+                obj.insert("team_id".into(), json!(team));
+            }
+            Ok(value)
+        }
+        "task" => Ok(row),
+        other => Err(crm_core::AppError::validation(format!(
+            "不支持转交的实体：{other}"
+        ))),
+    }
+}
+
+fn run_owner_transfer(
+    state: &ServerState,
+    headers: &HeaderMap,
+    entity: &str,
+    id: &str,
+    req: OwnerTransferRequest,
+) -> ApiResult<Json<Value>> {
+    let ctx = auth(state, headers)?;
+    ctx.require_ready()?;
+    let mut db = lock(state);
+    let now = state.now();
+    let entity_id = Id::from_str_checked(id)?;
+    let base_version = req.base_row_version;
+    let row = store::transfer_owner(
+        &mut db,
+        &ctx.actor,
+        &now,
+        entity,
+        &entity_id,
+        store::OwnerTransfer {
+            owner_id: req.owner_id,
+            team_id: req.team_id,
+            reason: req.reason,
+            base_row_version: base_version,
+        },
+    )?;
+    Ok(Json(transfer_response(&db, &ctx.actor, entity, row)?))
+}
+
+async fn transfer_account_owner(
+    State(state): State<ServerState>,
+    headers: HeaderMap,
+    Path(id): Path<String>,
+    Json(req): Json<OwnerTransferRequest>,
+) -> ApiResult<Json<Value>> {
+    run_owner_transfer(&state, &headers, "account", &id, req)
+}
+
+async fn transfer_opportunity_owner(
+    State(state): State<ServerState>,
+    headers: HeaderMap,
+    Path(id): Path<String>,
+    Json(req): Json<OwnerTransferRequest>,
+) -> ApiResult<Json<Value>> {
+    run_owner_transfer(&state, &headers, "opportunity", &id, req)
+}
+
+async fn transfer_contract_owner(
+    State(state): State<ServerState>,
+    headers: HeaderMap,
+    Path(id): Path<String>,
+    Json(req): Json<OwnerTransferRequest>,
+) -> ApiResult<Json<Value>> {
+    run_owner_transfer(&state, &headers, "contract", &id, req)
+}
+
+async fn transfer_task_owner(
+    State(state): State<ServerState>,
+    headers: HeaderMap,
+    Path(id): Path<String>,
+    Json(req): Json<OwnerTransferRequest>,
+) -> ApiResult<Json<Value>> {
+    run_owner_transfer(&state, &headers, "task", &id, req)
 }
 
 #[derive(Debug, Deserialize)]
@@ -1345,6 +1511,53 @@ async fn sync_status(
     let db = lock(&state);
     let now = state.now();
     Ok(Json(sync::sync_status(&db, &ctx.actor, &now)?))
+}
+
+fn ensure_sync_entity(entity: &str) -> ApiResult<()> {
+    match entity {
+        "account" | "contact" | "opportunity" | "contract" | "task" | "activity" => Ok(()),
+        other => Err(ApiError::new(
+            crm_core::ErrorCode::Validation,
+            format!("不支持的同步实体：{other}"),
+        )),
+    }
+}
+
+async fn list_rejected(
+    State(state): State<ServerState>,
+    headers: HeaderMap,
+) -> ApiResult<Json<Value>> {
+    let _ctx = auth(&state, &headers)?;
+    let db = lock(&state);
+    Ok(Json(json!({"items": sync::rejected_items(&db)?})))
+}
+
+async fn retry_rejected(
+    State(state): State<ServerState>,
+    headers: HeaderMap,
+    Path((entity, entity_id)): Path<(String, String)>,
+) -> ApiResult<Json<Value>> {
+    let ctx = auth(&state, &headers)?;
+    ctx.require_ready()?;
+    ensure_sync_entity(&entity)?;
+    let db = lock(&state);
+    let now = state.now();
+    sync::retry_rejected(&db, &now, &entity, &entity_id)?;
+    Ok(Json(json!({"ok": true})))
+}
+
+async fn discard_rejected(
+    State(state): State<ServerState>,
+    headers: HeaderMap,
+    Path((entity, entity_id)): Path<(String, String)>,
+) -> ApiResult<Json<Value>> {
+    let ctx = auth(&state, &headers)?;
+    ctx.require_ready()?;
+    ensure_sync_entity(&entity)?;
+    let mut db = lock(&state);
+    let now = state.now();
+    sync::discard_rejected(&mut db, &ctx.actor, &now, &entity, &entity_id)?;
+    Ok(Json(json!({"ok": true})))
 }
 
 /// S9.A3：身份下行拉取（任何已登录用户可拉，只读）。

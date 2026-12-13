@@ -75,9 +75,37 @@ pub fn scope_allows(actor: &Actor, owner_id: &Id, record_team_path: &str) -> boo
 /// - 目标用户必须 active；
 /// - 同团队转交：允许（仍受模块 U 权限与数据范围约束）；
 /// - 跨团队：仅 director/admin，或 scope=team_tree 且目标团队在自己子树内。
+pub const E_OWNER_INACTIVE: &str = "E_OWNER_INACTIVE";
+pub const E_OWNER_DENIED: &str = "E_OWNER_DENIED";
+pub const E_OWNER_SCOPE: &str = "E_OWNER_SCOPE";
+
+/// 转交类错误的业务码（放在 `details.reason`，与 A1 的 `E_LAST_ADMIN` 同口径）。
+pub fn owner_reason(err: &AppError) -> Option<&'static str> {
+    let raw = err.details.as_ref()?.get("reason")?.as_str()?;
+    match raw {
+        E_OWNER_INACTIVE => Some(E_OWNER_INACTIVE),
+        E_OWNER_DENIED => Some(E_OWNER_DENIED),
+        E_OWNER_SCOPE => Some(E_OWNER_SCOPE),
+        _ => None,
+    }
+}
+
+/// 带业务码的转交拒绝：HTTP 侧同时给出可读 message，推送侧只保留业务码。
+pub fn owner_error(
+    code: &'static str,
+    status: crate::foundation::ErrorCode,
+    message: &str,
+) -> AppError {
+    AppError::new(status, message).with_details(json!({ "reason": code }))
+}
+
 pub fn validate_transfer(actor: &Actor, target_active: bool, target_team_path: &str) -> Result<()> {
     if !target_active {
-        return Err(AppError::validation("目标用户不是 active 状态，禁止转交"));
+        return Err(owner_error(
+            E_OWNER_INACTIVE,
+            crate::foundation::ErrorCode::Validation,
+            "目标用户不是 active 状态，禁止转交",
+        ));
     }
     if target_team_path == actor.team_path {
         return Ok(());
@@ -88,7 +116,9 @@ pub fn validate_transfer(actor: &Actor, target_active: bool, target_team_path: &
     if actor.scope == Scope::TeamTree && target_team_path.starts_with(&actor.team_path) {
         return Ok(());
     }
-    Err(AppError::denied(
+    Err(owner_error(
+        E_OWNER_DENIED,
+        crate::foundation::ErrorCode::Denied,
         "跨团队转交仅 director/admin，或目标在本人 team_tree 内",
     ))
 }

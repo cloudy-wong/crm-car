@@ -4,6 +4,7 @@ import { AdminUsers } from "./AdminUsers";
 import { detectLocale, formatDate, t, type Locale } from "./i18n";
 import {
   permissionAwareFetch,
+  permissionFieldsOf,
   permissionSnapshotOf,
   permissionsChanged,
   renderAccountCell,
@@ -35,22 +36,47 @@ export default function App() {
   const [error, setError] = useState("");
   const [drill, setDrill] = useState<Drill>(null);
   const [permissionSeq, setPermissionSeq] = useState(0);
+  const refreshingRef = useRef(false);
+  const refreshBlockedUntilRef = useRef(0);
+
+  const clearSession = useCallback(() => {
+    // Session revoked/disabled: clear in-memory tokens and return to login.
+    // Server-side unsent queue (desktop) is untouched; Web keeps nothing in storage.
+    api.accessToken = null;
+    api.refreshToken = null;
+    api.user = null;
+    api.cachedRole = null;
+    api.cachedScope = null;
+    setLogged(false);
+    setMustChange(false);
+  }, [api]);
 
   const refreshPermissions = useCallback(
     async (trigger: PermissionRefreshTrigger) => {
       if (!api.accessToken) return;
+      // Single-flight: a 401/denied burst must not spawn parallel /auth/me calls.
+      if (refreshingRef.current || Date.now() < refreshBlockedUntilRef.current) return;
+      refreshingRef.current = true;
       const prev = permissionSnapshotOf(api.user);
       try {
         const me = await api.reloadProfile();
         const next = permissionSnapshotOf(me);
-        if (trigger === "epoch_mismatch" || permissionsChanged(prev, next)) {
+        if (permissionsChanged(prev, next)) {
           setPermissionSeq((n) => n + 1);
         }
-      } catch {
-        // Offline / refresh failure: keep the old snapshot; server still trims on the next request (R-016).
+        refreshBlockedUntilRef.current = 0;
+      } catch (e) {
+        if (e instanceof ApiError && (e.status === 401 || e.status === 403)) {
+          clearSession();
+        } else {
+          // Offline / 5xx: keep the old snapshot and back off briefly to avoid retry storms.
+          refreshBlockedUntilRef.current = Date.now() + 5000;
+        }
+      } finally {
+        refreshingRef.current = false;
       }
     },
-    [api],
+    [api, clearSession],
   );
 
   useEffect(() => {
@@ -234,6 +260,7 @@ function AccountsPage({ api, locale, drill }: { api: ApiClient; locale: Locale; 
   const [batchMessage, setBatchMessage] = useState("");
   const [tags, setTags] = useState<Array<{ id: string; name: string }>>([]);
   const role = api.cachedRole ?? "rep";
+  const permissionFields = permissionFieldsOf(api.user);
   const view = views.find((v) => v.id === viewId);
   const columns = useMemo(() => (view?.columns?.length ? view.columns : ["name", "status", "industry", "level", "owner_id", "updated_at"]), [view]);
 
@@ -356,12 +383,34 @@ function AccountsPage({ api, locale, drill }: { api: ApiClient; locale: Locale; 
         </thead>
         <tbody>
           {rows.map((account) => (
-            <tr key={account.id} onClick={() => setSelected(sanitizeAccount(account, role))}>
+            <tr
+              key={account.id}
+              onClick={() =>
+                setSelected(
+                  sanitizeAccount(
+                    account,
+                    role,
+                    permissionFields,
+                    account.owner_id === api.user?.id,
+                  ),
+                )
+              }
+            >
               <td onClick={(e) => e.stopPropagation()}>
                 <input type="checkbox" checked={selectedIds.includes(account.id)} onChange={() => toggleOne(account.id)} />
               </td>
               {columns.map((c) => (
-                <td key={c}>{c === "updated_at" ? formatDate(locale, account.updated_at) : renderAccountCell(account, c, role)}</td>
+                <td key={c}>
+                  {c === "updated_at"
+                    ? formatDate(locale, account.updated_at)
+                    : renderAccountCell(
+                        account,
+                        c,
+                        role,
+                        permissionFields,
+                        account.owner_id === api.user?.id,
+                      )}
+                </td>
               ))}
             </tr>
           ))}
@@ -376,7 +425,14 @@ function AccountsPage({ api, locale, drill }: { api: ApiClient; locale: Locale; 
           locale={locale}
           onClose={() => setSelected(null)}
           onSaved={(updated) => {
-            setSelected(sanitizeAccount(updated, role));
+            setSelected(
+              sanitizeAccount(
+                updated,
+                role,
+                permissionFields,
+                updated.owner_id === api.user?.id,
+              ),
+            );
             load(search);
           }}
         />

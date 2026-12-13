@@ -19,39 +19,110 @@ export function maskTail4(raw: string | undefined): string {
  * 前端防御性裁剪：服务端已经裁剪过，这里只处理"服务端误发"与本地缓存旧权限。
  * 任何情况下都不把内部备注渲染给 rep/viewer。
  */
-export function sanitizeAccount(account: Account, role: User["role"]): Account {
+export type PermissionFields = Record<string, PermissionFieldMode>;
+
+/**
+ * 前端防御性裁剪：服务端已经裁剪过，这里只处理"服务端误发"与本地缓存旧权限。
+ * 传入快照 `fields` 时按其口径（full/tail4/masked/hidden/owner_full_*），
+ * 未传入时退回角色默认值（兼容无快照的旧 server 与既有单测）。
+ */
+export function sanitizeAccount(
+  account: Account,
+  role: User["role"],
+  fields?: PermissionFields | null,
+  isOwner = false,
+): Account {
   const out: Account = { ...account };
-  for (const field of HIDDEN_FIELDS[role] ?? []) {
-    delete out[field];
+  if (isFieldHidden("internal_note", role, fields)) {
+    delete out.internal_note;
   }
-  if (role === "viewer") {
-    if (typeof out.tax_no === "string") out.tax_no = "********";
-    if (typeof out.phone === "string") out.phone = "********";
-  } else if (role === "rep" && typeof out.tax_no === "string" && !out._masked?.includes("tax_no")) {
-    out.tax_no = maskTail4(out.tax_no);
+  if (typeof out.tax_no === "string") {
+    const mode = fields?.tax_no;
+    if (mode === "hidden") {
+      delete out.tax_no;
+    } else if (mode === "masked") {
+      out.tax_no = "********";
+    } else if (mode === "tail4") {
+      if (!out._masked?.includes("tax_no")) out.tax_no = maskTail4(out.tax_no);
+    } else if (!mode) {
+      // 无快照：保持既有角色默认值。
+      if (role === "viewer") out.tax_no = "********";
+      else if (role === "rep" && !out._masked?.includes("tax_no")) out.tax_no = maskTail4(out.tax_no);
+    }
+  }
+  if (typeof out.phone === "string") {
+    const trimmedPhone = applyMaskMode(out.phone, fields?.mobile, role, isOwner);
+    if (trimmedPhone === undefined) delete out.phone;
+    else out.phone = trimmedPhone;
   }
   return out;
 }
 
-export function maskMobile(mobile: string | undefined, role: User["role"], isOwner: boolean): string {
+export function maskMobile(
+  mobile: string | undefined,
+  role: User["role"],
+  isOwner: boolean,
+  fields?: PermissionFields | null,
+): string {
   if (!mobile) return "";
-  if (role === "viewer") return "********";
-  if (role === "rep" && !isOwner) return maskTail4(mobile);
-  return mobile;
+  const masked = applyMaskMode(mobile, fields?.mobile, role, isOwner);
+  if (masked === undefined) return "********";
+  return masked;
 }
 
-export function columnVisible(column: string, role: User["role"]): boolean {
-  if (column === "internal_note") return !HIDDEN_FIELDS[role].includes("internal_note");
+function isFieldHidden(field: string, role: User["role"], fields?: PermissionFields | null): boolean {
+  const mode = fields?.[field];
+  if (mode) return mode === "hidden";
+  return HIDDEN_FIELDS[role]?.includes(field) ?? false;
+}
+
+/**
+ * 按快照能力位裁剪一个值；返回 undefined 表示字段应整体移除。
+ * 无法用单值表达的实体差异（合同金额 vs 商机金额）由 `local_field_mode`/实体规则处理。
+ */
+function applyMaskMode(
+  raw: string,
+  mode: PermissionFieldMode | undefined,
+  role: User["role"],
+  isOwner: boolean,
+): string | undefined {
+  if (mode === "hidden") return undefined;
+  if (mode === "masked") return "********";
+  if (mode === "tail4") return maskTail4(raw);
+  if (mode === "full") return raw;
+  if (mode === "owner_full_otherwise_tail4") return isOwner ? raw : maskTail4(raw);
+  if (mode === "owner_full_otherwise_hidden") return isOwner ? raw : undefined;
+
+  // 无快照：既有角色默认值（viewer 手机为全掩码，历史口径）。
+  if (role === "viewer") return "********";
+  if (role === "rep" && !isOwner) return maskTail4(raw);
+  return raw;
+}
+
+export function columnVisible(column: string, role: User["role"], fields?: PermissionFields | null): boolean {
+  if (column === "internal_note") return !isFieldHidden("internal_note", role, fields);
   return true;
 }
 
-export function renderAccountCell(account: Account, column: string, role: User["role"]): string {
-  if (column === "internal_note" && HIDDEN_FIELDS[role].includes("internal_note")) return "";
-  const safe = sanitizeAccount(account, role);
+export function renderAccountCell(
+  account: Account,
+  column: string,
+  role: User["role"],
+  fields?: PermissionFields | null,
+  isOwner = false,
+): string {
+  if (column === "internal_note" && isFieldHidden("internal_note", role, fields)) return "";
+  const safe = sanitizeAccount(account, role, fields, isOwner);
   const value = safe[column];
   if (value === undefined || value === null) return "";
   if (typeof value === "object") return JSON.stringify(value);
   return String(value);
+}
+
+export function permissionFieldsOf(
+  user: UserWithPermissions | null | undefined,
+): PermissionFields | null {
+  return permissionSnapshotOf(user)?.permissions.fields ?? null;
 }
 
 // ---------------------------------------------------------------------------
@@ -81,8 +152,11 @@ export interface PermissionSnapshot {
   };
 }
 
-/** 权限刷新触发点（登录、401、DENIED、epoch 不一致、窗口聚焦 ≥5min）。 */
-export type PermissionRefreshTrigger = "login" | "refresh_401" | "denied" | "epoch_mismatch" | "focus";
+/**
+ * 权限刷新触发点（登录、401、DENIED、窗口聚焦 ≥5min）。
+ * epoch 不一致不单独触发刷新：每次 `/auth/me` 成功后由 `permissionsChanged` 比较检测。
+ */
+export type PermissionRefreshTrigger = "login" | "refresh_401" | "denied" | "focus";
 
 export const FOCUS_REFRESH_MS = 5 * 60 * 1000;
 
@@ -120,7 +194,7 @@ export function permissionsChanged(prev: PermissionSnapshot | null, next: Permis
 
 /**
  * 是否应当刷新权限快照。
- * 登录/401/DENIED/epoch 不一致立即刷新；窗口聚焦只在距上次刷新 ≥5 分钟时刷新。
+ * 登录/401/DENIED 立即刷新；窗口聚焦只在距上次刷新 ≥5 分钟时刷新。
  */
 export function shouldRefreshPermissions(
   trigger: PermissionRefreshTrigger,
@@ -131,7 +205,10 @@ export function shouldRefreshPermissions(
   return true;
 }
 
-/** 包一层 fetch：401 与 403(DENIED) 后通知调用方刷新快照，不改变原响应。 */
+/**
+ * 包一层 fetch：401 与 403(DENIED) 后通知调用方刷新快照，不改变原响应。
+ * `/auth/me`、`/auth/refresh`、`/auth/login` 自身不触发，避免刷新回环。
+ */
 export function permissionAwareFetch(
   onRefresh: (trigger: PermissionRefreshTrigger) => void,
   inner: typeof fetch = globalThis.fetch.bind(globalThis),
@@ -139,9 +216,18 @@ export function permissionAwareFetch(
   return (async (input: RequestInfo | URL, init?: RequestInit) => {
     const res = await inner(input, init);
     const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
-    if (url.endsWith("/auth/refresh")) return res;
+    if (isAuthRefreshSource(url)) return res;
     if (res.status === 401) queueMicrotask(() => onRefresh("refresh_401"));
     else if (res.status === 403) queueMicrotask(() => onRefresh("denied"));
     return res;
   }) as typeof fetch;
+}
+
+function isAuthRefreshSource(url: string): boolean {
+  const path = url.split("?")[0];
+  return (
+    path.endsWith("/auth/me") ||
+    path.endsWith("/auth/refresh") ||
+    path.endsWith("/auth/login")
+  );
 }

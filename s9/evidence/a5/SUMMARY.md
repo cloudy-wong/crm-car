@@ -6,7 +6,22 @@
 掩码语义未改；token 绑定 actor 与 denied 审计经 HTTP 用例验证；降权后下一次请求即时裁剪。
 
 - 分支：`s9/a5-permissions`
-- commit：`S9.A5: 权限/掩码对齐`（本次提交，hash 见 `git log -1`）
+- commit：`S9.A5: 权限/掩码对齐`；修复轮 `S9.A5 修复：401 刷新防循环/快照消费`
+  （hash 见 `git log -2`）
+
+## verifier 修复（第 2 轮）
+
+- **F1（严重）401 无限循环**：`permissionAwareFetch` 跳过 `/auth/me`、`/auth/refresh`、
+  `/auth/login` 自身；`App.refreshPermissions` 增加单飞守卫（同一时刻只一次）与非鉴权失败
+  5s 退避；`reloadProfile` 返回 401/403 时清空内存 token/user/cachedRole/scope 并
+  `setLogged(false)` 回登录页。本地未推送队列在 server/desktop 侧，不被清理。
+- **F2 epoch_mismatch 死分支**：删除该触发分支；epoch 不一致由每次成功 `/auth/me` 后
+  `permissionsChanged` 比较检测（即“每次重拉即检测”），不再保留假触发。
+- **F3 快照消费**：`sanitizeAccount/renderAccountCell/maskMobile` 接受
+  `permissions.fields`，`tax_no/mobile/internal_note` 按
+  `full|tail4|masked|hidden|owner_full_otherwise_*` 裁剪；App 列表/详情/搜索传入快照与
+  owner 判定。字段缺失（旧 server）时退回既有角色默认值。
+- **F4/F5**：实体差异与 export 既有口径只记录边界，不改 server/export。
 
 ## 做了什么
 
@@ -25,10 +40,11 @@
 5. **刷新触发（Web/桌面共用能力位）**：
    - `web/src/mask.ts`：`PermissionSnapshot` 类型、`permissionSnapshotOf`、`permissionsChanged`
      （epoch/modules_hash/fields 任一变化）、`shouldRefreshPermissions`（focus ≥5min）、
-     `permissionAwareFetch`（401→`refresh_401`、403→`denied` 触发快照重拉）。
-   - `web/src/App.tsx`：登录、401、DENIED、快照变化、窗口聚焦 ≥5min 触发 `reloadProfile`；
-     权限变化时重挂载页面，按新掩码重新拉取（R-016）。
-6. **Web 展示**：列表/详情/搜索继续经 `mask.ts` 的 `sanitizeAccount/renderAccountCell`；
+     `permissionAwareFetch`（401→`refresh_401`、403→`denied` 触发快照重拉，跳过 auth 自身）。
+   - `web/src/App.tsx`：登录、401、DENIED、窗口聚焦 ≥5min 触发 `reloadProfile`（单飞 + 失败退避）；
+     权限变化时重挂载页面，按新掩码重新拉取（R-016）；401/403 清会话回登录页。
+6. **Web 展示**：列表/详情/搜索经 `mask.ts` 的 `sanitizeAccount/renderAccountCell`，并消费
+   `/auth/me.permissions.fields`（税号/手机/内部备注）；冲突页只显示字段名、不显示值。
    冲突页只显示字段名、不显示值，无泄漏面。
 
 ## 改动文件（路径:行号）
@@ -37,8 +53,10 @@
   `field_permissions`、`permissions_block`、`PermissionSnapshot`、`precheck_write/allows`；
   `151-214`：`mask_entity_json` 改为复用同一规则表（行为等价）。
 - `server/src/http.rs:231`：`/auth/me` 接线 `permissions` 快照（epoch 由既有 A3 逻辑下发）。
-- `web/src/mask.ts:58-147`：权限快照类型、epoch/modules_hash 变化判定、刷新触发与 fetch 包装。
-- `web/src/App.tsx:1-16,23-83,129-151`：登录/401/DENIED/epoch/聚焦刷新接线与权限变化重挂载。
+- `web/src/mask.ts:22-233`：权限快照类型、字段能力位消费（sanitize/render/maskMobile）、
+  epoch/modules_hash 变化判定、刷新触发与 fetch 包装（跳过 auth 自身）。
+- `web/src/App.tsx:1-20,36-100,255-440`：单飞刷新/失败退避/401/403 清会话、
+  登录+聚焦刷新、权限变化重挂载，列表/详情传递快照能力位。
 - `core/tests/s9_permissions.rs`（新）：5 用例。
 - `server/tests/s9_permissions_http.rs`（新）：9 用例。
 
@@ -89,9 +107,12 @@
    桌面/Web 的本地判定函数已按该枚举解析，若后续评审要求布尔位再统一。
 3. **本地预判未接队列入队点**：A5 只交付能力位/判定函数（`precheck_write`）；
    `core/src/sync.rs` 的入队与桌面调用点不在白名单，未接线。需 A6/整合判断是否补。
-4. **Web 新增刷新辅助函数无 JS 单测**：`web/src/*.test.ts(x)` 不在白名单，未新增用例；
-   由 tsc + 既有 30 用例 + HTTP/core 用例覆盖。`epoch_mismatch` 触发通过
-   `permissionsChanged` 在每次重拉后比较实现，未额外轮询。
-5. **导出主联系人 viewer 掩码为全掩码**（`server/src/export.rs` 既有 S7 行为），与联系人
-   `mask_entity_json` 的尾 4 不完全一致；A5 未改（白名单外且非本单元口径）。
-6. `--skip-desktop`：desktop 测试未在本单元重跑；A4 基线 desktop 8 passed。
+4. **F4 金额实体差异**：`permissions.fields.amount` 是单值（商机 owner 例外）；合同金额对
+   rep/viewer 一律隐藏，由 `local_field_mode(entity="contract")` 与 server 保证。
+   Web 的 `sanitizeAccount` 只消费 account 字段，金额展示仍依赖 server 裁剪 + 实体规则。
+5. **F5 导出既有口径**：`server/src/export.rs` 对 viewer 主联系人手机输出全掩码，
+   与联系人 `mask_entity_json` 的尾 4 不完全一致；属 S7 既有行为，A5 未改（白名单外）。
+6. **Web 新增刷新逻辑无 JS 单测**：`web/src/*.test.ts(x)` 不在白名单，未新增用例；
+   由 tsc + 既有 30 用例 + HTTP/core 用例覆盖。F2 已删除 `epoch_mismatch` 假分支，
+   epoch 变化由每次成功 `/auth/me` 后的 `permissionsChanged` 检测。
+7. `--skip-desktop`：desktop 测试未在本单元重跑；A4 基线 desktop 8 passed。

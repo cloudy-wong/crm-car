@@ -13,7 +13,34 @@
     }
   },
   "bundle": {
-    "active": false,
-    "targets": "all"
+    "active": true,
+    "targets": [
+      "pacman"
+    ],
+    "icon": [
+      "icons/32x32.png",
+      "icons/128x128.png",
+      "icons/128x128@2x.png",
+      "icons/icon.png"
+    ],
+    "resources": {
+      "../../web/dist/": "web-dist/"
+    },
+    "category": "Business",
+    "shortDescription": "本地优先的 B2B CRM",
+    "longDescription": "CRM-Car 是离线可用的 B2B 客户关系管理桌面应用：SQLCipher 本地库、附件 AES-256-GCM 落盘、分析看板与冲突裁决。",
+    "publisher": "CRM-Car",
+    "copyright": "CRM-Car",
+    "license": "MIT",
+    "linux": {
+      "pacman": {
+        "pkgname": "crm-car-bin",
+        "pkgrel": "1",
+        "maintainer": "CRM-Car <dev@crmcar.local>",
+        "depends": [
+          "libsecret"
+        ]
+      }
+    }
   }
 }

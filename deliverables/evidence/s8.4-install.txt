@@ -1,0 +1,85 @@
+# S8.4-C 安装/卸载实测 2026-12-13T16:17:27+08:00
+包：desktop/src-tauri/target/release/bundle/pacman/crm-car-bin-0.1.0-1-x86_64.pkg.tar.zst
+9536da1ed02067cf6d8d3e94b75b15ec230e04844558e105dd74735ecca5aa78  desktop/src-tauri/target/release/bundle/pacman/crm-car-bin-0.1.0-1-x86_64.pkg.tar.zst
+desktop/src-tauri/target/release/bundle/pacman/crm-car-bin-0.1.0-1-x86_64.pkg.tar.zst: Zstandard compressed data (v0.8+), Dictionary ID: None
+
+## 1. 包元数据与文件清单
+名字           : crm-car-bin
+版本           : 0.1.0-1
+描述           : 本地优先的 B2B CRM
+架构           : x86_64
+URL            : 无
+软件许可       : MIT
+组             : 无
+提供           : crm-car
+依赖于         : libsecret  libayatana-appindicator  webkit2gtk-4.1  gtk3
+可选依赖       : 无
+与它冲突       : crm-car
+取代           : 无
+压缩后大小     : 7.52 MiB
+安装后大小     : 20.77 MiB
+打包者         : Unknown Packager
+编译日期       : 2026年12月13日 星期日 16时17分03秒
+安装脚本       : 否
+验证者         : 无
+数字签名       : 无
+
+crm-car-bin /usr/
+crm-car-bin /usr/bin/
+crm-car-bin /usr/bin/crm-desktop
+crm-car-bin /usr/lib/
+crm-car-bin /usr/lib/CRM-Car/
+crm-car-bin /usr/lib/CRM-Car/gstreamer-1.0/
+crm-car-bin /usr/lib/CRM-Car/gstreamer-1.0/libgsttauriasset.so
+crm-car-bin /usr/lib/CRM-Car/web-dist/
+crm-car-bin /usr/lib/CRM-Car/web-dist/assets/
+crm-car-bin /usr/lib/CRM-Car/web-dist/assets/index-onlpitr6.css
+crm-car-bin /usr/lib/CRM-Car/web-dist/assets/index-qmYbXImv.js
+crm-car-bin /usr/lib/CRM-Car/web-dist/index.html
+crm-car-bin /usr/share/
+crm-car-bin /usr/share/applications/
+crm-car-bin /usr/share/applications/CRM-Car.desktop
+crm-car-bin /usr/share/icons/
+crm-car-bin /usr/share/icons/hicolor/
+crm-car-bin /usr/share/icons/hicolor/128x128/
+crm-car-bin /usr/share/icons/hicolor/128x128/apps/
+crm-car-bin /usr/share/icons/hicolor/128x128/apps/crm-desktop.png
+crm-car-bin /usr/share/icons/hicolor/256x256@2/
+crm-car-bin /usr/share/icons/hicolor/256x256@2/apps/
+crm-car-bin /usr/share/icons/hicolor/256x256@2/apps/crm-desktop.png
+crm-car-bin /usr/share/icons/hicolor/32x32/
+crm-car-bin /usr/share/icons/hicolor/32x32/apps/
+crm-car-bin /usr/share/icons/hicolor/32x32/apps/crm-desktop.png
+crm-car-bin /usr/share/icons/hicolor/512x512/
+crm-car-bin /usr/share/icons/hicolor/512x512/apps/
+crm-car-bin /usr/share/icons/hicolor/512x512/apps/crm-desktop.png
+
+## 2. 尝试真实 pacman -U（隔离 root）
+pacman -U exit=1
+错误：非 root (根用户) 无法执行指定操作。
+
+## 3. 舞台安装（解包到可写 root）
+已安装：
+-rwxr-xr-x 1 Cloudy Cloudy 21360104 12月13日 16:17 /mnt/persistent/DSH NEXT/CRM-Car/target/s8_4/stage/usr/bin/crm-desktop
+-rw-r--r-- 1 Cloudy Cloudy      671 12月13日 16:17 /mnt/persistent/DSH NEXT/CRM-Car/target/s8_4/stage/usr/lib/CRM-Car/web-dist/index.html
+[Desktop Entry]
+Categories=Office;
+Comment=本地优先的 B2B CRM
+Exec=crm-desktop
+StartupWMClass=crm-desktop
+Icon=crm-desktop
+Name=CRM-Car
+Terminal=false
+Type=Application
+
+## 4. 从安装路径运行（资源解析 / 托盘注册 / 健康检查）
+health=1 pid=59
+{"ok":true,"protocol":"sync-v1","service":"crm-server"}
+StatusNotifierItem=:1.2015/org/ayatana/NotificationItem/tray_icon_tray_app_crm_car_tray
+(uint32 2, (0, {'children-display': <'submenu'>}, [<(2, {'label': <'显示 / 隐藏主窗口'>}, @av [])>, <(3, {'label': <'同步状态：最近变更 无 · 待推送 0 · 冲突 0'>}, @av [])>, <(4, {'enabled': <true>, 'type': <'separator'>}, @av [])>, <(5, {'label': <'退出 CRM-Car'>}, @av [])>]))
+
+## 5. 卸载（删除安装舞台）并复核
+端口 18790 已释放
+已删除 /mnt/persistent/DSH NEXT/CRM-Car/target/s8_4/stage；/usr/bin/crm-desktop 不存在
+
+结果：安装（舞台解包并运行 + 托盘注册）与卸载（删除舞台、端口释放）完成；真实 pacman -U 见第 2 节拒绝原因

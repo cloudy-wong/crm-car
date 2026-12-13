@@ -49,7 +49,9 @@ describe("S7 web 扩展治理接线", () => {
       if (url.includes("/import/preview")) return textResponse(JSON.stringify({ batch_id: ULID, total_rows: 1, ok_rows: 1, error_rows: 0, errors: [], reused_mapping: false, aborted: false, message: "ok" }));
       if (url.includes("/import/") && url.endsWith("/commit")) return textResponse(JSON.stringify({ status: "committed", created: 1 }));
       if (url.includes("/errors.csv")) return textResponse("row_no,error_code\n2,E_REQUIRED\n");
-      if (url.includes("/export/accounts.csv")) return new Response("name\nA\n", { status: 200 });
+      if (url.includes("/export/accounts.csv")) {
+        return new Response(new Uint8Array([0xef, 0xbb, 0xbf, ...new TextEncoder().encode("name\nA\n")]), { status: 200 });
+      }
       return textResponse(JSON.stringify({ ok: true }));
     });
     const api = new ApiClient("http://test", fetcher as unknown as typeof fetch);
@@ -60,7 +62,14 @@ describe("S7 web 扩展治理接线", () => {
     const errors = await api.importErrors(ULID);
     expect(errors).toContain("E_REQUIRED");
     const csv = await api.downloadAccountsCsv("v1", false, true);
-    expect(csv).toContain("name");
+    const bytes = await new Promise<Uint8Array>((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => resolve(new Uint8Array(reader.result as ArrayBuffer));
+      reader.onerror = () => reject(reader.error);
+      reader.readAsArrayBuffer(csv);
+    });
+    expect(Array.from(bytes.slice(0, 3))).toEqual([0xef, 0xbb, 0xbf]);
+    expect(new TextDecoder().decode(bytes)).toContain("name");
     expect(calls.some((c) => c.url.includes("confirm=1"))).toBe(true);
   });
 });

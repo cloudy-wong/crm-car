@@ -702,13 +702,16 @@ name = "crm-desktop"
 version = "0.1.0"
 dependencies = [
  "axum",
+ "base64 0.22.1",
  "crm-core",
  "crm-server",
+ "gtk",
  "rusqlite",
  "serde",
  "serde_json",
  "tauri",
  "tauri-build",
+ "tempfile",
  "tokio",
  "tower-http",
  "ureq",

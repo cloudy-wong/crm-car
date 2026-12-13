@@ -227,7 +227,7 @@ function AccountsPage({ api, locale, drill }: { api: ApiClient; locale: Locale; 
     }
     api
       .downloadAccountsCsv(view.id)
-      .then((csv) => downloadText(`${view.name || "accounts"}.csv`, csv))
+      .then((csv) => downloadBlob(`${view.name || "accounts"}.csv`, csv))
       .catch((e) => setError(e instanceof ApiError ? e.message : String(e)));
   };
 
@@ -540,7 +540,7 @@ function AccountDetail({
         {attachments.map((item) => (
           <li key={item.id}>
             {item.file_name} · {item.size_bytes} B
-            <button onClick={() => void api.downloadAttachment(item.id).then((blob) => downloadBlob(item.file_name, blob))}>{t(locale, "attachments.download")}</button>
+            <button onClick={() => void api.downloadAttachment(item.id).then((blob) => downloadBlob(item.file_name, blob)).catch((e) => setError(e instanceof ApiError ? e.message : String(e)))}>{t(locale, "attachments.download")}</button>
           </li>
         ))}
       </ul>
@@ -695,7 +695,7 @@ export function DashboardPage({ api, locale, onDrill }: { api: ApiClient; locale
               </figcaption>
               <div className="chart-canvas" dangerouslySetInnerHTML={{ __html: chartSvg(code, series) }} />
               <div className="chart-actions">
-                <button onClick={() => downloadText(`${code}.csv`, chartCsv(series))}>{t(locale, "dashboard.exportCsv")}</button>
+                <button onClick={() => void downloadText(`${code}.csv`, chartCsv(series)).catch((e) => setError(String(e)))}>{t(locale, "dashboard.exportCsv")}</button>
                 <button onClick={() => void exportSvgAsPng(chartSvg(code, series, 720, 360), `${code}.png`).catch((e) => setError(String(e)))}>
                   {t(locale, "dashboard.exportPng")}
                 </button>
@@ -767,7 +767,7 @@ function ImportPage({ api, locale }: { api: ApiClient; locale: Locale }) {
     if (!batchId) return;
     try {
       const csv = await api.importErrors(batchId);
-      downloadText("import-errors.csv", csv);
+      await downloadText("import-errors.csv", csv);
     } catch (e) {
       setMessage(e instanceof ApiError ? e.message : String(e));
     }

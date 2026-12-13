@@ -15,6 +15,7 @@
 pub mod app;
 pub mod backup;
 pub mod crypto;
+pub mod files;
 pub mod followup;
 pub mod foundation;
 pub mod import;

@@ -3,6 +3,8 @@ use crate::models::Actor;
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 
+pub use crate::files::{default_blob_root, DiskFiles};
+
 /// 6 个端口由宿主注入（K2）。领域/应用层只依赖 trait，不依赖 Tauri/axum/浏览器。
 pub trait Notifier: Send + Sync {
     fn notify(&self, user_id: &Id, title: &str, body: &str, rule_key: Option<&str>) -> Result<()>;

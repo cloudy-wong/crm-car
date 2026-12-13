@@ -18,6 +18,7 @@
 
 > **S8 收口（2026-12-13）**：`bash scripts/s8_evidence.sh`（全量 164 passed / 0 failed，S8 定向 24 条，双端真实 TCP 17 PASS，备份恢复清单一致，Web 15 条，静态审计 ok=true，verify.py 硬错误 0，证据 `deliverables/evidence/s8-gate.txt`）覆盖 R-012（M-11 的 E19 口径 + 5 条边界）与 R-013 第 3/4 条（配置扫描、恢复码换机），并补 12 指标/10 图表、双端同步、VACUUM INTO 备份。R-012、R-013 标 `PASS`，至此 R-001…R-018 全部 `PASS`。本阶段补的实现缺口：离线商机创建、导入判重四索引查询、M-03/M-04 聚合下推、M-11 批量读 E19、指标覆盖索引、指标缓存。
 
+> **S8.4-A/C 收口（2026-12-13）**：全量 182 passed；R-008 增桌面 GTK 保存对话框真实落盘（CSV 含 BOM/XLSX），R-013 增 `DiskFiles` 附件重启读回与磁盘密文，R-014 增存储键路径穿越/绝对路径拒绝；证据 `deliverables/evidence/s8.4-gate.txt`、`tauri-manual/S8.4-手测记录.md`。
 > **S8.1 收尾修正（2026-12-13）**：`bash scripts/s8_1_evidence.sh`（全量 169 passed / 0 failed，S8.1 定向 5 条，Web 16 条，静态审计 ok=true，verify.py 硬错误 0，证据 `deliverables/evidence/s8.1-gate.txt`）补 XLSX 导入（calamine，复用 BR-08 预检/5000 行块/整批回滚）与 XLSX 导出（rust_xlsxwriter，复用 R-008 视图列/过滤/服务层掩码）；R-008 增 `test_s8_xlsx_export_*` 2 条，导入链路增 `test_s8_xlsx_import_*` 3 条。另修正报告 §0 元信息、新增 `docs/Tauri-手测清单.md`（6 步未测+原因）。
 
 ## 0 登记总览

@@ -355,13 +355,14 @@ export class ApiClient {
     return ((await this.request(`/tags?scope=${encodeURIComponent(scope)}`)) as { items: Array<{ id: string; name: string; color: string }> }).items;
   }
 
-  /** 导出只拿裁剪后的 CSV；不在前端重新拼装敏感字段。 */
-  async downloadAccountsCsv(viewId: string, includeAttachments = false, confirmed = false): Promise<string> {
+  /** 导出只拿裁剪后的 CSV；不在前端重新拼装敏感字段。
+   * 返回 Blob 以保留服务端 UTF-8 BOM（`Response.text()` 会吞掉 BOM）。 */
+  async downloadAccountsCsv(viewId: string, includeAttachments = false, confirmed = false): Promise<Blob> {
     const headers = new Headers();
     if (this.accessToken) headers.set("Authorization", `Bearer ${this.accessToken}`);
     const res = await this.fetcher(`${this.baseUrl}/export/accounts.csv?view_id=${viewId}${includeAttachments ? "&include_attachments=1" : ""}${confirmed ? "&confirm=1" : ""}`, { headers });
     if (!res.ok) throw new ApiError(res.status, "EXPORT_FAILED", "export failed");
-    return res.text();
+    return new Blob([await res.arrayBuffer()], { type: "text/csv;charset=utf-8" });
   }
 
   async downloadAccountsXlsx(viewId: string, includeAttachments = false, confirmed = false): Promise<Blob> {

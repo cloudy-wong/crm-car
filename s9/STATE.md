@@ -1,11 +1,11 @@
 # S9 状态（唯一进度源）
 
-> 最后更新：2026-12-13（S9.A3 完成并合并；A4 已排期；链 `enabled=1,next=S9.A4`）
-> 基线：tag `s9.a3`；0A/0B/0C 设计 + A1/A2/A3 代码已收口。
-> 当前单元：**S9.A4（桌面 profile/多用户）已排期**；A2→A6 链内每单元 PASS 后自动排下一单元，A6 后停，B1 等用户确认。
-> 下一步：等待 A4 会话按 `a4.md` + `chain-a2-a6.md` 启动；之后 A5→A6 由链自动推进。
-> 链状态：`s9/queue/CHAIN` = `enabled=1, next=S9.A4`；A6 PASS 后置 `enabled=0, next=S9.B1`。
-> A4 一次性 schedule：`schedule-7d2479ee-149b-4efb-933c-14e254367663`，`2026-12-13T14:36:46Z`（22:36:46 +08），target=new。
+> 最后更新：2026-12-13（S9.A4 完成并合并；A5 已排期；链 `enabled=1,next=S9.A5`）
+> 基线：tag `s9.a4`；0A/0B/0C 设计 + A1/A2/A3/A4 代码已收口。
+> 当前单元：**S9.A5（权限/掩码对齐）已排期**；A2→A6 链内每单元 PASS 后自动排下一单元，A6 后停，B1 等用户确认。
+> 下一步：等待 A5 会话按 `a5.md` + `chain-a2-a6.md` 启动；A6 PASS 后停链等用户确认 B1。
+> 链状态：`s9/queue/CHAIN` = `enabled=1, next=S9.A5`；A6 PASS 后置 `enabled=0, next=S9.B1`。
+> A5 一次性 schedule：`schedule-cbe6da66-e5ce-4cdf-b741-c4ce2b484122`，`2026-12-13T15:19:57Z`（23:19:57 +08），target=new。
 
 ## 1. 已确认决策
 
@@ -31,8 +31,8 @@
 | A1 用户管理 API | 完成 | 21 用例；full-gate PASS；verifier 2 轮 PASS；`evidence/a1/`；tag `s9.a1` |
 | A2 用户管理 UI | 完成 | `web/src/AdminUsers.tsx` 等 6 文件；10 个 A2 用例（web 30/0）；full-gate PASS；verifier PASS；tag `s9.a2`；证据 `evidence/a2/` |
 | A3 身份同步 | 完成 | `GET /sync/identity` + 独立 identity_apply + push 拒绝 + epoch；core 7/7、server 1/1；verifier 2 轮 FAIL→PASS；`evidence/a3/`；tag `s9.a3` |
-| A4 桌面 profile | 已排期 | 依赖 A3；一次性 schedule target=new；启动读 `prompts/units/a4.md`；按 CHAIN 可拆 A4a/A4b |
-| A5 权限/掩码对齐 | 未开始 | 依赖 A4；A2-A6 链内 |
+| A4 桌面 profile | 完成 | `core/src/profile.rs` 等 9 文件；core 9/9 + desktop 8/8；verifier 2 轮 FAIL→PASS；`evidence/a4/`；tag `s9.a4` |
+| A5 权限/掩码对齐 | 已排期 | 依赖 A4；一次性 schedule target=new；启动读 `prompts/units/a5.md` |
 | A6 归属/转交/离线拒绝 | 未开始 | 依赖 A5；A2-A6 链内 |
 | B1 30 人并发 | 未开始 | 依赖 A5；B2 不阻塞 |
 | B2 附件服务端/协议 | 未开始 | 依赖 0B/A5 |
@@ -66,6 +66,9 @@
 | S9.A3 定向测试 | core `s9_identity_sync` 7 passed、server `s9_identity_sync` 1 passed、A1 回归 21/21 |
 | S9.A3 全量门禁 | `bash s9/scripts/full-gate.sh a3 --skip-desktop` PASS：workspace 224、web 30、static ok=true、verify exit=0；主会话复跑同结果 |
 | S9.A3 评审 | 第 1 轮 FAIL（F1 严重：子树 path 未进 change_log）→ 修复 → 第 2 轮 PASS；见 `evidence/a3/REVIEW.md` |
+| S9.A4 定向测试 | core `s9_profiles` 9 passed / 0 failed；desktop 8 passed / 0 failed（含 5 条真实 HTTP 契约） |
+| S9.A4 全量门禁 | `bash s9/scripts/full-gate.sh a4` PASS：cargo 233、web 30、desktop 8、static ok=true、verify hard=[]（主会话独立复跑同结果） |
+| S9.A4 评审 | 第 1 轮 FAIL（2 严重：锁生命周期、解锁未接线）→ 退回修复 1 次 → 第 2 轮 PASS；见 `evidence/a4/REVIEW.md` |
 
 ## 4. 会话日志
 
@@ -82,6 +85,7 @@
 | 2026-12-13 | A2→A6 链编排 | 用户授权自动链；已建 `chain-a2-a6.md` + A3/A4/A5/A6 单元包 | A2 会话按链规则排 A3；A6 后停 |
 | 2026-12-13 | S9.A2 用户管理 UI | 完成（web 30/0；full-gate PASS；verifier 1 轮 PASS；tag `s9.a2`） | 等待 A3 会话；启动读 `s9/prompts/units/a3.md`，开分支 `s9/a3-identity-sync` |
 | 2026-12-13 | S9.A3 身份同步 | 完成（core 7/7 + server 1/1；workspace 224/0；verifier 2 轮 FAIL→PASS；tag `s9.a3`） | 等待 A4 会话；启动读 `s9/prompts/units/a4.md`，开分支 `s9/a4-desktop-profile` |
+| 2026-12-13 | S9.A4 桌面 profile | 完成（core 9/9 + desktop 8/8；workspace 233/0；verifier 2 轮 FAIL→PASS；tag `s9.a4`） | 等待 A5 会话；启动读 `s9/prompts/units/a5.md`，开分支 `s9/a5-permissions` |
 
 ## 5. 已知小尾巴
 
@@ -97,6 +101,7 @@
 - A1 已知小尾巴：`revoke-all` 审计 entity_type=session 但 entity_id 用 user_id；自降权只靠 last-admin 兜底；缺“禁用即吊销 session+device / 团队移动子树 path / down 4→3 / 设备重注册撞主键”测试。均记录在 `evidence/a1/REVIEW.md`。
 - A2 已知小尾巴：last-admin 统计依赖 `listUsers(status=active,limit=200)`，>200 时偏保守禁用且次级请求失败整页不渲染；编辑弹窗角色下拉可绕过行内 last-admin 禁用（server 409 兜底）；列表设备数为逐行 `getUser` 的 N+1；审计弹层只取最新 50 条再客户端过滤；团队 CRUD 面板未做。见 `evidence/a2/REVIEW.md`。
 - A3 已知边界：`/auth/me` 的 `permissions_epoch` 取 max(permission, identity:global)（A1 用例证明必要，与设计“identity:user ?? global”略偏）；`identity_apply` 删除为整行墓碑 upsert（依赖整行 payload）；role 无管理写路径（测试用 append_change 补 role 行）；A1 无团队 DELETE（停用仅 active=0）；身份 >500 人分页与真实 TCP 双端联调未做（属 A5/A6）。见 `evidence/a3/REVIEW.md`。
+- A4 非阻断边界（`evidence/a4/REVIEW.md`）：桌面 online 仅看 `server_url` 非空、refresh 失败被吞仍 ReadWrite（真断网不触发只读）；device token 未闭环（sync 仍读 env/DB remote_token，迁移 profile 的 `dev-` 非 ULID 且未注册）；新 profile 无恢复码、文件回退仍记 `key_source=secret-service` 且落 `secrets/`；HTTP 契约测试为自写 axum 复刻而非 `crm_server::router`；第二实例用 core 子进程覆盖锁原语、未 spawn 桌面二进制。前两条建议 A5 同步 actor/token 时处理。
 
 ## 6. 开工前检查
 
@@ -105,4 +110,4 @@
 - 不在 `crm-car-design/` 下读写。
 - 代码单元从当前 master 开分支 `s9/<unit>`；不直接改 master。
 - 设计单元（0A/0B/0C）只改 `s9/` 文档，可直接在 master 提交。
-- 链状态在 `s9/queue/CHAIN`（git 忽略）：`enabled=1, next=S9.A4`（一次性新会话）；A4–A5 每单元 PASS 后自动置下一单元；A6 完成后置 `enabled=0, next=S9.B1`，等待用户确认。
+- 链状态在 `s9/queue/CHAIN`（git 忽略）：`enabled=1, next=S9.A5`（一次性新会话，`2026-12-13T15:19:57Z`）；A5 每单元 PASS 后自动置 A6；A6 完成后置 `enabled=0, next=S9.B1`，等待用户确认。

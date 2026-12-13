@@ -1,10 +1,10 @@
 # S9 状态（唯一进度源）
 
-> 最后更新：2026-12-14 05:00（**S9.B1 完成并打 tag `s9.b1`**；B1→B4 链继续，B2 已排期）
-> 基线：tag `s9.a6`（`2294728`）；0A/0B/0C 设计 + A1–A6 代码已收口；B1 已并入 master。
-> 当前单元：**B1 完成**。30 分钟压测 PASS（131,694 请求 / 73.14 rps / error 0 / 5xx 0 / busy 0 / lost 0；P95 list 89.38 / search 139.61 / save 18.81ms）。
-> 下一步：B2 会话按 `prompts/units/b2.md` + `chain-b1-b4.md` 启动；一次性新会话 `schedule-17492b1b-ffd6-4b17-be78-94925e32b061`，`2026-12-13T20:49:08Z`（04:49 +08），target=new；B2 PASS 后自动排 B3。
-> 链状态：`s9/queue/CHAIN` = `enabled=1, next=S9.B2`；`S9.B1.lock` 已删、`S9.B2.lock` 已建；只预创建 B2 一个 schedule。
+> 最后更新：2026-12-14 07:13（**S9.B2 完成并打 tag `s9.b2`**；B1→B4 链继续，B3 已排期）
+> 基线：tag `s9.b2`（`d607c6f`）；0A/0B/0C 设计 + A1–A6 + B1 + B2 已收口。
+> 当前单元：**B2 完成**。24 用例（真实 TCP/续传/去重/Range/内部附件/GC）；verifier 2 轮 FAIL→PASS；workspace 287 / web 30 / static 14 ok / verify 硬错误 0。
+> 下一步：B3 会话按 `prompts/units/b3.md` + `chain-b1-b4.md` 启动；一次性新会话 `schedule-1b46caf3-a0d3-4ac9-af4e-8f77b67841eb`，`2026-12-13T23:15:07Z`（07:15 +08），target=new；B3 PASS 后自动排 B4。
+> 链状态：`s9/queue/CHAIN` = `enabled=1, next=S9.B3`；`S9.B2.lock` 已删、`S9.B3.lock` 已建；只预创建 B3 一个 schedule。
 > B1→B4 规则：`s9/prompts/units/chain-b1-b4.md`；B4 收口后 `enabled=0,next=S9.12`，**不排期 S9.12**。
 
 ## 1. 已确认决策
@@ -35,8 +35,8 @@
 | A5 权限/掩码对齐 | 完成 | verifier 3 轮 FAIL→FAIL→PASS；core 5/5 + server 9/9；workspace 247/0；merge `ae1729d`；tag `s9.a5`；见 `evidence/a5/` |
 | A6 归属/转交/离线拒绝 | 完成 | 4 实体 `/owner` 端点 + 归属白名单 + push Rejected + `/sync/rejected` + Web 红点；core 8/0、server 3/0、workspace 258/0；verifier 2 轮 FAIL→PASS（F1 team_id 绕过、F2 缺 base_row_version）；merge `e2de508`；tag `s9.a6`；见 `evidence/a6/` |
 | B1 30 人并发 | 完成 | 读池 4 + 写锁 7×20ms + 0006 索引 + `scripts/s9_load.sh`；30min PASS（131,694 req / 73.14 rps / 0 错误 / 0 5xx / 0 lost）；首跑 2×503 已修复并留证；`evidence/b1/`；tag `s9.b1` |
-| B2 附件服务端/协议 | 已排期 | 依赖 0B/A5；单元包 `b2.md`；一次性新会话（B1 PASS 后排期） |
-| B3 附件客户端 | 未开始 | 依赖 B2；单元包 `b3.md`；由 B2 PASS 后按链规则排期 |
+| B2 附件服务端/协议 | 完成 | 0005 六表+v0 回填（version 6）；24 用例（真实 TCP/续传/去重/Range/internal/GC）；verifier 2 轮 FAIL→PASS（F1 旧 `/blob` 绕过已修）；`evidence/b2/`；tag `s9.b2` |
+| B3 附件客户端 | 已排期 | 依赖 B2；单元包 `b3.md`；一次性新会话 `schedule-1b46caf3-a0d3-4ac9-af4e-8f77b67841eb`（07:15 +08） |
 | B4 容灾实现 | 未开始 | 依赖 0C；附件容灾依赖 B2；单元包 `b4.md`；由 B3 PASS 后按链规则排期，B4 为链终点 |
 | 12 整合/tag s9 | 未开始 | 依赖全部 |
 
@@ -79,6 +79,9 @@
 | S9.B1 30 分钟压测 | 第 1 次 FAIL：125,759 req，save 2×503 `DB_BUSY`（旧 5×5ms 预算）。调参后第 2 次 **PASS**：131,694 req / 1800.47s / 73.14 rps / error 0 / 5xx 0 / busy 0 / deadlocks 0 / lost 0；P95 list 89.38、search 139.61、save 18.81、push 17.51、pull 88.57ms；见 `deliverables/evidence/s9-load.json` |
 | S9.B1 全量门禁 | `bash s9/scripts/full-gate.sh b1 --skip-desktop` PASS：cargo/web/tsc/fmt/fmt_desktop/static/verify_selftest/verify_report 全 exit=0；workspace 263 passed；web 30 |
 | S9.B1 评审 | 2 轮 PASS（首轮实现 PASS；FAIL 后 delta 二轮 PASS）；残留见 `evidence/b1/REVIEW.md` 与 `IMPL.md` §5；tag `s9.b1` |
+| S9.B2 定向测试 | `cargo test -p crm-server --test s9_attachments` 24 passed / 0 failed（真实 TCP、续传、hash 不符、去重、多块 Range、超限、越权+审计、internal admin-only、GC、sync 快照） |
+| S9.B2 全量门禁 | `bash s9/scripts/full-gate.sh b2 --skip-desktop` PASS：workspace 287、web 30、tsc/fmt 0、static ok=true checked=14、verify 硬错误 0；主会话独立复跑同结果 |
+| S9.B2 评审 | 第 1 轮 FAIL（F1 严重：旧 `/blob` 绕过 scope/admin-only/审计 + F2–F10）→ 退回修复 1 次 → 第 2 轮 PASS；见 `evidence/b2/REVIEW.md`/`REVIEW-round2.md`；merge `d607c6f`；tag `s9.b2` |
 
 ## 4. 会话日志
 
@@ -100,6 +103,7 @@
 | 2026-12-14 | S9.A6 归属/转交/离线拒绝 | 完成（verifier 2 轮 FAIL→PASS；core 8/0 + server 3/0；workspace 258/0；merge `e2de508`；tag `s9.a6`；链已停） | 等待用户确认 B1；确认后读 `s9/prompts/units/b1.md`，开分支 `s9/b1-concurrency` |
 | 2026-12-14 | B1→B4 链编排 | 用户授权；新建 `chain-b1-b4.md` + `b1.md`–`b4.md`；`CHAIN`=`enabled=1,next=S9.B1`；B1 已排期 02:26 | 等 B1 会话；启动读 `s9/prompts/units/b1.md`，开分支 `s9/b1-concurrency` |
 | 2026-12-14 | S9.B1 30 人并发 | 完成（30min PASS；首跑 2×503 退回修复 1 次；verifier 2 轮 PASS；full-gate PASS；tag `s9.b1`） | 等 B2 会话；启动读 `s9/prompts/units/b2.md`，开分支 `s9/b2-attachments` |
+| 2026-12-14 | S9.B2 附件服务端/协议 | 完成（24 用例；verifier 2 轮 FAIL→PASS，F1 旧 `/blob` 已修；workspace 287/0；full-gate PASS；tag `s9.b2`） | 等 B3 会话（07:15）；启动读 `s9/prompts/units/b3.md`，开分支 `s9/b3-attachment-client` |
 
 ## 5. 已知小尾巴
 
@@ -120,6 +124,9 @@
 - A6 残留边界（`evidence/a6/REVIEW.md`）：F4 `/sync/rejected` 读 server 侧 `sync_entity`（客户端表），独立部署恒空，UI 可见未端到端证明（真实桌面双端/TCP 未做）；F6 合同端点用父客户「当前」row_version 回传，对客户端陈旧 `parent_base_row_version` 无效（规格层缺口，建议后续补字段）；F7 push 仅在 `to_apply` 含 `team_id` 时强制覆盖（不含时不校验不一致）；F8 过时注释/重复 denied 审计未清理；`web/src/i18n.ts` 白名单外改动经 verifier 判定必要且最小（R-017 禁 TSX 硬编码中文）。
 - B1 残留边界（`evidence/b1/REVIEW.md`/`IMPL.md` §5）：`auth.rs`（白名单外）每请求仍用无界写锁读会话，读并发在鉴权段轻微串行；外部持写锁的端到端 503 未测（用 `state.write()` 映射覆盖）；读池固定 4、`CRM_READ_POOL=0` 退化写连接；P99≈1.1s 属偶发检查点/存储停顿（门槛按 P95，30min 内 0 个 5xx）；push 丢更新未单独核验；`core/examples/s2_evidence.rs:117` 仍写死 `MIGRATIONS.len()==2`（不在测试路径）。
 - B1 迁移版本机制债务：`MIGRATIONS` 按数组下标计 user_version，0006 当前为 version 5（0005 号段按 0B 预留 B2 附件）；B2 加 0005 时文件名与版本号会错位，且 `s2_migration`/`smoke`/`s9_profiles`/`s9_user_admin`/`s8_backup` 的版本期望需再 +1，建议 B2 前先决定是否改为按文件名前缀解析版本。
+- B2 已按「0005 追加在 0006 之后、user_version=6」落地并修正 5 个测试期望（表数 38→44）；**版本机制债务仍在**：B3 若加 `0006_attachment_client` 会再次错位，建议 B3 先改为显式版本数组或按文件名解析。
+- B2 残余（`evidence/b2/SUMMARY.md` §4）：下载流 `poll_next` 同步 I/O、complete/put 在写锁内文件 I/O（B4 压测）；下载令牌/限流/KEK 轮换/孤儿扫描/quarantine/reverify（B3/B4）；`since=0` 快照无分页；旧上传不产 ref/change_log（B3 后旧 `/blob` 410）；0005 单步 down→up 不可重放；旧上传审计非原子、旧下载仅 v0；`client_ip` 暂信任 XFF（仅审计追溯）。
+- B2 口径：内部附件 admin-only 与 `rules.rs` `/auth/me.fields.internal_attachment`（manager/director=full）不一致，UI 预判待 B3/A5 统一；错误码未扩 413/416/429/507，按 design §3.3 映射 422/403/409/500+reason。
 
 ## 6. 开工前检查
 
@@ -128,4 +135,4 @@
 - 不在 `crm-car-design/` 下读写。
 - 代码单元从当前 master 开分支 `s9/<unit>`；不直接改 master。
 - 设计单元（0A/0B/0C）只改 `s9/` 文档，可直接在 master 提交。
-- 链状态在 `s9/queue/CHAIN`（git 忽略）：`enabled=1, next=S9.B2`；A2→A6、B1 已收口；B1→B4 由用户 2026-12-14 授权自动串行，B4 之后（S9.12）仍等待用户确认。
+- 链状态在 `s9/queue/CHAIN`（git 忽略）：`enabled=1, next=S9.B3`；A2→A6、B1/B2 已收口；B1→B4 由用户 2026-12-14 授权自动串行，B4 之后（S9.12）仍等待用户确认。

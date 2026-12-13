@@ -233,6 +233,20 @@
 9. **rustfmt**：`cargo fmt --all` 已执行，`cargo fmt --check` 与 desktop fmt 均通过；`/usr/bin/rustfmt` 1.11.0 由 Arch `rust` 包提供。`rustup` 与 Arch `rust` 冲突（同一组 `/usr/bin` 文件），**不要装 rustup**。
 10. **verify.py 警告**：已修复——测试计数改为“文件名 + `#[test]`/`it(`/`test(` 函数”双口径；`warnings=[]`，`--selftest` 仍通过。
 
+## S8.4 待办（新会话入口）
+
+S8.3 已收口；以下五项**未开始**，已按依赖拆成 4 个会话，提示词与入口见
+[S8.4-交接与新会话提示词.md](S8.4-交接与新会话提示词.md)：
+
+| 会话 | 范围 | 关键入口 |
+|---|---|---|
+| A | WebKitGTK 导出落盘 + 附件持久化 | `core/src/ports.rs`、`desktop/src-tauri/src/lib.rs`、`web/src/download.ts` |
+| B | 本地库 ↔ 远端 server 自动同步 | `server/examples/s8_dual_end.rs`、`scripts/s8_dual_sync.sh`、`core/src/sync.rs` |
+| C | Tauri 安装包 + 托盘 | `desktop/src-tauri/tauri.conf.json`、`icons/` |
+| D | 15 分钟页级增量 | `core/src/backup.rs`（先调研，不得把全量快照叫增量） |
+
+**不要在一个会话里做完 A–D**；B 最大，D 研究型。每个会话结束仍按 §10.2 更新 STATUS/报告并 commit。
+
 ## 下次第一条命令
 
 ```bash

@@ -170,7 +170,21 @@ def scan_repo(repo: Path, results) -> None:
     add(results, "K1 业务 SQL 无绝对路径", not hits, "; ".join(hits) if hits else f"扫描 {len(sql_files)} 个 SQL/迁移文件")
 
     tests = [p for p in files if re.search(r"(^test_|_test\.|\.spec\.|\.test\.)", p.name)]
-    add(results, "存在可执行测试", len(tests) >= 8, f"发现 {len(tests)} 个测试文件，建议 ≥8", hard=False)
+    # 文件名启发式会漏掉 Rust 集成测试（如 core/tests/r0xx_*.rs、s8_*.rs）。
+    # 同时按测试函数/用例标记计数，任一达到阈值即通过，避免误报。
+    code_suffixes = {".rs", ".ts", ".tsx", ".js", ".jsx", ".py"}
+    test_marks = re.compile(r"#\[(?:tokio::)?test\]|\b(?:it|test)\(")
+    test_cases = 0
+    for p in files:
+        if p.suffix.lower() in code_suffixes:
+            test_cases += len(test_marks.findall(read_text(p)))
+    add(
+        results,
+        "存在可执行测试",
+        len(tests) >= 8 or test_cases >= 8,
+        f"测试文件 {len(tests)} 个、测试函数/用例 {test_cases} 处（任一 ≥8 即可）",
+        hard=False,
+    )
 
 
 def run(report: Path | None, repo: Path | None, strict: bool) -> int:

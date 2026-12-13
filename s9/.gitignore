@@ -1,0 +1,8 @@
+# S9 本地/临时产物：不提交
+worktrees/
+evidence/**/*.log
+evidence/**/target/
+state/
+*.db
+*.db-wal
+*.db-shm

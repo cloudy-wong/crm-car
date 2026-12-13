@@ -171,7 +171,7 @@
 | 迁移 | `cargo test -p crm-core --test s2_migration` | 0003 up→down→up 可逆（`user_version=3`） |
 | Web 测试 | `pnpm --dir web test` | **20 passed / 6 files**（B 未改 Web） |
 | 静态审计 | `python3 scripts/static_check.py --repo .` | `ok=true`，`failures=[]` |
-| 报告自检 | `python3 kit/scripts/verify.py --report deliverables/施工与验收报告.md --repo .` | `ok=true`、`hard_failures=[]`、`warnings=[]`；报告 45,000 字符 |
+| 报告自检 | `python3 kit/scripts/verify.py --report deliverables/施工与验收报告.md --repo .` | `ok=true`、`hard_failures=[]`、`warnings=[]`；报告 44,894 字符 |
 
 ## S8.4-B 出口核对
 

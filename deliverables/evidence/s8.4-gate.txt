@@ -1,5 +1,5 @@
-# S8.4-A/C 门禁 2026-12-13T16:20:11+08:00
-commit 03f8cd6
+# S8.4-A/C/B 门禁 2026-12-13T17:09:44+08:00
+commit 5917b6b
 
 ## 1. verify.py 自检 + 报告自检
 $ python3 kit/scripts/verify.py --selftest
@@ -44,13 +44,13 @@ $ python3 kit/scripts/verify.py --report deliverables/施工与验收报告.md -
     {
       "name": "K1 业务 SQL 无绝对路径",
       "ok": true,
-      "detail": "扫描 5 个 SQL/迁移文件",
+      "detail": "扫描 7 个 SQL/迁移文件",
       "hard": true
     },
     {
       "name": "存在可执行测试",
       "ok": true,
-      "detail": "测试文件 8 个、测试函数/用例 213 处（任一 ≥8 即可）",
+      "detail": "测试文件 8 个、测试函数/用例 220 处（任一 ≥8 即可）",
       "hard": false
     }
   ]
@@ -60,31 +60,32 @@ $ python3 kit/scripts/verify.py --report deliverables/施工与验收报告.md -
 ## 2. Rust 全量测试（workspace）
 $ cargo test --workspace
 test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
-test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.09s
-test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 2.96s
-test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.08s
-test result: ok. 7 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.12s
-test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.10s
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.10s
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 3.33s
 test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.09s
-test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.09s
-test result: ok. 11 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.21s
+test result: ok. 7 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.13s
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.09s
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.09s
 test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.08s
-test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.72s
+test result: ok. 11 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.19s
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.08s
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.77s
 test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.23s
-test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 8.45s
-test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 3.37s
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 9.13s
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 3.55s
 test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.10s
 test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
 test result: ok. 7 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.09s
-test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.16s
-test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.10s
-test result: ok. 7 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.12s
-test result: ok. 12 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.17s
-test result: ok. 13 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 2.37s
-test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 4.38s
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.19s
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.12s
+test result: ok. 7 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.13s
+test result: ok. 12 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.19s
+test result: ok. 13 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 2.46s
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 4.59s
 test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.04s
+test result: ok. 7 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.31s
 test result: ok. 8 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.29s
-test result: ok. 7 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.36s
+test result: ok. 7 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.38s
 test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.04s
 test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.08s
 test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
@@ -92,13 +93,13 @@ test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; fini
 test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
 test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
 test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
-test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 6.23s
-test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 20.84s
-test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 12.40s
-test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 12.19s
-test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 12.21s
-test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 8.94s
-test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 9.01s
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 6.42s
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 22.11s
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 13.03s
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 12.60s
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 12.82s
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 9.55s
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 9.55s
 test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
 test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
 [exit=0] log=target/s8_4/cargo-test.log
@@ -112,15 +113,15 @@ $ cargo test -p crm-core --test s8_4_files
   = note: `#[warn(unused_imports)]` (part of `#[warn(unused)]`) on by default
 
 warning: function `map_common` is never used
-   --> core/src/store/mod.rs:610:15
+   --> core/src/store/mod.rs:616:15
     |
-610 | pub(crate) fn map_common(
+616 | pub(crate) fn map_common(
     |               ^^^^^^^^^^
     |
     = note: `#[warn(dead_code)]` (part of `#[warn(unused)]`) on by default
 
 warning: `crm-core` (lib) generated 2 warnings (run `cargo fix --lib -p crm-core` to apply 1 suggestion)
-    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.09s
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.12s
      Running tests/s8_4_files.rs (target/debug/build/crm-core/07f7d1f35405a43c/out/s8_4_files-07f7d1f35405a43c)
 
 running 3 tests
@@ -149,7 +150,7 @@ test keyboot::tests::test_keyboot_first_run_stores_in_secret_service ... ok
 test keyboot::tests::test_keyboot_first_run_falls_back_to_0600_key_file_and_recovery ... ok
 test keyboot::tests::test_keyboot_recovery_code_unlocks_on_fresh_data_dir ... ok
 
-test result: ok. 7 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 8.88s
+test result: ok. 7 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 9.84s
 
      Running unittests src/main.rs (desktop/src-tauri/target/debug/build/crm-desktop/06bf5b76ed030405/out/crm_desktop-06bf5b76ed030405)
 
@@ -171,7 +172,7 @@ test tests::test_write_export_file_overwrites_atomically ... ok
 test keyboot::tests::test_keyboot_first_run_stores_in_secret_service ... ok
 test keyboot::tests::test_keyboot_first_run_falls_back_to_0600_key_file_and_recovery ... ok
 test keyboot::tests::test_keyboot_recovery_code_unlocks_on_fresh_data_dir ... ok
-test result: ok. 7 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 8.88s
+test result: ok. 7 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 9.84s
 test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
 test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
 
@@ -182,24 +183,24 @@ $ vitest run
  RUN  v2.1.8 /mnt/persistent/DSH NEXT/CRM-Car/web
 
  ✓ src/views.test.ts (3 tests) 14ms
- ✓ src/mask.test.ts (3 tests) 17ms
- ✓ src/s7.test.ts (3 tests) 26ms
+ ✓ src/mask.test.ts (3 tests) 14ms
+ ✓ src/s7.test.ts (3 tests) 28ms
  ✓ src/download.test.ts (4 tests) 35ms
- ✓ src/i18n.test.ts (4 tests) 49ms
- ✓ src/s8.test.tsx (3 tests) 138ms
+ ✓ src/i18n.test.ts (4 tests) 43ms
+ ✓ src/s8.test.tsx (3 tests) 145ms
 
  Test Files  6 passed (6)
       Tests  20 passed (20)
-   Start at  16:22:12
-   Duration  1.58s (transform 430ms, setup 679ms, collect 783ms, tests 280ms, environment 3.08s, prepare 688ms)
+   Start at  17:11:53
+   Duration  1.59s (transform 420ms, setup 670ms, collect 756ms, tests 279ms, environment 3.20s, prepare 771ms)
 
 [exit=0] log=target/s8_4/web_test.log
  ✓ src/views.test.ts (3 tests) 14ms
- ✓ src/mask.test.ts (3 tests) 17ms
- ✓ src/s7.test.ts (3 tests) 26ms
+ ✓ src/mask.test.ts (3 tests) 14ms
+ ✓ src/s7.test.ts (3 tests) 28ms
  ✓ src/download.test.ts (4 tests) 35ms
- ✓ src/i18n.test.ts (4 tests) 49ms
- ✓ src/s8.test.tsx (3 tests) 138ms
+ ✓ src/i18n.test.ts (4 tests) 43ms
+ ✓ src/s8.test.tsx (3 tests) 145ms
  Test Files  6 passed (6)
       Tests  20 passed (20)
 $ pnpm --dir web exec tsc --noEmit
@@ -267,6 +268,107 @@ usr/share/applications/
 usr/share/applications/CRM-Car.desktop
 usr/share/icons/
 usr/share/icons/hicolor/
+安装/卸载证据：deliverables/evidence/s8.4-install.txt
+pacman -U exit=0
+pacman -R exit=0
+卸载后 pacman -Q：警告：database file for 'core' does not exist (use '-Sy' to download)
+结果：真实 pacman -U + pacman -R（隔离可写 root）完成；系统 / 安装需 sudo 密码，本会话不可输入，已记录原因
+真实 keyring 证据：deliverables/evidence/s8.4-keyring.txt
+# S8.4 首次启动真实 Secret Service 复核（2026-12-13）
+## 首次启动（Secret Service 写入）
+  - label = CRM-Car 主密钥
+- 窗口：`CRM-Car` + `CRM-Car 首次启动 · 主密钥与恢复码`
+## 重启（Secret Service 读取）
+- 窗口只有 `CRM-Car`（不再弹首次启动）
+## 清理
 
-## 9. 汇总
-S8.4 门禁：PASS（各步骤 exit=0；产物/手测证据见上）
+## 9. S8.4-B 同步：集成用例 + 真实 TCP 双实例
+$ cargo test -p crm-core --test s8_4_sync
+  = note: `#[warn(unused_imports)]` (part of `#[warn(unused)]`) on by default
+
+warning: function `map_common` is never used
+   --> core/src/store/mod.rs:616:15
+    |
+616 | pub(crate) fn map_common(
+    |               ^^^^^^^^^^
+    |
+    = note: `#[warn(dead_code)]` (part of `#[warn(unused)]`) on by default
+
+warning: `crm-core` (lib) generated 2 warnings (run `cargo fix --lib -p crm-core` to apply 1 suggestion)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.12s
+     Running tests/s8_4_sync.rs (target/debug/build/crm-core/c3c70051343af9b9/out/s8_4_sync-c3c70051343af9b9)
+
+running 7 tests
+test test_s8_4_sync_failure_keeps_local_writes ... ok
+test test_s8_4_duplicate_push_after_lost_response ... ok
+test test_s8_4_offline_sync_both_directions ... ok
+test test_s8_4_tombstone_sync ... ok
+test test_s8_4_stale_delete_conflict_keeps_data ... ok
+test test_s8_4_field_merge_and_convergence ... ok
+test test_s8_4_conflict_resolve_client_converges ... ok
+
+test result: ok. 7 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.30s
+
+[exit=0] log=target/s8_4/s84_sync_core.log
+test test_s8_4_sync_failure_keeps_local_writes ... ok
+test test_s8_4_duplicate_push_after_lost_response ... ok
+test test_s8_4_offline_sync_both_directions ... ok
+test test_s8_4_tombstone_sync ... ok
+test test_s8_4_stale_delete_conflict_keeps_data ... ok
+test test_s8_4_field_merge_and_convergence ... ok
+test test_s8_4_conflict_resolve_client_converges ... ok
+test result: ok. 7 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.30s
+$ bash scripts/s8_4_sync.sh
+PASS web 登录｜status=200
+PASS 首登改密｜status=200
+PASS 注册两个设备 token｜deviceA=01M9QAS6KRF9G5XJBNC3J3TF0A deviceB=01M9QAS6KTRXG4ETE7J9VZQEYP
+PASS 离线创建（服务器未参与）｜A=01M9QASCMKPRTN2W5FGZA10Z15 B=01M9QASCMNQYQ6MFVKZQ8KMBZ6
+PASS 离线创建上线同步｜A pulled=1 pushed=1；B pulled=2 pushed=1[][][]
+PASS 双实例互相可见｜两库各 2 条
+PASS 不相交字段自动合并｜A name=双实例-离线A-改名 phone=Some("13800000109")；B name=双实例-离线A-改名 phone=Some("13800000109")
+PASS 同字段冲突进本地 conflict 表｜created=1 open=1 本地值=Some("13900000102")
+PASS 冲突未决保留本地值｜phone=13900000102
+PASS 本地裁决保留本地（client）｜01M9QASCQGW4WM6AY10GF6G0EN
+PASS 裁决后服务端与双实例收敛｜server="13900000102" A=Some("13900000102") B=Some("13900000102") errs=[]
+PASS 裁决后本地无 open 冲突｜conflict_count=0
+PASS 重复 push 幂等（rv 不二次递增）｜rv1=1 rv2=1 server_rv=1
+PASS 墓碑同步（本地与 server 都不再返回）｜A=[] B=[] server=404
+PASS 同步状态可见｜{"conflict_count":0,"last_sync_at":"2026-12-13T09:12:21Z","metrics_epoch":8,"pending_count":0,"server_time":"2026-12-13T09:12:21Z","user":"01M9QART53T5YXMC0HHHD2HVH1"}
+S84-SYNC-SUMMARY {"passed":15,"failed":0}
+[exit=0] log=target/s8_4/s84_sync_e2e.log
+$ bash scripts/s8_dual_sync.sh（S8 回归，默认 pull 语义不变）
+PASS web 登录成功｜status=200
+PASS web 首登改密｜status=200
+PASS 桌面设备注册｜device=01M9QASSH8221VYD353CRJDZEY
+PASS 桌面本地建客户+商机（SQLCipher）｜account=01M9QASSJDH503DJQ9WSNDKPEW opp=01M9QASSJG0X3YAPERPJQGM8MT
+PASS 桌面 push 客户 applied/rv=1｜{"change_id":"01M9QASSJJ2GX6ZAN0SD1DKCZ3","conflict_fields":[],"row_version":1,"status":"applied"}
+PASS 桌面 push 商机 applied/rv=1｜{"change_id":"01M9QASSJPVNPD8TJM6YACPC0W","conflict_fields":[],"row_version":1,"status":"applied"}
+PASS Web 改行业 rv=2｜status=200 rv=2
+PASS 不相交字段自动合并 merged/rv=3｜{"change_id":"01M9QASSJX1MYSGCKNYMNBYP2X","conflict_fields":[],"row_version":3,"status":"merged"}
+PASS Web 改电话 rv=4｜status=200
+PASS 同字段冲突进 conflict 表｜{"change_id":"01M9QASSK3TWK9AP8RBM00P58E","conflict_fields":["phone"],"reason":"字段级冲突，需 UI 裁决（BR-07）","row_version":4,"status":"conflict"}
+PASS Web 裁决保留客户端｜conflict=01M9QASSK5PFD41HFFHR1258Z7
+PASS 裁决后电话=桌面值且 rv=5｜phone="13900000009" rv=5
+PASS 桌面拉到合并结果（名称+行业）｜name="双端客户-桌面改名" industry="信息技术"
+PASS 商机已落 server 且为 S0/rv=1｜status=200 stage="S0" rv=1
+PASS Web 推进商机 S0→S1｜status=200 stage="S1" rv=2
+PASS 桌面拉到商机 S1/rv=2｜rv=2
+PASS 同步状态可见 last_sync_at/conflict=0｜{"conflict_count":0,"last_sync_at":"2026-12-13T09:12:34Z","metrics_epoch":7,"pending_count":0,"server_time":"2026-12-13T09:12:34Z","user":"01M9QASD10XQTBF4N3E3EQA95D"}
+DUAL-END-SUMMARY {"passed":17,"failed":0}
+[exit=0] log=target/s8_4/s8_dual_sync.log
+
+## 10. S8.4-B 桌面真实进程自动同步
+$ bash scripts/s8_4_desktop_sync.sh
+PASS 设备 token 注册｜device=01M9QAT6KNBV0SBTQTWS4X010Y
+PASS 桌面本地离线创建｜account=01M9QATRED7QX69VYH27D8TEGF
+PASS 手动同步推送到远端｜{"applied":1,"conflicts_created":0,"conflicts_handled":0,"errors":[],"merged":0,"pending":0,"pull_cursor":1,"pulled":1,"pushed":1,"rejected":0,"remote_conflicts_closed":0}
+PASS 远端可见离线客户｜{"created_at":"2026-12-13T09:13:06Z","created_by":"01M9QASSVZ6V9RW7R86VB2TK94","custom_values":{},"depth":1,"id":"01M9QATRED7QX69VYH27D8TEGF","industry":"其他","level":"C","name":"桌面离线客户","norm_name":"桌面离线客户","origin_device_id":"01M9QAT6KNBV0SBTQTWS4X010Y","owner_id":"01M9QASSVZ6V9RW7R86VB2TK94","phone":"13600000101","row_version":1,"source":"自建","status":"lead","team_id":"01M9QASSVX1F8VDZXTBEE0JVNG","updated_at":"2026-12-13T09:13:06Z","updated_by":"01M9QASSVZ6V9RW7R86VB2TK94"}
+PASS 冲突进本地 conflict 表（UI 同一接口）｜conflict=01M9QATRMA7J4SQ5ARQGXRPG4Z；{"applied":0,"conflicts_created":1,"conflicts_handled":0,"errors":[],"merged":0,"pending":0,"pull_cursor":2,"pulled":1,"pushed":0,"rejected":0,"remote_conflicts_closed":0}
+PASS 本地裁决后远端收敛｜phone=13900000222；{"applied":1,"conflicts_created":0,"conflicts_handled":1,"errors":[],"merged":0,"pending":0,"pull_cursor":3,"pulled":1,"pushed":1,"rejected":0,"remote_conflicts_closed":0}
+PASS 本地无待裁决冲突｜{"conflict_count":0,"last_sync_at":"2026-12-13T09:13:06Z","metrics_epoch":3,"pending_count":0,"server_time":"2026-12-13T09:13:06Z","user":"01M9QAT95HGJMNDM87EPQP78ZQ"}
+PASS 后台循环自动推送（≤20s）｜account=01M9QATZDD6VDXF804JM3BWEF9
+S84-DESKTOP-SUMMARY {"passed":8,"failed":0}
+[exit=0] log=target/s8_4/s84_desktop_sync.log
+
+## 11. 汇总
+S8.4 门禁：PASS（各步骤 exit=0；A/C/B 产物与证据见上）

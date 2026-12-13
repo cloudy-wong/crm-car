@@ -112,7 +112,7 @@ fn test_s8_restore_empty_backup_manifest_stable() {
     let mut db = store::Db::open(&path, &key).unwrap();
     db.migrate().unwrap();
     let manifest = backup::manifest(db.conn()).unwrap();
-    assert_eq!(manifest.schema_version, 3);
+    assert_eq!(manifest.schema_version, 4);
     assert_eq!(manifest.change_log_seq, 0);
     assert_eq!(manifest.audit_seq, 0);
     assert!(manifest.tables.contains_key("account"));

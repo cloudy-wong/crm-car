@@ -56,10 +56,12 @@ pub struct AuthContext {
 impl AuthContext {
     pub fn require_ready(&self) -> ApiResult<()> {
         if self.must_change_pwd {
-            return Err(ApiError::new(
+            let mut err = ApiError::new(
                 crm_core::ErrorCode::Requirement,
                 "首次登录/重置后必须先修改密码",
-            ));
+            );
+            err.0.details = Some(json!({"reason": "E_PASSWORD_CHANGE_REQUIRED"}));
+            return Err(err);
         }
         Ok(())
     }
@@ -100,10 +102,9 @@ pub fn authenticate(state: &ServerState, headers: &HeaderMap) -> ApiResult<AuthC
         .optional()?;
     if let Some((session_id, user_id, expires, revoked)) = session {
         if revoked.is_some() {
-            return Err(ApiError::new(
-                crm_core::ErrorCode::Unauthorized,
-                "会话已撤销",
-            ));
+            let mut err = ApiError::new(crm_core::ErrorCode::Unauthorized, "会话已撤销");
+            err.0.details = Some(json!({"reason": "E_SESSION_REVOKED"}));
+            return Err(err);
         }
         if expires < now {
             return Err(ApiError::new(
@@ -149,10 +150,9 @@ pub fn authenticate(state: &ServerState, headers: &HeaderMap) -> ApiResult<AuthC
         .optional()?;
     if let Some((device_id, user_id, revoked)) = device {
         if revoked.is_some() {
-            return Err(ApiError::new(
-                crm_core::ErrorCode::Unauthorized,
-                "设备令牌已撤销",
-            ));
+            let mut err = ApiError::new(crm_core::ErrorCode::Unauthorized, "设备令牌已撤销");
+            err.0.details = Some(json!({"reason": "E_SESSION_REVOKED"}));
+            return Err(err);
         }
         let user_id = crm_core::Id::from_str_checked(&user_id)?;
         let user = store::load_user(db.conn(), &user_id)?;

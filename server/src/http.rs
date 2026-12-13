@@ -1,10 +1,11 @@
+use crate::admin;
 use crate::auth::{self, AuthContext};
 use crate::error::{ApiError, ApiResult};
 use crate::state::ServerState;
 use axum::extract::{Multipart, Path, Query, State};
 use axum::http::{header, HeaderMap, StatusCode};
 use axum::response::{IntoResponse, Response};
-use axum::routing::{get, patch, post};
+use axum::routing::{delete, get, patch, post};
 use axum::{Json, Router};
 use crm_core::foundation::{Currency, Id, Result as CoreResult};
 use crm_core::models::*;
@@ -137,6 +138,37 @@ pub fn router(state: ServerState) -> Router {
             "/admin/users/:id/permissions",
             patch(update_user_permissions),
         )
+        .route(
+            "/admin/users",
+            get(admin::list_users).post(admin::create_user),
+        )
+        .route(
+            "/admin/users/:id",
+            get(admin::get_user)
+                .patch(admin::patch_user)
+                .delete(admin::delete_user),
+        )
+        .route("/admin/users/:id/status", post(admin::set_status))
+        .route(
+            "/admin/users/:id/reset-password",
+            post(admin::reset_password),
+        )
+        .route("/admin/users/:id/unlock", post(admin::unlock_user))
+        .route(
+            "/admin/users/:id/sessions/revoke",
+            post(admin::revoke_sessions),
+        )
+        .route(
+            "/admin/users/:id/devices/:device_id",
+            delete(admin::revoke_device),
+        )
+        .route(
+            "/admin/teams",
+            get(admin::list_teams).post(admin::create_team),
+        )
+        .route("/admin/teams/:id", patch(admin::update_team))
+        .route("/admin/roles", get(admin::list_roles))
+        .route("/admin/audit", get(admin::list_audit))
         .with_state(state)
 }
 
@@ -1501,13 +1533,17 @@ async fn update_user_permissions(
     Json(req): Json<PermissionRequest>,
 ) -> ApiResult<Json<Value>> {
     let ctx = auth(&state, &headers)?;
-    ctx.require_ready()?;
     if !ctx.actor.is_admin() {
-        return Err(ApiError::new(
-            crm_core::ErrorCode::Denied,
-            "仅 admin 可改角色",
-        ));
+        let now = state.now();
+        {
+            let mut db = lock(&state);
+            store::admin::audit_access_denied(&mut db, &ctx.actor, &now)?;
+        }
+        let mut err = ApiError::new(crm_core::ErrorCode::Denied, "仅 admin 可改角色");
+        err.0.details = Some(json!({ "reason": "DENIED" }));
+        return Err(err);
     }
+    ctx.require_ready()?;
     let target = Id::from_str_checked(&id)?;
     let mut db = lock(&state);
     let now = state.now();

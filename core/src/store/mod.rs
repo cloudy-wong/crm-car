@@ -4,6 +4,7 @@
 //! 跨模块只经 id 外键 + 应用服务，禁止在模块外直接 UPDATE 其他表（`scripts/static_check.py` 兜底）。
 
 pub mod accounts;
+pub mod admin;
 pub mod custom;
 pub mod opps;
 pub mod sync_apply;
@@ -35,6 +36,11 @@ pub const MIGRATIONS: &[(&str, &str, &str)] = &[
         "0003_sync_client",
         include_str!("../../../migrations/0003_sync_client.sql"),
         include_str!("../../../migrations/0003_sync_client.down.sql"),
+    ),
+    (
+        "0004_identity_admin",
+        include_str!("../../../migrations/0004_identity_admin.sql"),
+        include_str!("../../../migrations/0004_identity_admin.down.sql"),
     ),
 ];
 
@@ -571,6 +577,40 @@ pub fn set_user_role(
         )
         .optional()?
         .ok_or_else(|| AppError::validation("角色不存在"))?;
+    // S9.A1：旧权限路由也必须遵守 last-admin 保护（降级唯一 active admin → 409）。
+    let current: Option<(String, String)> = db
+        .conn()
+        .query_row(
+            "SELECT r.code, u.status FROM user u JOIN role r ON r.id=u.role_id
+             WHERE u.id=?1 AND u.deleted_at IS NULL",
+            [target.as_str()],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )
+        .optional()?;
+    let Some((current_role, current_status)) = current else {
+        return Err(AppError::not_found(format!("用户不存在：{target}")));
+    };
+    if current_role == "admin" && current_status == "active" && role != RoleCode::Admin {
+        if admin::active_admin_count(db.conn())? <= 1 {
+            let denied_ctx = WriteCtx::new(
+                actor,
+                "M7",
+                AuditAction::PermissionChange,
+                "user",
+                target.as_str(),
+            )
+            .at(now)
+            .changes(changes_json(vec![(
+                "role_id",
+                json!(current_role),
+                json!(role.as_str()),
+            )]));
+            audit_denied(db.conn_mut(), &denied_ctx, "E_LAST_ADMIN");
+            let mut err = AppError::conflict("不能降级最后一个 active admin");
+            err.details = Some(json!({ "reason": "E_LAST_ADMIN" }));
+            return Err(err);
+        }
+    }
     let before: String = db.conn().query_row(
         "SELECT role_id FROM user WHERE id=?1",
         [target.as_str()],

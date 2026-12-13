@@ -140,13 +140,13 @@ fn test_s2_migration_roundtrip() {
     assert_eq!(db.user_version().unwrap(), 0, "新库 user_version 应为 0");
     assert!(object_names(&db, "table").is_empty(), "迁移前不应有用户表");
 
-    // up：0 → 3
+    // up：0 → 4
     db.migrate().unwrap();
-    assert_eq!(db.user_version().unwrap(), 3);
+    assert_eq!(db.user_version().unwrap(), 4);
     assert_eq!(
         MIGRATIONS.len(),
-        3,
-        "应有 0001_init + 0002_triggers + 0003_sync_client 三个迁移"
+        4,
+        "应有 0001_init + 0002_triggers + 0003_sync_client + 0004_identity_admin 四个迁移"
     );
     let up_tables = object_names(&db, "table");
     assert_eq!(
@@ -180,7 +180,7 @@ fn test_s2_migration_roundtrip() {
 
     // 迁移幂等：重复 up 不报错、版本不漂移
     db.migrate().unwrap();
-    assert_eq!(db.user_version().unwrap(), 3);
+    assert_eq!(db.user_version().unwrap(), 4);
     assert_eq!(object_names(&db, "table").len(), 38);
 
     // 置入跨外键数据，验证回滚不会因 DROP 顺序失败（attachment 被 contract 引用）
@@ -190,7 +190,7 @@ fn test_s2_migration_roundtrip() {
         0
     );
 
-    // down：3 → 0
+    // down：4 → 0
     db.migrate_down_all().unwrap();
     assert_eq!(db.user_version().unwrap(), 0);
     assert!(object_names(&db, "table").is_empty(), "回滚后不应有用户表");
@@ -211,7 +211,7 @@ fn test_s2_migration_roundtrip() {
 
     // 再次 up：结构完整、旧数据已随回滚清空
     db.migrate().unwrap();
-    assert_eq!(db.user_version().unwrap(), 3);
+    assert_eq!(db.user_version().unwrap(), 4);
     assert_eq!(object_names(&db, "table").len(), 38);
     assert_eq!(scalar_i64(&db, "SELECT count(*) FROM account"), 0);
 }

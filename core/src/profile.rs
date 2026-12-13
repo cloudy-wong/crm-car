@@ -277,6 +277,11 @@ pub fn device_token_account(profile_id: &str) -> String {
     format!("device:{profile_id}")
 }
 
+/// 静默刷新用的 refresh token（server 轮换后覆盖保存）；退出时保留。
+pub fn refresh_token_account(profile_id: &str) -> String {
+    format!("refresh:{profile_id}")
+}
+
 /// 32 字节随机 device token（hex）。server 只存其 SHA-256。
 pub fn generate_device_token() -> String {
     let mut raw = [0u8; 32];
@@ -761,11 +766,37 @@ pub struct IdentitySnapshot {
 
 pub trait ProfileApi: Send + Sync {
     fn login(&self, login: &str, password: &str, device_id: &str) -> Result<LoginGrant>;
-    fn register_device(&self, profile_id: &str, device_id: &str, token: &str) -> Result<()>;
-    fn fetch_identity(&self, profile_id: &str, token: &str) -> Result<IdentitySnapshot>;
-    /// token 过期时静默刷新；失败不阻断本地解锁。
-    fn refresh(&self, token: &str) -> Result<String>;
-    fn logout(&self, token: &str) -> Result<()>;
+    /// `POST /sync/devices`：server 生成 device token 并在响应返回。
+    fn register_device(&self, device_id: &str, access_token: &str) -> Result<DeviceRegistration>;
+    /// `GET /sync/identity?since=0`，按 user_id 取本人角色/范围。
+    fn fetch_identity(&self, user_id: &str, access_token: &str) -> Result<IdentitySnapshot>;
+    /// 用 refresh token 换新；server 会轮换并返回新的 access+refresh。
+    fn refresh(&self, refresh_token: &str) -> Result<TokenPair>;
+    /// 退出时 best-effort 撤销 access 会话。
+    fn logout(&self, access_token: &str) -> Result<()>;
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TokenPair {
+    pub access_token: String,
+    pub refresh_token: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DeviceRegistration {
+    pub device_id: String,
+    pub token: String,
+}
+
+/// 启动闸门：桌面壳必须先按此收集输入，绝不绕过本地 unlock_hash 直接开库。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum BootGate {
+    /// 已有 profile：校验本地解锁密码（优先 active）。
+    Unlock { profile_id: String },
+    /// 无 profile 且无旧库：必须联网首登。
+    FirstLogin,
+    /// 无 profile 但存在旧单用户库：输入新解锁密码后迁移。
+    LegacyMigrate { admin_login: String },
 }
 
 // ---------------------------------------------------------------------------
@@ -844,6 +875,41 @@ impl ProfileManager {
         Ok(())
     }
 
+    /// 启动闸门判定（不打开、不写数据库）：
+    /// 有 profile → `Unlock`（active 优先）；否则有旧单用户库 → `LegacyMigrate`；否则 `FirstLogin`。
+    pub fn prepare_boot(
+        &self,
+        legacy_db: Option<&Path>,
+        legacy_key: Option<&MasterKey>,
+    ) -> Result<BootGate> {
+        let profiles = self.store.list()?;
+        if !profiles.is_empty() {
+            let active = self.store.active()?;
+            let chosen = active
+                .as_deref()
+                .and_then(|id| profiles.iter().find(|r| r.profile_id == id))
+                .or_else(|| profiles.last())
+                .ok_or_else(|| AppError::internal("profile 列表非空但无法选择"))?;
+            return Ok(BootGate::Unlock {
+                profile_id: chosen.profile_id.clone(),
+            });
+        }
+        if let Some(path) = legacy_db.filter(|p| p.is_file()) {
+            let admin_login = legacy_key
+                .and_then(|key| Db::open(path, key).ok())
+                .and_then(|db| read_legacy_admin(&db).ok())
+                .map(|admin| admin.login)
+                .unwrap_or_default();
+            return Ok(BootGate::LegacyMigrate { admin_login });
+        }
+        Ok(BootGate::FirstLogin)
+    }
+
+    /// 把会话库的所有权交给桌面本地服务；ProfileManager 继续持有锁与 token 供退出使用。
+    pub fn take_db(&mut self) -> Option<Db> {
+        self.active.as_mut().and_then(|active| active.db.take())
+    }
+
     /// 已建 profile 的本地解锁：只校验本地 `unlock_hash`，不请求 server。
     /// `online=true` 时静默尝试 refresh（失败忽略）；`online=false` 只读。
     pub fn unlock_local(
@@ -872,11 +938,16 @@ impl ProfileManager {
             )));
         }
         let db = Db::open(&db_path, &key)?;
-        let mut token = self.vault.get(&device_token_account(profile_id))?;
+        let mut token = None;
         let mode = if online {
-            if let (Some(t), Some(api)) = (token.as_deref(), api) {
-                if let Ok(fresh) = api.refresh(t) {
-                    token = Some(fresh);
+            // 静默刷新必须用 refresh token（device token 不能换 access）。
+            if let Some(api) = api {
+                if let Some(refresh) = self.vault.get(&refresh_token_account(profile_id))? {
+                    if let Ok(pair) = api.refresh(&refresh) {
+                        self.vault
+                            .put(&refresh_token_account(profile_id), &pair.refresh_token)?;
+                        token = Some(pair.access_token);
+                    }
                 }
             }
             SessionMode::ReadWrite
@@ -916,7 +987,8 @@ impl ProfileManager {
         }
         self.ensure_process_lock()?;
 
-        let device_id = format!("dev-{}", Id::new().as_str());
+        // server 的 device_id 必须是 ULID（register_device 用 Id::from_str_checked 校验）。
+        let device_id = Id::new().as_str().to_string();
         let grant = api.login(&req.login, &req.server_password, &device_id)?;
         let profile_id = match self.store.find_by_user(&grant.user_id)? {
             Some(existing) => existing.profile_id,
@@ -942,12 +1014,17 @@ impl ProfileManager {
             set_unlock_password(&mut record, &req.unlock_password)?;
             self.store.save(&record)?;
         }
-        let token = self
-            .vault
-            .get(&device_token_account(&profile_id))?
-            .ok_or_else(|| AppError::internal("profile device token 缺失"))?;
-        api.register_device(&record.profile_id, &record.device_id, &token)?;
-        let identity = api.fetch_identity(&record.profile_id, &token)?;
+        // 注册设备：server 生成 token 并返回，保存到 vault（server 侧只存 SHA-256）。
+        let device = api.register_device(&record.device_id, &grant.access_token)?;
+        if !device.device_id.is_empty() {
+            record.device_id = device.device_id.clone();
+        }
+        self.vault
+            .put(&device_token_account(&profile_id), &device.token)?;
+        // refresh token 单独保管，供下次静默刷新；access 只存在内存会话。
+        self.vault
+            .put(&refresh_token_account(&profile_id), &grant.refresh_token)?;
+        let identity = api.fetch_identity(&record.user_id, &grant.access_token)?;
         record.identity_epoch = identity.identity_epoch;
         record.role_code = identity.role_code;
         record.scope = identity.scope;
@@ -963,7 +1040,7 @@ impl ProfileManager {
         self.active = Some(ActiveProfile {
             record,
             mode: SessionMode::ReadWrite,
-            token: Some(token),
+            token: Some(grant.access_token.clone()),
             db: Some(db),
         });
         let _ = grant.access_token; // 访问 token 只存在内存会话，不落 profile.json
@@ -992,14 +1069,10 @@ impl ProfileManager {
     }
 
     /// 退出：清内存 token/关闭库 → 清 active-profile → 释放 flock。
+    /// device token 与 refresh token 保留在 vault（下次解锁可静默刷新）。
     pub fn logout(&mut self) -> Result<()> {
         if let Some(active) = self.active.take() {
-            if let Some(token) = active.token.as_deref() {
-                let _ = token; // 明文 token 只用于调用方 logout；此处不落日志
-            }
-            let _ = self
-                .vault
-                .remove(&device_token_account(&active.record.profile_id));
+            let _ = active.token; // 明文 access token 只用于调用方 logout；此处不落日志/不删 vault
             drop(active.db);
         }
         self.store.clear_active()?;

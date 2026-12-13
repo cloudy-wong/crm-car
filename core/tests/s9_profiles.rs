@@ -4,9 +4,10 @@
 //! 子进程走 `s9_a4_lock_child` 分支；不使用桩，验证内核 flock 与退出码 3。
 
 use crm_core::profile::{
-    self, device_token_account, device_token_sha256, profile_key_account, FirstLoginRequest,
-    IdentitySnapshot, LoginGrant, MemoryVault, ProfileApi, ProfileDraft, ProfileLock,
-    ProfileManager, ProfileStore, SecretVault, SessionMode,
+    self, device_token_account, device_token_sha256, profile_key_account, refresh_token_account,
+    BootGate, DeviceRegistration, FirstLoginRequest, IdentitySnapshot, LoginGrant, MemoryVault,
+    ProfileApi, ProfileDraft, ProfileLock, ProfileManager, ProfileStore, SecretVault, SessionMode,
+    TokenPair,
 };
 use crm_core::store::Db;
 use crm_core::testkit;
@@ -127,6 +128,67 @@ fn s9_a4_profile_isolation() {
 }
 
 // ---------------------------------------------------------------------------
+// 正例：启动闸门判定（Unlock 优先 active / LegacyMigrate / FirstLogin）
+// ---------------------------------------------------------------------------
+
+#[test]
+fn s9_a4_boot_gate() {
+    let dir = TempDir::new().unwrap();
+    let root = dir.path().join("crm-car");
+    let store = ProfileStore::new(&root);
+    let vault = Arc::new(MemoryVault::new());
+    let mgr = ProfileManager::new(store, vault.clone());
+
+    // 无 profile、无旧库 → FirstLogin
+    assert_eq!(
+        mgr.prepare_boot(Some(Path::new("/nonexistent/crm.db")), None)
+            .unwrap(),
+        BootGate::FirstLogin
+    );
+
+    // 旧单用户库存在 → LegacyMigrate（带密钥时读出 admin 登录名）
+    let fx = testkit::fixture();
+    assert_eq!(
+        mgr.prepare_boot(Some(&fx.path()), None).unwrap(),
+        BootGate::LegacyMigrate {
+            admin_login: String::new()
+        }
+    );
+    assert_eq!(
+        mgr.prepare_boot(Some(&fx.path()), Some(&testkit::test_key()))
+            .unwrap(),
+        BootGate::LegacyMigrate {
+            admin_login: "admin".into()
+        }
+    );
+
+    // 有 profile → Unlock，优先 active
+    let a = make_profile(
+        &mgr.store,
+        &*vault,
+        &draft("user-gate-a", "gatea", "GatePass123", 0),
+    );
+    let b = make_profile(
+        &mgr.store,
+        &*vault,
+        &draft("user-gate-b", "gateb", "GatePass456", 0),
+    );
+    assert_eq!(
+        mgr.prepare_boot(Some(&fx.path()), None).unwrap(),
+        BootGate::Unlock {
+            profile_id: b.profile_id.clone()
+        }
+    );
+    mgr.store.set_active(&a.profile_id).unwrap();
+    assert_eq!(
+        mgr.prepare_boot(None, None).unwrap(),
+        BootGate::Unlock {
+            profile_id: a.profile_id.clone()
+        }
+    );
+}
+
+// ---------------------------------------------------------------------------
 // 反例：同 profile 第二进程退出码 3 E_PROFILE_LOCKED，库未被写
 // ---------------------------------------------------------------------------
 
@@ -171,7 +233,12 @@ fn s9_a4_lock_child() {
     let Ok(root) = std::env::var("CRM_A4_LOCK_ROOT") else {
         return; // 正常跑测试时跳过
     };
-    match ProfileLock::acquire(Path::new(&root)) {
+    // 与桌面 start_local_server 同款入口：ProfileManager::acquire_process_lock。
+    let mut manager = ProfileManager::new(
+        ProfileStore::new(Path::new(&root)),
+        Arc::new(MemoryVault::new()),
+    );
+    match manager.acquire_process_lock() {
         Err(err) => {
             assert_eq!(profile::exit_code(&err), 3);
             assert_eq!(
@@ -180,11 +247,11 @@ fn s9_a4_lock_child() {
             );
             std::process::exit(3);
         }
-        Ok(lock) => {
+        Ok(()) => {
             // 若内核 flock 被绕过，则证明“会写”的路径确实会写，父进程用哨兵发现。
             let sentinel = std::env::var("CRM_A4_LOCK_SENTINEL").unwrap();
             fs::write(&sentinel, b"lock-bypassed").unwrap();
-            drop(lock);
+            drop(manager);
             std::process::exit(0);
         }
     }
@@ -362,6 +429,28 @@ fn s9_a4_first_login_online() {
         !profile_json.contains(&key_hex),
         "profile.json 不得含密钥明文"
     );
+
+    // refresh token 已入 vault；退出后 device/refresh 均保留（不因退出丢 token）
+    assert_eq!(
+        vault
+            .get(&refresh_token_account(&rec.profile_id))
+            .unwrap()
+            .unwrap(),
+        "refresh-in-memory"
+    );
+    mgr.logout_with_api(&fake).expect("logout");
+    assert_eq!(fake.logout_calls.load(Ordering::SeqCst), 1);
+    assert!(mgr.active().is_none());
+    assert!(mgr
+        .vault()
+        .get(&device_token_account(&rec.profile_id))
+        .unwrap()
+        .is_some());
+    assert!(mgr
+        .vault()
+        .get(&refresh_token_account(&rec.profile_id))
+        .unwrap()
+        .is_some());
 }
 
 // ---------------------------------------------------------------------------
@@ -387,6 +476,11 @@ fn s9_a4_migrate_legacy() {
         .conn()
         .query_row("SELECT COUNT(*) FROM account", [], |r| r.get(0))
         .unwrap();
+    let legacy_contacts: i64 = fx
+        .db
+        .conn()
+        .query_row("SELECT COUNT(*) FROM contact", [], |r| r.get(0))
+        .unwrap();
 
     let report = profile::migrate_legacy(
         &store,
@@ -403,6 +497,14 @@ fn s9_a4_migrate_legacy() {
     assert_eq!(report.record.login, "admin");
     assert_eq!(report.record.role_code, "admin");
     assert_eq!(report.row_counts.get("user").copied(), Some(legacy_users));
+    assert_eq!(
+        report.row_counts.get("account").copied(),
+        Some(legacy_accounts)
+    );
+    assert_eq!(
+        report.row_counts.get("contact").copied(),
+        Some(legacy_contacts)
+    );
     let new_path = store.profile_db(&report.record.profile_id);
     let migrated = Db::open(&new_path, &legacy_key).expect("open migrated db");
     assert_eq!(migrated.user_version().unwrap(), 4);
@@ -567,22 +669,29 @@ impl ProfileApi for FakeApi {
 
     fn register_device(
         &self,
-        _profile_id: &str,
         device_id: &str,
-        token: &str,
-    ) -> crm_core::foundation::Result<()> {
+        access_token: &str,
+    ) -> crm_core::foundation::Result<DeviceRegistration> {
         self.register_calls.fetch_add(1, Ordering::SeqCst);
         assert!(!device_id.is_empty());
-        *self.server_token_sha.lock().unwrap() = Some(device_token_sha256(token));
-        Ok(())
+        assert_eq!(device_id.len(), 26, "device_id 必须是 ULID");
+        assert!(!access_token.is_empty(), "注册设备必须用 access token");
+        let token = "server-device-token-in-memory".to_string();
+        *self.server_token_sha.lock().unwrap() = Some(device_token_sha256(&token));
+        Ok(DeviceRegistration {
+            device_id: device_id.to_string(),
+            token,
+        })
     }
 
     fn fetch_identity(
         &self,
-        _profile_id: &str,
-        _token: &str,
+        user_id: &str,
+        access_token: &str,
     ) -> crm_core::foundation::Result<IdentitySnapshot> {
         self.identity_calls.fetch_add(1, Ordering::SeqCst);
+        assert_eq!(user_id, self.user_id);
+        assert!(!access_token.is_empty());
         Ok(IdentitySnapshot {
             identity_epoch: 7,
             role_code: "admin".into(),
@@ -591,13 +700,18 @@ impl ProfileApi for FakeApi {
         })
     }
 
-    fn refresh(&self, _token: &str) -> crm_core::foundation::Result<String> {
+    fn refresh(&self, refresh_token: &str) -> crm_core::foundation::Result<TokenPair> {
         self.refresh_calls.fetch_add(1, Ordering::SeqCst);
-        Ok("refreshed-in-memory".into())
+        assert_eq!(refresh_token, "refresh-in-memory");
+        Ok(TokenPair {
+            access_token: "refreshed-access-in-memory".into(),
+            refresh_token: "rotated-refresh-in-memory".into(),
+        })
     }
 
-    fn logout(&self, _token: &str) -> crm_core::foundation::Result<()> {
+    fn logout(&self, access_token: &str) -> crm_core::foundation::Result<()> {
         self.logout_calls.fetch_add(1, Ordering::SeqCst);
+        assert!(!access_token.is_empty(), "logout 必须用 access token");
         Ok(())
     }
 }

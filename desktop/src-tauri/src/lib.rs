@@ -6,10 +6,13 @@ mod keyboot;
 
 use crate::keyboot::{BootKey, EnvSources};
 use crm_core::crypto::{KeyProvider, LibSecretProvider, MasterKey};
-use crm_core::foundation::{Id, Result as CoreResult};
+use crm_core::foundation::{AppError, ErrorCode, Id, Result as CoreResult};
 use crm_core::models::*;
 use crm_core::ports::{DiskFiles, Files};
-use crm_core::profile::{self, ProfileLock, ProfileRecord, ProfileStore};
+use crm_core::profile::{
+    self, BootGate, DeviceRegistration, FirstLoginRequest, IdentitySnapshot, LoginGrant,
+    ProfileApi, ProfileManager, ProfileStore, SessionMode, TokenPair,
+};
 use crm_core::rules;
 use crm_core::store::{self, Db};
 use crm_core::sync;
@@ -801,14 +804,338 @@ fn local_admin_actor(db: &Db) -> CoreResult<Actor> {
     Ok(store::actor_from_user(&user, "desktop-local"))
 }
 
+/// 进程级启动状态：必须放进 Tauri managed state，随进程存活；
+/// `manager` 内持有 `runtime/active.lock`（flock）直到进程退出。
 struct Boot {
     base: String,
-    first_run_url: Option<String>,
     tray_db: Arc<Mutex<Db>>,
     tray_actor: Actor,
     sync_service: Option<Arc<SyncService>>,
-    /// 进程生命周期持有 `runtime/active.lock`；drop 即释放 flock。
-    _process_lock: ProfileLock,
+    manager: Mutex<Option<ProfileManager>>,
+}
+
+fn now_iso() -> String {
+    crm_core::foundation::utc_now_iso()
+}
+
+fn env_value(name: &str) -> Option<String> {
+    std::env::var(name)
+        .ok()
+        .map(|value| value.trim().to_string())
+        .filter(|value| !value.is_empty())
+}
+
+/// 最小本地 GTK 表单；无图形环境返回 None，由调用方提示使用环境变量。
+fn gtk_form(title: &str, fields: &[(&str, bool)]) -> Option<Vec<String>> {
+    use gtk::prelude::*;
+    let _ = gtk::init();
+    if !gtk::is_initialized() {
+        return None;
+    }
+    let dialog = gtk::Dialog::with_buttons(
+        Some(title),
+        None::<&gtk::Window>,
+        gtk::DialogFlags::MODAL,
+        &[
+            ("取消", gtk::ResponseType::Cancel),
+            ("确定", gtk::ResponseType::Ok),
+        ],
+    );
+    let grid = gtk::Grid::new();
+    grid.set_row_spacing(8);
+    grid.set_column_spacing(8);
+    let mut entries = Vec::new();
+    for (index, (label, secret)) in fields.iter().enumerate() {
+        let row = index as i32;
+        grid.attach(&gtk::Label::new(Some(label)), 0, row, 1, 1);
+        let entry = gtk::Entry::new();
+        entry.set_visibility(!secret);
+        entry.set_activates_default(true);
+        grid.attach(&entry, 1, row, 1, 1);
+        entries.push(entry);
+    }
+    dialog.content_area().add(&grid);
+    dialog.set_default_response(gtk::ResponseType::Ok);
+    dialog.show_all();
+    let response = dialog.run();
+    let values = (response == gtk::ResponseType::Ok).then(|| {
+        entries
+            .iter()
+            .map(|entry| entry.text().to_string())
+            .collect()
+    });
+    dialog.close();
+    values
+}
+
+fn ask_unlock_password(label: &str) -> Result<String, String> {
+    if let Some(value) = env_value("CRM_PROFILE_UNLOCK") {
+        return Ok(value);
+    }
+    gtk_form(
+        &format!("解锁本地 profile：{label}"),
+        &[("本地解锁密码", true)],
+    )
+    .and_then(|values| values.into_iter().next())
+    .filter(|value| !value.is_empty())
+    .ok_or_else(|| "需要本地解锁密码；无图形界面时请设置 CRM_PROFILE_UNLOCK".to_string())
+}
+
+fn ask_first_login() -> Result<(String, String, String, String), String> {
+    let server = env_value("CRM_FIRST_LOGIN_SERVER");
+    let login = env_value("CRM_FIRST_LOGIN_LOGIN");
+    let password = env_value("CRM_FIRST_LOGIN_PASSWORD");
+    let unlock = env_value("CRM_FIRST_LOGIN_UNLOCK");
+    if let (Some(server), Some(login), Some(password), Some(unlock)) =
+        (server, login, password, unlock)
+    {
+        return Ok((server, login, password, unlock));
+    }
+    let fields = [
+        ("服务器地址（https://…）", false),
+        ("登录名", false),
+        ("服务器密码", true),
+        ("本地解锁密码（≥8 位）", true),
+    ];
+    let values = gtk_form("首次登录 CRM-Car", &fields).ok_or_else(|| {
+        "首次登录需要联网与服务器信息；无图形界面时请设置 CRM_FIRST_LOGIN_SERVER/LOGIN/PASSWORD/UNLOCK"
+            .to_string()
+    })?;
+    if values.len() != 4 || values.iter().any(|value| value.trim().is_empty()) {
+        return Err("首次登录表单未填写完整".to_string());
+    }
+    Ok((
+        values[0].clone(),
+        values[1].clone(),
+        values[2].clone(),
+        values[3].clone(),
+    ))
+}
+
+/// 桌面 `ProfileApi`：ureq 直连自托管 server，字段与 server/src/auth.rs 契约一致。
+struct HttpProfileApi {
+    base: String,
+}
+
+impl HttpProfileApi {
+    fn new(base: &str) -> Self {
+        HttpProfileApi {
+            base: base.trim_end_matches('/').to_string(),
+        }
+    }
+
+    fn send(
+        &self,
+        method: &str,
+        path: &str,
+        body: Option<Value>,
+        bearer: Option<&str>,
+    ) -> CoreResult<Value> {
+        let url = format!("{}{}", self.base, path);
+        let request = if method == "GET" {
+            ureq::get(&url)
+        } else {
+            ureq::post(&url)
+        };
+        let request = match bearer {
+            Some(token) => request.set("Authorization", &format!("Bearer {token}")),
+            None => request,
+        };
+        let response = match body {
+            Some(body) => request.send_json(body),
+            None => request.call(),
+        };
+        match response {
+            Ok(response) => response.into_json::<Value>().map_err(|e| {
+                AppError::new(
+                    ErrorCode::Internal,
+                    format!("解析 {method} {url} 响应失败：{e}"),
+                )
+            }),
+            Err(ureq::Error::Status(code, response)) => {
+                let text = response.into_string().unwrap_or_default();
+                Err(AppError::new(
+                    ErrorCode::Internal,
+                    format!("{method} {url} 返回 {code}：{text}"),
+                ))
+            }
+            Err(e) => Err(AppError::new(
+                ErrorCode::Internal,
+                format!("{method} {url} 请求失败：{e}"),
+            )),
+        }
+    }
+}
+
+impl ProfileApi for HttpProfileApi {
+    fn login(&self, login: &str, password: &str, device_id: &str) -> CoreResult<LoginGrant> {
+        let value = self.send(
+            "POST",
+            "/auth/login",
+            Some(json!({"login": login, "password": password, "device_id": device_id})),
+            None,
+        )?;
+        let user = value
+            .get("user")
+            .ok_or_else(|| AppError::internal("登录响应缺少 user"))?;
+        let token = |name: &str| -> CoreResult<String> {
+            value
+                .get(name)
+                .and_then(Value::as_str)
+                .map(str::to_string)
+                .ok_or_else(|| AppError::internal(format!("登录响应缺少 {name}")))
+        };
+        Ok(LoginGrant {
+            user_id: user
+                .get("id")
+                .and_then(Value::as_str)
+                .unwrap_or_default()
+                .to_string(),
+            login: user
+                .get("login")
+                .and_then(Value::as_str)
+                .unwrap_or(login)
+                .to_string(),
+            display_name: user
+                .get("display_name")
+                .and_then(Value::as_str)
+                .unwrap_or_default()
+                .to_string(),
+            role_code: user
+                .get("role")
+                .and_then(Value::as_str)
+                .unwrap_or_default()
+                .to_string(),
+            scope: user
+                .get("scope")
+                .and_then(Value::as_str)
+                .unwrap_or_default()
+                .to_string(),
+            server_url: self.base.clone(),
+            access_token: token("access_token")?,
+            refresh_token: token("refresh_token")?,
+        })
+    }
+
+    fn register_device(
+        &self,
+        device_id: &str,
+        access_token: &str,
+    ) -> CoreResult<DeviceRegistration> {
+        let value = self.send(
+            "POST",
+            "/sync/devices",
+            Some(json!({"name": "CRM-Car desktop", "platform": "desktop", "device_id": device_id})),
+            Some(access_token),
+        )?;
+        Ok(DeviceRegistration {
+            device_id: value
+                .get("device_id")
+                .and_then(Value::as_str)
+                .unwrap_or(device_id)
+                .to_string(),
+            token: value
+                .get("token")
+                .and_then(Value::as_str)
+                .ok_or_else(|| AppError::internal("注册设备响应缺少 token"))?
+                .to_string(),
+        })
+    }
+
+    fn fetch_identity(&self, user_id: &str, access_token: &str) -> CoreResult<IdentitySnapshot> {
+        let value = self.send("GET", "/sync/identity?since=0", None, Some(access_token))?;
+        let identity_epoch = value
+            .get("identity_epoch")
+            .and_then(Value::as_i64)
+            .or_else(|| value.get("epoch").and_then(Value::as_i64))
+            .unwrap_or(0);
+        let empty = |epoch| IdentitySnapshot {
+            identity_epoch: epoch,
+            role_code: String::new(),
+            scope: String::new(),
+            display_name: String::new(),
+        };
+        let users = value
+            .get("users")
+            .and_then(Value::as_array)
+            .cloned()
+            .unwrap_or_default();
+        let Some(user) = users.iter().find(|entry| {
+            entry.get("entity_id").and_then(Value::as_str) == Some(user_id)
+                || entry.pointer("/fields/id").and_then(Value::as_str) == Some(user_id)
+        }) else {
+            return Ok(empty(identity_epoch));
+        };
+        let fields = user.get("fields");
+        let role_id = fields
+            .and_then(|value| value.get("role_id"))
+            .and_then(Value::as_str);
+        let roles = value
+            .get("roles")
+            .and_then(Value::as_array)
+            .cloned()
+            .unwrap_or_default();
+        let role = role_id.and_then(|role_id| {
+            roles.iter().find(|entry| {
+                entry.get("entity_id").and_then(Value::as_str) == Some(role_id)
+                    || entry.pointer("/fields/id").and_then(Value::as_str) == Some(role_id)
+            })
+        });
+        Ok(IdentitySnapshot {
+            identity_epoch,
+            role_code: role
+                .and_then(|entry| entry.pointer("/fields/code"))
+                .and_then(Value::as_str)
+                .unwrap_or_default()
+                .to_string(),
+            scope: role
+                .and_then(|entry| entry.pointer("/fields/scope"))
+                .and_then(Value::as_str)
+                .unwrap_or_default()
+                .to_string(),
+            display_name: fields
+                .and_then(|value| value.get("display_name"))
+                .and_then(Value::as_str)
+                .unwrap_or_default()
+                .to_string(),
+        })
+    }
+
+    fn refresh(&self, refresh_token: &str) -> CoreResult<TokenPair> {
+        let value = self.send(
+            "POST",
+            "/auth/refresh",
+            Some(json!({"refresh_token": refresh_token})),
+            None,
+        )?;
+        let token = |name: &str| -> CoreResult<String> {
+            value
+                .get(name)
+                .and_then(Value::as_str)
+                .map(str::to_string)
+                .ok_or_else(|| AppError::internal(format!("刷新响应缺少 {name}")))
+        };
+        Ok(TokenPair {
+            access_token: token("access_token")?,
+            refresh_token: token("refresh_token")?,
+        })
+    }
+
+    fn logout(&self, access_token: &str) -> CoreResult<()> {
+        let url = format!("{}/auth/logout", self.base);
+        match ureq::post(&url)
+            .set("Authorization", &format!("Bearer {access_token}"))
+            .call()
+        {
+            Ok(_) => Ok(()),
+            // 已撤销/过期也视为幂等成功；网络错误交给调用方忽略。
+            Err(ureq::Error::Status(_, _)) => Ok(()),
+            Err(e) => Err(AppError::new(
+                ErrorCode::Internal,
+                format!("POST {url} 请求失败：{e}"),
+            )),
+        }
+    }
 }
 
 /// 桌面本地优先：在进程内启动与 server 同一套 axum 路由 + 本地 SQLCipher 库，
@@ -819,63 +1146,132 @@ fn start_local_server(app: &AppHandle) -> Result<Boot, String> {
         .parent()
         .map(Path::to_path_buf)
         .unwrap_or_else(|| PathBuf::from("."));
-    // 一进程一活：先抢 flock，失败立即以退出码 3 结束，绝不触碰数据库。
-    let process_lock = match ProfileLock::acquire(&data_root) {
-        Ok(lock) => lock,
-        Err(err) => {
-            eprintln!("E_PROFILE_LOCKED: {}", err.message);
-            std::process::exit(profile::exit_code(&err));
-        }
-    };
+    // 一进程一活：flock 必须先于任何库/密钥操作；失败立即以退出码 3 结束。
     let store = ProfileStore::new(&data_root);
-    let selected: Option<ProfileRecord> = store
-        .active()
-        .ok()
-        .flatten()
-        .or_else(|| {
-            store
-                .list()
-                .ok()
-                .and_then(|all| all.into_iter().next().map(|r| r.profile_id))
-        })
-        .and_then(|id| store.load(&id).ok());
-    let (path, bind) = match &selected {
-        Some(record) => (
-            store.profile_db(&record.profile_id),
-            profile::loopback_addr(record.port),
-        ),
-        None => (legacy_path, bind_base()),
+    let vault = Arc::new(keyboot::profile_vault(&data_root)?);
+    let mut manager = ProfileManager::new(store, vault);
+    if let Err(err) = manager.acquire_process_lock() {
+        eprintln!("E_PROFILE_LOCKED: {}", err.message);
+        std::process::exit(profile::exit_code(&err));
     };
-    let base = format!("http://{bind}");
-    if let Some(parent) = path.parent() {
-        std::fs::create_dir_all(parent).map_err(|e| format!("创建本地库目录失败：{e}"))?;
+    // 启动闸门：只读 profile.json/目录，不打开数据库。
+    let legacy_key = if manager
+        .store
+        .list()
+        .map(|all| all.is_empty())
+        .unwrap_or(false)
+        && legacy_path.is_file()
+    {
+        load_master_key().ok().map(|boot| boot.key)
+    } else {
+        None
+    };
+    let gate = manager
+        .prepare_boot(Some(&legacy_path), legacy_key.as_ref())
+        .map_err(|e| format!("启动检查失败：{}", e.message))?;
+    let now = now_iso();
+    match gate {
+        BootGate::Unlock { profile_id } => {
+            let record = manager.store.load(&profile_id).map_err(|e| e.message)?;
+            let password = ask_unlock_password(&record.login)?;
+            let server_url = record.server_url.clone();
+            let api = HttpProfileApi::new(&server_url);
+            let online = !server_url.trim().is_empty();
+            manager
+                .unlock_local(
+                    &profile_id,
+                    &password,
+                    online,
+                    if online { Some(&api) } else { None },
+                    &now,
+                )
+                .map_err(|e| {
+                    fatal_dialog(&format!("本地解锁失败：{}", e.message));
+                    e.message
+                })?;
+        }
+        BootGate::FirstLogin => {
+            let (server_url, login, server_password, unlock_password) = ask_first_login()?;
+            let api = HttpProfileApi::new(&server_url);
+            let req = FirstLoginRequest {
+                login,
+                server_password,
+                server_url,
+                unlock_password,
+            };
+            manager
+                .first_login_online(true, &api, &req, &now)
+                .map_err(|e| {
+                    fatal_dialog(&format!("首次登录失败：{}", e.message));
+                    e.message
+                })?;
+        }
+        BootGate::LegacyMigrate { admin_login } => {
+            let label = if admin_login.is_empty() {
+                "旧库管理员"
+            } else {
+                admin_login.as_str()
+            };
+            let unlock_password = ask_unlock_password(label)?;
+            let key = legacy_key
+                .as_ref()
+                .ok_or_else(|| "旧库主密钥不可用，无法迁移（原库与密钥保持原样）".to_string())?;
+            let server_url = env_value("CRM_FIRST_LOGIN_SERVER").unwrap_or_default();
+            let report = profile::migrate_legacy(
+                &manager.store,
+                manager.vault(),
+                &legacy_path,
+                key,
+                &unlock_password,
+                &server_url,
+                &now,
+            )
+            .map_err(|e| {
+                fatal_dialog(&format!("旧库迁移失败：{}", e.message));
+                e.message
+            })?;
+            // 迁移成功后直接用新解锁密码打开新 profile（本地可写，无需联网）。
+            manager
+                .unlock_local(
+                    &report.record.profile_id,
+                    &unlock_password,
+                    true,
+                    None,
+                    &now,
+                )
+                .map_err(|e| e.message)?;
+        }
     }
-    let boot_key = match &selected {
-        Some(record) => keyboot::resolve_profile_key(
-            &EnvSources::from_env(),
-            &store.profile_dir(&record.profile_id),
-            &record.profile_id,
-            path.is_file(),
-        )?,
-        None => load_master_key()?,
-    };
-    let mut db = Db::open(&path, &boot_key.key).map_err(|e| e.message)?;
-    db.migrate().map_err(|e| e.message)?;
-    let password =
-        std::env::var("CRM_ADMIN_PASSWORD").unwrap_or_else(|_| "AdminPassw0rd!".to_string());
-    let _ = bootstrap::ensure_admin(&mut db, &password)
-        .map_err(|e| format!("本地初始化失败：{e:?}"))?;
+
+    let (record, mode) = manager
+        .active()
+        .map(|active| (active.record.clone(), active.mode))
+        .ok_or_else(|| "启动闸门未建立本地会话".to_string())?;
+    let mut db = manager
+        .take_db()
+        .ok_or_else(|| "本地 profile 数据库未打开".to_string())?;
+    if mode == SessionMode::ReadWrite {
+        db.migrate().map_err(|e| e.message)?;
+        let password =
+            std::env::var("CRM_ADMIN_PASSWORD").unwrap_or_else(|_| "AdminPassw0rd!".to_string());
+        let _ = bootstrap::ensure_admin(&mut db, &password)
+            .map_err(|e| format!("本地初始化失败：{e:?}"))?;
+    } else {
+        // 离线只读解锁：连接级 query_only，本地服务只能读。
+        db.conn().execute_batch("PRAGMA query_only = ON;").ok();
+    }
+    let boot_key = manager
+        .store
+        .load_key(&record, manager.vault())
+        .map_err(|e| e.message)?;
+    let bind = profile::loopback_addr(record.port);
+    let base = format!("http://{bind}");
     let actor = local_admin_actor(&db).map_err(|e| e.message)?;
 
     let blob_root = crm_core::ports::default_blob_root();
     let files: Arc<dyn Files> =
         Arc::new(DiskFiles::new(&blob_root).map_err(|e| format!("附件目录不可用：{}", e.message))?);
-    let state = ServerState::new(
-        db,
-        files,
-        boot_key.key.clone(),
-        Arc::new(crm_core::SystemClock),
-    );
+    let state = ServerState::new(db, files, boot_key.clone(), Arc::new(crm_core::SystemClock));
     let tray_db = state.db.clone();
     let sync_service = sync_service_from_config(&tray_db, &actor).map(Arc::new);
 
@@ -894,25 +1290,6 @@ fn start_local_server(app: &AppHandle) -> Result<Boot, String> {
         eprintln!("警告：CRM_DEV_EVAL=1，已启用本地 UI 自动化端点 /dev/eval（仅 debug 构建）");
     }
 
-    let mut first_run_url = None;
-    if let Some(first) = boot_key.first_run {
-        let info = FirstRunInfo {
-            recovery_code: first.recovery_code,
-            recovery_path: first.recovery_path.to_string_lossy().to_string(),
-            storage: first.storage,
-            key_source: boot_key.source.to_string(),
-        };
-        let gate = FirstRunGate::new(info);
-        first_run_url = Some(gate.url(&base));
-        app_router = app_router.merge(
-            axum::Router::new()
-                .route("/first-run", axum::routing::get(first_run_page))
-                .route("/first-run.js", axum::routing::get(first_run_js))
-                .route("/first-run/ack", axum::routing::post(first_run_ack))
-                .with_state(gate),
-        );
-    }
-
     let app_router = app_router
         .fallback_service(ServeDir::new(&dist).not_found_service(ServeFile::new(&index)))
         .layer(CorsLayer::permissive());
@@ -926,21 +1303,12 @@ fn start_local_server(app: &AppHandle) -> Result<Boot, String> {
             eprintln!("本地服务退出：{e}");
         }
     });
-    #[cfg(debug_assertions)]
-    if std::env::var("CRM_DEV_EVAL").ok().as_deref() == Some("1") {
-        if let Some(url) = &first_run_url {
-            eprintln!("首次启动引导（debug/CRM_DEV_EVAL）：{url}");
-        } else {
-            eprintln!("首次启动引导（debug/CRM_DEV_EVAL）：无（使用已有密钥）");
-        }
-    }
     Ok(Boot {
         base,
-        first_run_url,
         tray_db,
         tray_actor: actor,
         sync_service,
-        _process_lock: process_lock,
+        manager: Mutex::new(Some(manager)),
     })
 }
 
@@ -1051,11 +1419,28 @@ fn build_tray(
             let text = sync_status_text(&db_for_menu, &actor_for_menu);
             let _ = status_for_menu.set_text(text);
         }
-        "quit" => app.exit(0),
+        "quit" => shutdown(app),
         _ => {}
     })
     .build(app)?;
     Ok(())
+}
+
+/// 退出前 best-effort 撤销 server 会话，然后清 active-profile、释放 flock（进程退出时）。
+fn shutdown(app: &AppHandle) {
+    if let Some(state) = app.try_state::<Boot>() {
+        if let Ok(mut guard) = state.manager.lock() {
+            if let Some(mut manager) = guard.take() {
+                let base = manager
+                    .active()
+                    .map(|active| active.record.server_url.clone())
+                    .unwrap_or_default();
+                let api = HttpProfileApi::new(&base);
+                let _ = manager.logout_with_api(&api);
+            }
+        }
+    }
+    app.exit(0);
 }
 
 pub fn run() {
@@ -1071,42 +1456,33 @@ pub fn run() {
                     std::process::exit(2);
                 }
             };
-            let script = format!("window.__CRM_API_BASE__={:?};", boot.base);
-            let url: tauri::Url = format!("{}/", boot.base).parse().expect("local url");
+            // Boot（含 flock/manager）放进 managed state，保证进程运行期间持锁。
+            let _ = app.manage(boot);
+            let (base, tray_db, tray_actor, sync_service) = {
+                let state = app.state::<Boot>();
+                (
+                    state.base.clone(),
+                    state.tray_db.clone(),
+                    state.tray_actor.clone(),
+                    state.sync_service.clone(),
+                )
+            };
+            let script = format!("window.__CRM_API_BASE__={:?};", base);
+            let url: tauri::Url = format!("{}/", base).parse().expect("local url");
             tauri::WebviewWindowBuilder::new(app, "main", tauri::WebviewUrl::External(url))
                 .title("CRM-Car")
                 .inner_size(1280.0, 800.0)
                 .resizable(true)
                 .initialization_script(&script)
                 .build()?;
-            let sync_service = boot.sync_service.clone();
             // 无图形托盘宿主/沙箱（如自动化验收）可显式关闭托盘；默认仍创建。
             if std::env::var("CRM_DISABLE_TRAY").ok().as_deref() == Some("1") {
                 eprintln!("CRM_DISABLE_TRAY=1：跳过托盘创建");
             } else {
-                build_tray(
-                    app.handle(),
-                    boot.tray_db,
-                    boot.tray_actor,
-                    sync_service.clone(),
-                )?;
+                build_tray(app.handle(), tray_db, tray_actor, sync_service.clone())?;
             }
             if let Some(service) = sync_service {
                 spawn_sync_loop(service);
-            }
-            if let Some(first_url) = boot.first_run_url {
-                let parsed: tauri::Url = first_url
-                    .parse()
-                    .map_err(|e| format!("引导页 URL 无效：{e}"))?;
-                tauri::WebviewWindowBuilder::new(
-                    app,
-                    "first-run",
-                    tauri::WebviewUrl::External(parsed),
-                )
-                .title("CRM-Car 首次启动 · 主密钥与恢复码")
-                .inner_size(780.0, 680.0)
-                .resizable(false)
-                .build()?;
             }
             Ok(())
         })
@@ -1152,6 +1528,185 @@ fn fatal_dialog(message: &str) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    // 用 axum 临时端口按 server 真实契约断言 HttpProfileApi 的 5 条请求/响应。
+    #[test]
+    fn test_http_profile_api_contract() {
+        use axum::extract::{Query, State};
+        use axum::http::{HeaderMap, StatusCode};
+        use axum::routing::{get, post};
+        use axum::{Json, Router};
+        use serde_json::json;
+        use std::collections::HashMap;
+        use std::sync::mpsc;
+
+        const USER_ID: &str = "01ARZ3NDEKTSV4RRFFQ69G5FAV";
+        const DEVICE_ID: &str = "01ARZ3NDEKTSV4RRFFQ69G5FAW";
+
+        #[derive(Clone)]
+        struct Seen(std::sync::Arc<std::sync::Mutex<Vec<Value>>>);
+
+        fn bearer(headers: &HeaderMap) -> String {
+            headers
+                .get("authorization")
+                .and_then(|value| value.to_str().ok())
+                .unwrap_or_default()
+                .to_string()
+        }
+
+        async fn login(State(seen): State<Seen>, Json(body): Json<Value>) -> Json<Value> {
+            seen.0
+                .lock()
+                .unwrap()
+                .push(json!({"endpoint": "login", "body": body}));
+            Json(json!({
+                "access_token": "access-1",
+                "refresh_token": "refresh-1",
+                "expires_in": 900,
+                "must_change_pwd": false,
+                "user": {
+                    "id": USER_ID,
+                    "login": "alice",
+                    "display_name": "Alice",
+                    "role": "rep",
+                    "scope": "self",
+                    "team_id": "team-1",
+                    "locale": "zh-CN"
+                }
+            }))
+        }
+
+        async fn devices(
+            State(seen): State<Seen>,
+            headers: HeaderMap,
+            Json(body): Json<Value>,
+        ) -> Json<Value> {
+            seen.0
+                .lock()
+                .unwrap()
+                .push(json!({"endpoint": "devices", "auth": bearer(&headers), "body": body}));
+            Json(
+                json!({"device_id": body["device_id"], "token": "device-token-1", "platform": "desktop"}),
+            )
+        }
+
+        async fn identity(
+            State(seen): State<Seen>,
+            headers: HeaderMap,
+            Query(query): Query<HashMap<String, String>>,
+        ) -> Json<Value> {
+            seen.0.lock().unwrap().push(json!({
+                "endpoint": "identity",
+                "auth": bearer(&headers),
+                "since": query.get("since").cloned().unwrap_or_default(),
+            }));
+            Json(json!({
+                "seq": 3,
+                "epoch": 7,
+                "identity_epoch": 7,
+                "roles": [{
+                    "seq": 1, "entity": "role", "entity_id": "role-1", "op": "upsert",
+                    "row_version": 1, "fields": {"id": "role-1", "code": "rep", "scope": "self"},
+                    "at": "2026-12-13T10:00:00Z"
+                }],
+                "teams": [],
+                "users": [{
+                    "seq": 2, "entity": "user", "entity_id": USER_ID, "op": "upsert",
+                    "row_version": 1,
+                    "fields": {"id": USER_ID, "login": "alice", "display_name": "Alice", "role_id": "role-1"},
+                    "at": "2026-12-13T10:00:00Z"
+                }]
+            }))
+        }
+
+        async fn refresh(State(seen): State<Seen>, Json(body): Json<Value>) -> Json<Value> {
+            seen.0
+                .lock()
+                .unwrap()
+                .push(json!({"endpoint": "refresh", "body": body}));
+            Json(
+                json!({"access_token": "access-2", "refresh_token": "refresh-2", "expires_in": 900,
+                        "must_change_pwd": false, "user": {"id": USER_ID}}),
+            )
+        }
+
+        async fn logout(State(seen): State<Seen>, headers: HeaderMap) -> StatusCode {
+            seen.0.lock().unwrap().push(json!({
+                "endpoint": "logout",
+                "auth": bearer(&headers),
+            }));
+            StatusCode::NO_CONTENT
+        }
+
+        let seen = Seen(std::sync::Arc::new(std::sync::Mutex::new(Vec::new())));
+        let app = Router::new()
+            .route("/auth/login", post(login))
+            .route("/sync/devices", post(devices))
+            .route("/sync/identity", get(identity))
+            .route("/auth/refresh", post(refresh))
+            .route("/auth/logout", post(logout))
+            .with_state(seen.clone());
+        let (ready_tx, ready_rx) = mpsc::channel();
+        std::thread::spawn(move || {
+            let runtime = tokio::runtime::Runtime::new().expect("tokio runtime");
+            runtime.block_on(async move {
+                let listener = TcpListener::bind("127.0.0.1:0")
+                    .await
+                    .expect("bind test port");
+                let addr = listener.local_addr().expect("local addr");
+                ready_tx.send(addr).expect("report addr");
+                axum::serve(listener, app).await.expect("serve test api");
+            });
+        });
+        let addr = ready_rx.recv().expect("test api ready");
+        let api = HttpProfileApi::new(&format!("http://{addr}"));
+
+        // 登录 → 注册设备 → identity → refresh → logout
+        let grant = api
+            .login("alice", "ServerPass123", DEVICE_ID)
+            .expect("login");
+        assert_eq!(grant.user_id, USER_ID);
+        assert_eq!(grant.role_code, "rep");
+        assert_eq!(grant.access_token, "access-1");
+        assert_eq!(grant.refresh_token, "refresh-1");
+
+        let device = api
+            .register_device(DEVICE_ID, &grant.access_token)
+            .expect("register device");
+        assert_eq!(device.device_id, DEVICE_ID);
+        assert_eq!(device.token, "device-token-1");
+
+        let identity = api
+            .fetch_identity(&grant.user_id, &grant.access_token)
+            .expect("identity");
+        assert_eq!(identity.identity_epoch, 7);
+        assert_eq!(identity.role_code, "rep");
+        assert_eq!(identity.scope, "self");
+        assert_eq!(identity.display_name, "Alice");
+
+        let refreshed = api.refresh(&grant.refresh_token).expect("refresh");
+        assert_eq!(refreshed.access_token, "access-2");
+        assert_eq!(refreshed.refresh_token, "refresh-2");
+
+        api.logout(&refreshed.access_token).expect("logout");
+
+        let events = seen.0.lock().unwrap().clone();
+        assert_eq!(events.len(), 5, "必须恰好 5 条契约请求：{events:?}");
+        assert_eq!(events[0]["endpoint"], "login");
+        assert_eq!(events[0]["body"]["login"], "alice");
+        assert_eq!(events[0]["body"]["device_id"], DEVICE_ID);
+        assert_eq!(events[1]["endpoint"], "devices");
+        assert_eq!(events[1]["auth"], "Bearer access-1");
+        assert_eq!(events[1]["body"]["device_id"], DEVICE_ID);
+        assert_eq!(events[1]["body"]["platform"], "desktop");
+        assert_eq!(events[2]["endpoint"], "identity");
+        assert_eq!(events[2]["auth"], "Bearer access-1");
+        assert_eq!(events[2]["since"], "0");
+        assert_eq!(events[3]["endpoint"], "refresh");
+        assert_eq!(events[3]["body"]["refresh_token"], "refresh-1");
+        assert_eq!(events[4]["endpoint"], "logout");
+        assert_eq!(events[4]["auth"], "Bearer access-2");
+    }
 
     #[test]
     fn test_safe_export_name_strips_paths() {

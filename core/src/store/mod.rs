@@ -42,6 +42,11 @@ pub const MIGRATIONS: &[(&str, &str, &str)] = &[
         include_str!("../../../migrations/0004_identity_admin.sql"),
         include_str!("../../../migrations/0004_identity_admin.down.sql"),
     ),
+    (
+        "0006_perf_indexes",
+        include_str!("../../../migrations/0006_perf_indexes.sql"),
+        include_str!("../../../migrations/0006_perf_indexes.down.sql"),
+    ),
 ];
 
 pub struct Db {

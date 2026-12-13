@@ -359,6 +359,7 @@ pub enum ErrorCode {
     Conflict,
     Unauthorized,
     Locked,
+    Busy,
     Requirement,
     Internal,
 }
@@ -372,6 +373,7 @@ impl ErrorCode {
             ErrorCode::Conflict => "CONFLICT",
             ErrorCode::Unauthorized => "UNAUTHORIZED",
             ErrorCode::Locked => "LOCKED",
+            ErrorCode::Busy => "DB_BUSY",
             ErrorCode::Requirement => "PASSWORD_CHANGE_REQUIRED",
             ErrorCode::Internal => "INTERNAL",
         }
@@ -385,6 +387,7 @@ impl ErrorCode {
             ErrorCode::Conflict => 409,
             ErrorCode::Unauthorized => 401,
             ErrorCode::Locked => 423,
+            ErrorCode::Busy => 503,
             ErrorCode::Internal => 500,
         }
     }

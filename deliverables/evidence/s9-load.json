@@ -1,0 +1,109 @@
+{
+  "status": "passed",
+  "mode": "load",
+  "generated_at": "2026-12-13T20:39:42.414876+00:00",
+  "started_at": "2026-12-13T20:07:18.460878+00:00",
+  "duration_secs": 1800.47,
+  "minutes_requested": 30.0,
+  "users": 30,
+  "admin": 1,
+  "business_users": 29,
+  "seed": {
+    "accounts": 10000,
+    "contacts": 30000,
+    "opportunities": 30000,
+    "activities": 200000,
+    "elapsed_secs": 110.27
+  },
+  "environment": {
+    "host": "Cloudy",
+    "cpus": 24,
+    "python": "3.14.10",
+    "read_pool": "4",
+    "busy_timeout_ms": "5000",
+    "busy_retries": "7",
+    "busy_backoff_ms": "20",
+    "wal_autocheckpoint": "10000"
+  },
+  "endpoints": {
+    "search": {
+      "count": 33641,
+      "p50_ms": 82.39,
+      "p95_ms": 139.61,
+      "p99_ms": 1167.27,
+      "rps": 18.68,
+      "error_rate": 0.0,
+      "status_codes": {
+        "200": 33641
+      },
+      "samples": []
+    },
+    "list": {
+      "count": 40256,
+      "p50_ms": 25.1,
+      "p95_ms": 89.38,
+      "p99_ms": 1106.39,
+      "rps": 22.36,
+      "error_rate": 0.0,
+      "status_codes": {
+        "200": 40256
+      },
+      "samples": []
+    },
+    "pull": {
+      "count": 13390,
+      "p50_ms": 20.79,
+      "p95_ms": 88.57,
+      "p99_ms": 1100.68,
+      "rps": 7.44,
+      "error_rate": 0.0,
+      "status_codes": {
+        "200": 13390
+      },
+      "samples": []
+    },
+    "push": {
+      "count": 19249,
+      "p50_ms": 4.38,
+      "p95_ms": 17.51,
+      "p99_ms": 1075.79,
+      "rps": 10.69,
+      "error_rate": 0.0,
+      "status_codes": {
+        "200": 19249
+      },
+      "samples": []
+    },
+    "save": {
+      "count": 25158,
+      "p50_ms": 5.34,
+      "p95_ms": 18.81,
+      "p99_ms": 1080.44,
+      "rps": 13.97,
+      "error_rate": 0.0,
+      "status_codes": {
+        "200": 25158
+      },
+      "samples": []
+    }
+  },
+  "requests": 131694,
+  "rps": 73.14,
+  "error_rate": 0.0,
+  "http_5xx": 0,
+  "sqlite_busy": 0,
+  "deadlocks": 0,
+  "lost_updates": 0,
+  "lost_update_details": [],
+  "thresholds": {
+    "list_p95_ms": 1500,
+    "search_p95_ms": 500,
+    "save_p95_ms": 300,
+    "error_rate": 0.001,
+    "http_5xx": 0,
+    "sqlite_busy": 0,
+    "deadlocks": 0,
+    "lost_updates": 0
+  },
+  "failures": []
+}

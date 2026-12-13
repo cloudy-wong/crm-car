@@ -1,7 +1,7 @@
 use crate::admin;
 use crate::auth::{self, AuthContext};
 use crate::error::{ApiError, ApiResult};
-use crate::state::ServerState;
+use crate::state::{ReadGuard, ServerState};
 use axum::extract::{Multipart, Path, Query, State};
 use axum::http::{header, HeaderMap, StatusCode};
 use axum::response::{IntoResponse, Response};
@@ -17,8 +17,12 @@ use serde_json::{json, Map, Value};
 use std::collections::HashMap;
 use std::sync::{Arc, MutexGuard};
 
-fn lock(state: &ServerState) -> MutexGuard<'_, Db> {
-    state.db.lock().expect("db mutex")
+fn lock(state: &ServerState) -> ApiResult<MutexGuard<'_, Db>> {
+    state.write()
+}
+
+async fn read(state: &ServerState) -> ApiResult<ReadGuard<'_>> {
+    state.read().await
 }
 
 fn auth(state: &ServerState, headers: &HeaderMap) -> ApiResult<AuthContext> {
@@ -236,7 +240,7 @@ async fn me(State(state): State<ServerState>, headers: HeaderMap) -> ApiResult<J
     // 取 `identity:user:<actor>` ?? `identity:global`，并与既有 permission epoch 取较新值，
     // 保证任一维度变更（角色/团队/状态/manager/字段可见性）后客户端都刷新。
     let epoch = {
-        let db = lock(&state);
+        let db = read(&state).await?;
         crate::identity::identity_epoch_for(db.conn(), &ctx.actor.user_id)?
             .max(crm_core::store::cache_epoch(db.conn(), "permission")?)
     };
@@ -259,7 +263,7 @@ async fn list_accounts(
 ) -> ApiResult<Json<Value>> {
     let ctx = auth(&state, &headers)?;
     ctx.require_ready()?;
-    let db = lock(&state);
+    let db = read(&state).await?;
     let accounts = store::list_accounts(db.conn(), &ctx.actor, 200, 0)?;
     let items: Vec<Value> = accounts
         .iter()
@@ -281,7 +285,7 @@ async fn search(
         .get("limit")
         .and_then(|v| v.parse::<usize>().ok())
         .unwrap_or(crm_core::search::SEARCH_LIMIT);
-    let db = lock(&state);
+    let db = read(&state).await?;
     let out = crm_core::search::search_accounts(
         db.conn(),
         &ctx.actor,
@@ -311,7 +315,7 @@ async fn get_account(
 ) -> ApiResult<Json<Value>> {
     let ctx = auth(&state, &headers)?;
     ctx.require_ready()?;
-    let db = lock(&state);
+    let db = read(&state).await?;
     let account = store::get_account(db.conn(), &Id::from_str_checked(&id)?)?;
     let path = team_path_of(&db, &account.team_id)?;
     if !rules::scope_allows(&ctx.actor, &account.owner_id, &path) {
@@ -330,7 +334,7 @@ async fn create_account(
 ) -> ApiResult<Json<Value>> {
     let ctx = auth(&state, &headers)?;
     ctx.require_ready()?;
-    let mut db = lock(&state);
+    let mut db = lock(&state)?;
     let now = state.now();
     match store::create_account(&mut db, &ctx.actor, &now, input)? {
         store::CreateAccountOutcome::Created(account) => Ok(Json(
@@ -358,7 +362,7 @@ async fn update_account(
     let ctx = auth(&state, &headers)?;
     ctx.require_ready()?;
     let account_id = Id::from_str_checked(&id)?;
-    let mut db = lock(&state);
+    let mut db = lock(&state)?;
     let now = state.now();
     // S9.A6：普通 upsert 不得自报归属；忽略并写 denied 审计（归属只走 /owner 端点）。
     let forged = owner_forged_keys(&raw);
@@ -412,7 +416,7 @@ async fn delete_account(
 ) -> ApiResult<Json<Value>> {
     let ctx = auth(&state, &headers)?;
     ctx.require_ready()?;
-    let mut db = lock(&state);
+    let mut db = lock(&state)?;
     let now = state.now();
     store::delete_account(&mut db, &ctx.actor, &now, &Id::from_str_checked(&id)?)?;
     Ok(Json(json!({"ok": true})))
@@ -433,7 +437,7 @@ async fn transfer_account(
 ) -> ApiResult<Json<Value>> {
     let ctx = auth(&state, &headers)?;
     ctx.require_ready()?;
-    let mut db = lock(&state);
+    let mut db = lock(&state)?;
     let now = state.now();
     let account = store::transfer_account(
         &mut db,
@@ -505,7 +509,7 @@ fn run_owner_transfer(
 ) -> ApiResult<Json<Value>> {
     let ctx = auth(state, headers)?;
     ctx.require_ready()?;
-    let mut db = lock(state);
+    let mut db = lock(&state)?;
     let now = state.now();
     let entity_id = Id::from_str_checked(id)?;
     let base_version = req.base_row_version;
@@ -576,7 +580,7 @@ async fn merge_accounts(
 ) -> ApiResult<Json<Value>> {
     let ctx = auth(&state, &headers)?;
     ctx.require_ready()?;
-    let mut db = lock(&state);
+    let mut db = lock(&state)?;
     let now = state.now();
     let out = store::merge_accounts(
         &mut db,
@@ -598,7 +602,7 @@ async fn undo_merge(
 ) -> ApiResult<Json<Value>> {
     let ctx = auth(&state, &headers)?;
     ctx.require_ready()?;
-    let mut db = lock(&state);
+    let mut db = lock(&state)?;
     let now = state.now();
     store::undo_merge(&mut db, &ctx.actor, &now, &Id::from_str_checked(&id)?)?;
     Ok(Json(json!({"ok": true})))
@@ -615,7 +619,7 @@ async fn list_opportunities(
 ) -> ApiResult<Json<Value>> {
     let ctx = auth(&state, &headers)?;
     ctx.require_ready()?;
-    let db = lock(&state);
+    let db = read(&state).await?;
     let account_id = q
         .get("account_id")
         .map(|s| Id::from_str_checked(s))
@@ -637,7 +641,7 @@ async fn get_opportunity(
 ) -> ApiResult<Json<Value>> {
     let ctx = auth(&state, &headers)?;
     ctx.require_ready()?;
-    let db = lock(&state);
+    let db = read(&state).await?;
     let opp = store::get_opportunity(db.conn(), &Id::from_str_checked(&id)?)?;
     let path = team_path_of(&db, &opp.team_id)?;
     if !rules::scope_allows(&ctx.actor, &opp.owner_id, &path) {
@@ -656,7 +660,7 @@ async fn create_opportunity(
 ) -> ApiResult<Json<Value>> {
     let ctx = auth(&state, &headers)?;
     ctx.require_ready()?;
-    let mut db = lock(&state);
+    let mut db = lock(&state)?;
     let now = state.now();
     let opp = store::create_opportunity(&mut db, &ctx.actor, &now, input)?;
     Ok(Json(masked_opportunity(&db, &ctx.actor, &opp)))
@@ -681,7 +685,7 @@ async fn transition_opportunity(
 ) -> ApiResult<Json<Value>> {
     let ctx = auth(&state, &headers)?;
     ctx.require_ready()?;
-    let mut db = lock(&state);
+    let mut db = lock(&state)?;
     let now = state.now();
     let opp = store::transition_opportunity(
         &mut db,
@@ -706,7 +710,7 @@ async fn undo_win(
 ) -> ApiResult<Json<Value>> {
     let ctx = auth(&state, &headers)?;
     ctx.require_ready()?;
-    let mut db = lock(&state);
+    let mut db = lock(&state)?;
     let now = state.now();
     let reason = req
         .get("reason")
@@ -732,7 +736,7 @@ async fn list_contracts(
 ) -> ApiResult<Json<Value>> {
     let ctx = auth(&state, &headers)?;
     ctx.require_ready()?;
-    let db = lock(&state);
+    let db = read(&state).await?;
     let mut stmt = db.conn().prepare(&format!(
         "SELECT {} FROM contract WHERE deleted_at IS NULL ORDER BY updated_at DESC LIMIT 200",
         store::CONTRACT_COLS
@@ -762,7 +766,7 @@ async fn get_contract(
 ) -> ApiResult<Json<Value>> {
     let ctx = auth(&state, &headers)?;
     ctx.require_ready()?;
-    let db = lock(&state);
+    let db = read(&state).await?;
     let contract = store::get_contract(db.conn(), &Id::from_str_checked(&id)?)?;
     let account = store::get_account(db.conn(), &contract.account_id)?;
     let path = team_path_of(&db, &account.team_id)?;
@@ -810,7 +814,7 @@ async fn create_contract(
 ) -> ApiResult<Json<Value>> {
     let ctx = auth(&state, &headers)?;
     ctx.require_ready()?;
-    let mut db = lock(&state);
+    let mut db = lock(&state)?;
     let now = state.now();
     let contract = store::create_contract(
         &mut db,
@@ -841,7 +845,7 @@ async fn replace_contract_lines(
 ) -> ApiResult<Json<Value>> {
     let ctx = auth(&state, &headers)?;
     ctx.require_ready()?;
-    let mut db = lock(&state);
+    let mut db = lock(&state)?;
     let now = state.now();
     let lines: Vec<ContractLineInput> =
         serde_json::from_value(req.get("lines").cloned().unwrap_or(json!([])))?;
@@ -870,7 +874,7 @@ async fn transition_contract(
 ) -> ApiResult<Json<Value>> {
     let ctx = auth(&state, &headers)?;
     ctx.require_ready()?;
-    let mut db = lock(&state);
+    let mut db = lock(&state)?;
     let now = state.now();
     let contract = store::transition_contract(
         &mut db,
@@ -891,7 +895,7 @@ async fn link_contract_opportunity(
 ) -> ApiResult<Json<Value>> {
     let ctx = auth(&state, &headers)?;
     ctx.require_ready()?;
-    let mut db = lock(&state);
+    let mut db = lock(&state)?;
     let now = state.now();
     let opp = req
         .get("opportunity_id")
@@ -914,7 +918,7 @@ async fn list_tasks(
 ) -> ApiResult<Json<Value>> {
     let ctx = auth(&state, &headers)?;
     ctx.require_ready()?;
-    let db = lock(&state);
+    let db = read(&state).await?;
     let tasks = store::list_tasks(db.conn(), Some(&ctx.actor.user_id), None)?;
     Ok(Json(json!({"items": tasks})))
 }
@@ -942,7 +946,7 @@ async fn create_task(
 ) -> ApiResult<Json<Value>> {
     let ctx = auth(&state, &headers)?;
     ctx.require_ready()?;
-    let mut db = lock(&state);
+    let mut db = lock(&state)?;
     let now = state.now();
     let owner = req.owner_id.unwrap_or_else(|| ctx.actor.user_id.clone());
     let related_type = req.related_type.unwrap_or(RelatedType::Account);
@@ -977,7 +981,7 @@ async fn transition_task(
 ) -> ApiResult<Json<Value>> {
     let ctx = auth(&state, &headers)?;
     ctx.require_ready()?;
-    let mut db = lock(&state);
+    let mut db = lock(&state)?;
     let now = state.now();
     let task = store::transition_task(
         &mut db,
@@ -999,7 +1003,7 @@ async fn list_custom_fields(
     Query(q): Query<HashMap<String, String>>,
 ) -> ApiResult<Json<Value>> {
     let ctx = auth(&state, &headers)?;
-    let db = lock(&state);
+    let db = read(&state).await?;
     let entity = q
         .get("entity_type")
         .map(|s| s.as_str())
@@ -1038,7 +1042,7 @@ async fn define_custom_field(
 ) -> ApiResult<Json<Value>> {
     let ctx = auth(&state, &headers)?;
     ctx.require_ready()?;
-    let mut db = lock(&state);
+    let mut db = lock(&state)?;
     let now = state.now();
     let def = store::define_custom_field(
         &mut db,
@@ -1067,7 +1071,7 @@ async fn delete_custom_field(
 ) -> ApiResult<Json<Value>> {
     let ctx = auth(&state, &headers)?;
     ctx.require_ready()?;
-    let mut db = lock(&state);
+    let mut db = lock(&state)?;
     let now = state.now();
     store::delete_custom_field(&mut db, &ctx.actor, &now, &Id::from_str_checked(&id)?)?;
     Ok(Json(json!({"ok": true, "invalidated_views": true})))
@@ -1081,7 +1085,7 @@ async fn set_custom_value(
 ) -> ApiResult<Json<Value>> {
     let ctx = auth(&state, &headers)?;
     ctx.require_ready()?;
-    let mut db = lock(&state);
+    let mut db = lock(&state)?;
     let now = state.now();
     let entity_id = req
         .get("entity_id")
@@ -1117,7 +1121,7 @@ async fn list_views(
 ) -> ApiResult<Json<Value>> {
     let ctx = auth(&state, &headers)?;
     ctx.require_ready()?;
-    let db = lock(&state);
+    let db = read(&state).await?;
     let mut items = store::list_saved_views(db.conn(), &ctx.actor)?;
     if let Some(entity) = q.get("entity_type") {
         items.retain(|v| &v.entity_type == entity);
@@ -1132,7 +1136,7 @@ async fn create_view(
 ) -> ApiResult<Json<Value>> {
     let ctx = auth(&state, &headers)?;
     ctx.require_ready()?;
-    let mut db = lock(&state);
+    let mut db = lock(&state)?;
     let now = state.now();
     let view = store::create_saved_view(
         &mut db,
@@ -1156,7 +1160,7 @@ async fn update_view(
 ) -> ApiResult<Json<Value>> {
     let ctx = auth(&state, &headers)?;
     ctx.require_ready()?;
-    let mut db = lock(&state);
+    let mut db = lock(&state)?;
     let now = state.now();
     let view = store::update_saved_view(
         &mut db,
@@ -1183,7 +1187,7 @@ async fn run_batch(
 ) -> ApiResult<Json<Value>> {
     let ctx = auth(&state, &headers)?;
     ctx.require_ready()?;
-    let mut db = lock(&state);
+    let mut db = lock(&state)?;
     let now = state.now();
     let out = store::run_batch(&mut db, &ctx.actor, &now, &req.ids, req.action)?;
     Ok(Json(serde_json::to_value(out).unwrap_or(json!({}))))
@@ -1242,7 +1246,7 @@ async fn import_preview(
     let ctx = auth(&state, &headers)?;
     ctx.require_ready()?;
     let bytes = decode_base64(&req.csv_base64)?;
-    let mut db = lock(&state);
+    let mut db = lock(&state)?;
     let now = state.now();
     let out = crm_core::import::preview_import(
         &mut db,
@@ -1276,7 +1280,7 @@ async fn import_commit(
     let ctx = auth(&state, &headers)?;
     ctx.require_ready()?;
     let bytes = decode_base64(req.get("csv_base64").and_then(|v| v.as_str()).unwrap_or(""))?;
-    let mut db = lock(&state);
+    let mut db = lock(&state)?;
     let now = state.now();
     let out = crm_core::import::commit_import(
         &mut db,
@@ -1296,7 +1300,7 @@ async fn import_errors(
 ) -> ApiResult<Response> {
     let ctx = auth(&state, &headers)?;
     ctx.require_ready()?;
-    let db = lock(&state);
+    let db = read(&state).await?;
     let csv = crm_core::import::errors_csv(&db, &Id::from_str_checked(&id)?)?;
     let mut body = vec![0xEF, 0xBB, 0xBF];
     body.extend_from_slice(&csv);
@@ -1320,7 +1324,7 @@ async fn export_accounts(
 ) -> ApiResult<Response> {
     let ctx = auth(&state, &headers)?;
     ctx.require_ready()?;
-    let mut db = lock(&state);
+    let mut db = lock(&state)?;
     let view_id = q
         .get("view_id")
         .ok_or_else(|| ApiError::new(crm_core::ErrorCode::Validation, "view_id 必填"))?;
@@ -1359,7 +1363,7 @@ async fn export_accounts_xlsx(
 ) -> ApiResult<Response> {
     let ctx = auth(&state, &headers)?;
     ctx.require_ready()?;
-    let mut db = lock(&state);
+    let mut db = lock(&state)?;
     let view_id = q
         .get("view_id")
         .ok_or_else(|| ApiError::new(crm_core::ErrorCode::Validation, "view_id 必填"))?;
@@ -1398,7 +1402,7 @@ async fn metrics(
     Query(q): Query<HashMap<String, String>>,
 ) -> ApiResult<Json<Value>> {
     let ctx = auth(&state, &headers)?;
-    let db = lock(&state);
+    let db = read(&state).await?;
     let start = q
         .get("start")
         .cloned()
@@ -1423,7 +1427,7 @@ async fn chart(
     Query(q): Query<HashMap<String, String>>,
 ) -> ApiResult<Json<Value>> {
     let _ctx = auth(&state, &headers)?;
-    let db = lock(&state);
+    let db = read(&state).await?;
     let start = q
         .get("start")
         .cloned()
@@ -1475,7 +1479,7 @@ async fn pull_changes(
         q.get("include_own").map(String::as_str),
         Some("1") | Some("true")
     );
-    let db = lock(&state);
+    let db = read(&state).await?;
     let page = sync::pull_with_own(&db, &ctx.actor, since, limit, include_own)?;
     Ok(Json(
         json!({"changes": page.changes, "next_since": page.next_since, "has_more": page.has_more}),
@@ -1496,7 +1500,7 @@ async fn push_changes(
 ) -> ApiResult<Json<Value>> {
     let ctx = auth(&state, &headers)?;
     ctx.require_ready()?;
-    let mut db = lock(&state);
+    let mut db = lock(&state)?;
     let now = state.now();
     let results = sync::push(&mut db, &ctx.actor, &now, &req.changes)?;
     let _ = req.base_seq;
@@ -1508,7 +1512,7 @@ async fn sync_status(
     headers: HeaderMap,
 ) -> ApiResult<Json<Value>> {
     let ctx = auth(&state, &headers)?;
-    let db = lock(&state);
+    let db = read(&state).await?;
     let now = state.now();
     Ok(Json(sync::sync_status(&db, &ctx.actor, &now)?))
 }
@@ -1528,7 +1532,7 @@ async fn list_rejected(
     headers: HeaderMap,
 ) -> ApiResult<Json<Value>> {
     let _ctx = auth(&state, &headers)?;
-    let db = lock(&state);
+    let db = read(&state).await?;
     Ok(Json(json!({"items": sync::rejected_items(&db)?})))
 }
 
@@ -1540,7 +1544,7 @@ async fn retry_rejected(
     let ctx = auth(&state, &headers)?;
     ctx.require_ready()?;
     ensure_sync_entity(&entity)?;
-    let db = lock(&state);
+    let db = lock(&state)?;
     let now = state.now();
     sync::retry_rejected(&db, &now, &entity, &entity_id)?;
     Ok(Json(json!({"ok": true})))
@@ -1554,7 +1558,7 @@ async fn discard_rejected(
     let ctx = auth(&state, &headers)?;
     ctx.require_ready()?;
     ensure_sync_entity(&entity)?;
-    let mut db = lock(&state);
+    let mut db = lock(&state)?;
     let now = state.now();
     sync::discard_rejected(&mut db, &ctx.actor, &now, &entity, &entity_id)?;
     Ok(Json(json!({"ok": true})))
@@ -1568,7 +1572,7 @@ async fn sync_identity(
 ) -> ApiResult<Json<Value>> {
     let _ctx = auth(&state, &headers)?;
     let since: i64 = q.get("since").and_then(|s| s.parse().ok()).unwrap_or(0);
-    let db = lock(&state);
+    let db = read(&state).await?;
     Ok(Json(crate::identity::identity_page(&db, since)?))
 }
 
@@ -1577,7 +1581,7 @@ async fn list_conflicts(
     headers: HeaderMap,
 ) -> ApiResult<Json<Value>> {
     let ctx = auth(&state, &headers)?;
-    let db = lock(&state);
+    let db = read(&state).await?;
     Ok(Json(
         json!({"items": sync::open_conflicts(&db, &ctx.actor)?}),
     ))
@@ -1598,7 +1602,7 @@ async fn resolve_conflict(
 ) -> ApiResult<Json<Value>> {
     let ctx = auth(&state, &headers)?;
     ctx.require_ready()?;
-    let mut db = lock(&state);
+    let mut db = lock(&state)?;
     let now = state.now();
     sync::resolve_conflict(
         &mut db,
@@ -1666,7 +1670,7 @@ async fn upload_blob(
         bytes.ok_or_else(|| ApiError::new(crm_core::ErrorCode::Validation, "缺少 file 字段"))?;
     let entity_id = entity_id
         .ok_or_else(|| ApiError::new(crm_core::ErrorCode::Validation, "缺少 entity_id"))?;
-    let mut db = lock(&state);
+    let mut db = lock(&state)?;
     let now = state.now();
     let meta = store::upload_attachment(
         &mut db,
@@ -1698,7 +1702,7 @@ async fn download_blob(
 ) -> ApiResult<Response> {
     let ctx = auth(&state, &headers)?;
     ctx.require_ready()?;
-    let db = lock(&state);
+    let db = read(&state).await?;
     let bytes = store::download_attachment(
         &db,
         state.files.as_ref(),
@@ -1728,7 +1732,7 @@ async fn list_attachments(
     let entity_id = q
         .get("entity_id")
         .ok_or_else(|| ApiError::new(crm_core::ErrorCode::Validation, "entity_id 必填"))?;
-    let db = lock(&state);
+    let db = read(&state).await?;
     let items = store::list_attachments(
         db.conn(),
         &ctx.actor,
@@ -1745,7 +1749,7 @@ async fn list_tags(
 ) -> ApiResult<Json<Value>> {
     let ctx = auth(&state, &headers)?;
     ctx.require_ready()?;
-    let db = lock(&state);
+    let db = read(&state).await?;
     let scope = q.get("scope").cloned().unwrap_or_else(|| "account".into());
     let mut stmt = db.conn().prepare(
         "SELECT id, name, color FROM tag WHERE scope=?1 AND deleted_at IS NULL ORDER BY name",
@@ -1777,7 +1781,7 @@ async fn update_user_permissions(
     if !ctx.actor.is_admin() {
         let now = state.now();
         {
-            let mut db = lock(&state);
+            let mut db = lock(&state)?;
             store::admin::audit_access_denied(&mut db, &ctx.actor, &now)?;
         }
         let mut err = ApiError::new(crm_core::ErrorCode::Denied, "仅 admin 可改角色");
@@ -1786,7 +1790,7 @@ async fn update_user_permissions(
     }
     ctx.require_ready()?;
     let target = Id::from_str_checked(&id)?;
-    let mut db = lock(&state);
+    let mut db = lock(&state)?;
     let now = state.now();
     store::set_user_role(
         &mut db,

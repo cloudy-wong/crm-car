@@ -9,6 +9,7 @@ use crm_core::crypto::{KeyProvider, LibSecretProvider, MasterKey};
 use crm_core::foundation::{Id, Result as CoreResult};
 use crm_core::models::*;
 use crm_core::ports::{DiskFiles, Files};
+use crm_core::profile::{self, ProfileLock, ProfileRecord, ProfileStore};
 use crm_core::rules;
 use crm_core::store::{self, Db};
 use crm_core::sync;
@@ -806,18 +807,58 @@ struct Boot {
     tray_db: Arc<Mutex<Db>>,
     tray_actor: Actor,
     sync_service: Option<Arc<SyncService>>,
+    /// 进程生命周期持有 `runtime/active.lock`；drop 即释放 flock。
+    _process_lock: ProfileLock,
 }
 
 /// 桌面本地优先：在进程内启动与 server 同一套 axum 路由 + 本地 SQLCipher 库，
 /// Web UI 通过注入的 `__CRM_API_BASE__` 指向它；离线也能完成全部本地 CRUD。
 fn start_local_server(app: &AppHandle) -> Result<Boot, String> {
-    let bind = bind_base();
+    let legacy_path = default_db_path();
+    let data_root = legacy_path
+        .parent()
+        .map(Path::to_path_buf)
+        .unwrap_or_else(|| PathBuf::from("."));
+    // 一进程一活：先抢 flock，失败立即以退出码 3 结束，绝不触碰数据库。
+    let process_lock = match ProfileLock::acquire(&data_root) {
+        Ok(lock) => lock,
+        Err(err) => {
+            eprintln!("E_PROFILE_LOCKED: {}", err.message);
+            std::process::exit(profile::exit_code(&err));
+        }
+    };
+    let store = ProfileStore::new(&data_root);
+    let selected: Option<ProfileRecord> = store
+        .active()
+        .ok()
+        .flatten()
+        .or_else(|| {
+            store
+                .list()
+                .ok()
+                .and_then(|all| all.into_iter().next().map(|r| r.profile_id))
+        })
+        .and_then(|id| store.load(&id).ok());
+    let (path, bind) = match &selected {
+        Some(record) => (
+            store.profile_db(&record.profile_id),
+            profile::loopback_addr(record.port),
+        ),
+        None => (legacy_path, bind_base()),
+    };
     let base = format!("http://{bind}");
-    let path = default_db_path();
     if let Some(parent) = path.parent() {
         std::fs::create_dir_all(parent).map_err(|e| format!("创建本地库目录失败：{e}"))?;
     }
-    let boot_key = load_master_key()?;
+    let boot_key = match &selected {
+        Some(record) => keyboot::resolve_profile_key(
+            &EnvSources::from_env(),
+            &store.profile_dir(&record.profile_id),
+            &record.profile_id,
+            path.is_file(),
+        )?,
+        None => load_master_key()?,
+    };
     let mut db = Db::open(&path, &boot_key.key).map_err(|e| e.message)?;
     db.migrate().map_err(|e| e.message)?;
     let password =
@@ -899,6 +940,7 @@ fn start_local_server(app: &AppHandle) -> Result<Boot, String> {
         tray_db,
         tray_actor: actor,
         sync_service,
+        _process_lock: process_lock,
     })
 }
 

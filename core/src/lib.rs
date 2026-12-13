@@ -22,6 +22,7 @@ pub mod import;
 pub mod metrics;
 pub mod models;
 pub mod ports;
+pub mod profile;
 pub mod rules;
 pub mod search;
 pub mod store;

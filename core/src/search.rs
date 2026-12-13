@@ -37,10 +37,11 @@ fn escape_like(raw: &str) -> String {
 }
 
 fn contact_score(conn: &Connection, account_id: &Id, query: &str) -> i32 {
-    let mut stmt = match conn.prepare("SELECT name FROM contact WHERE account_id=?1 AND deleted_at IS NULL") {
-        Ok(s) => s,
-        Err(_) => return 0,
-    };
+    let mut stmt =
+        match conn.prepare("SELECT name FROM contact WHERE account_id=?1 AND deleted_at IS NULL") {
+            Ok(s) => s,
+            Err(_) => return 0,
+        };
     let rows = match stmt.query_map([account_id.as_str()], |r| r.get::<_, String>(0)) {
         Ok(rows) => rows,
         Err(_) => return 0,
@@ -57,7 +58,13 @@ fn contact_score(conn: &Connection, account_id: &Id, query: &str) -> i32 {
     best
 }
 
-fn run(conn: &Connection, actor: &Actor, query: &str, limit: usize, allow_contains: bool) -> Result<Vec<Candidate>> {
+fn run(
+    conn: &Connection,
+    actor: &Actor,
+    query: &str,
+    limit: usize,
+    allow_contains: bool,
+) -> Result<Vec<Candidate>> {
     let q = query.trim().to_lowercase();
     let escaped = escape_like(&q);
     let prefix = format!("{escaped}%");
@@ -75,11 +82,14 @@ fn run(conn: &Connection, actor: &Actor, query: &str, limit: usize, allow_contai
          ORDER BY COALESCE(last_activity_at, updated_at) DESC LIMIT ?4"
     );
     let mut stmt = conn.prepare(&sql)?;
-    let rows = stmt.query_map(rusqlite::params![prefix, allow_contains as i64, contains, CANDIDATE_CAP], |r| {
-        let account = map_account(r)?;
-        let contact_hit: i64 = r.get(34)?;
-        Ok((account, contact_hit))
-    })?;
+    let rows = stmt.query_map(
+        rusqlite::params![prefix, allow_contains as i64, contains, CANDIDATE_CAP],
+        |r| {
+            let account = map_account(r)?;
+            let contact_hit: i64 = r.get(34)?;
+            Ok((account, contact_hit))
+        },
+    )?;
     let mut out: Vec<Candidate> = Vec::new();
     for row in rows {
         let (account, contact_hit) = row?;
@@ -113,16 +123,33 @@ fn run(conn: &Connection, actor: &Actor, query: &str, limit: usize, allow_contai
         if score == 0 {
             continue;
         }
-        let last_activity = account.last_activity_at.clone().unwrap_or_else(|| account.updated_at.clone());
-        out.push(Candidate { account, score, last_activity });
+        let last_activity = account
+            .last_activity_at
+            .clone()
+            .unwrap_or_else(|| account.updated_at.clone());
+        out.push(Candidate {
+            account,
+            score,
+            last_activity,
+        });
     }
-    out.sort_by(|a, b| b.score.cmp(&a.score).then_with(|| b.last_activity.cmp(&a.last_activity)));
+    out.sort_by(|a, b| {
+        b.score
+            .cmp(&a.score)
+            .then_with(|| b.last_activity.cmp(&a.last_activity))
+    });
     out.truncate(limit.min(SEARCH_LIMIT));
     Ok(out)
 }
 
 /// 关键词搜索：`budget_ms` 为 500ms 预算；测试可注入 0 强制降级。
-pub fn search_accounts(conn: &Connection, actor: &Actor, query: &str, limit: usize, budget_ms: u128) -> Result<SearchOutcome> {
+pub fn search_accounts(
+    conn: &Connection,
+    actor: &Actor,
+    query: &str,
+    limit: usize,
+    budget_ms: u128,
+) -> Result<SearchOutcome> {
     let q = query.trim();
     if q.is_empty() {
         return Err(AppError::validation("搜索关键词至少 1 个字符"));

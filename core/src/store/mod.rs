@@ -7,10 +7,10 @@ pub mod accounts;
 pub mod custom;
 pub mod opps;
 
+pub use crate::models::{AuditAction, AuditResult};
 pub use accounts::*;
 pub use custom::*;
 pub use opps::*;
-pub use crate::models::{AuditAction, AuditResult};
 
 use crate::crypto::MasterKey;
 use crate::foundation::{canonical_json, sha256_hex, AppError, Id, Locale, Result};
@@ -20,8 +20,16 @@ use serde_json::{json, Map, Value};
 use std::path::{Path, PathBuf};
 
 pub const MIGRATIONS: &[(&str, &str, &str)] = &[
-    ("0001_init", include_str!("../../../migrations/0001_init.sql"), include_str!("../../../migrations/0001_init.down.sql")),
-    ("0002_triggers", include_str!("../../../migrations/0002_triggers.sql"), include_str!("../../../migrations/0002_triggers.down.sql")),
+    (
+        "0001_init",
+        include_str!("../../../migrations/0001_init.sql"),
+        include_str!("../../../migrations/0001_init.down.sql"),
+    ),
+    (
+        "0002_triggers",
+        include_str!("../../../migrations/0002_triggers.sql"),
+        include_str!("../../../migrations/0002_triggers.down.sql"),
+    ),
 ];
 
 pub struct Db {
@@ -41,11 +49,23 @@ impl Db {
             .map_err(|e| AppError::internal(format!("SQLCipher key 设置失败：{e}")))?;
         conn.execute_batch("PRAGMA cipher_compatibility = 4;")
             .map_err(|e| AppError::internal(format!("SQLCipher 兼容性设置失败：{e}")))?;
-        conn.execute_batch("PRAGMA foreign_keys = ON; PRAGMA journal_mode = WAL; PRAGMA synchronous = NORMAL;")?;
+        conn.execute_batch(
+            "PRAGMA foreign_keys = ON; PRAGMA journal_mode = WAL; PRAGMA synchronous = NORMAL;",
+        )?;
         // 触发一次读，确认 key 正确（SQLCipher 在第一次实际读时校验）。
-        conn.query_row("SELECT count(*) FROM sqlite_master", [], |r| r.get::<_, i64>(0))
-            .map_err(|e| AppError::denied(format!("无法打开加密库（密钥错误或文件不是 SQLCipher）：{e}")))?;
-        Ok(Db { conn, key: key.clone(), path: Some(path.to_path_buf()) })
+        conn.query_row("SELECT count(*) FROM sqlite_master", [], |r| {
+            r.get::<_, i64>(0)
+        })
+        .map_err(|e| {
+            AppError::denied(format!(
+                "无法打开加密库（密钥错误或文件不是 SQLCipher）：{e}"
+            ))
+        })?;
+        Ok(Db {
+            conn,
+            key: key.clone(),
+            path: Some(path.to_path_buf()),
+        })
     }
 
     pub fn open_memory(key: &MasterKey) -> Result<Self> {
@@ -53,7 +73,11 @@ impl Db {
         conn.execute_batch(&format!("PRAGMA key = \"{}\";", key.sqlcipher_pragma()))?;
         conn.execute_batch("PRAGMA cipher_compatibility = 4;")?;
         conn.execute_batch("PRAGMA foreign_keys = ON;")?;
-        Ok(Db { conn, key: key.clone(), path: None })
+        Ok(Db {
+            conn,
+            key: key.clone(),
+            path: None,
+        })
     }
 
     pub fn conn(&self) -> &Connection {
@@ -73,18 +97,25 @@ impl Db {
     }
 
     pub fn migrate(&mut self) -> Result<()> {
-        let current: i64 = self.conn.query_row("PRAGMA user_version", [], |r| r.get(0))?;
+        let current: i64 = self
+            .conn
+            .query_row("PRAGMA user_version", [], |r| r.get(0))?;
         for (idx, (name, up, _down)) in MIGRATIONS.iter().enumerate() {
             let version = (idx + 1) as i64;
             if version <= current {
                 continue;
             }
             let tx = self.conn.transaction()?;
-            tx.execute_batch(up).map_err(|e| AppError::internal(format!("迁移 {name} 失败：{e}")))?;
+            tx.execute_batch(up)
+                .map_err(|e| AppError::internal(format!("迁移 {name} 失败：{e}")))?;
             tx.commit()?;
-            let now: i64 = self.conn.query_row("PRAGMA user_version", [], |r| r.get(0))?;
+            let now: i64 = self
+                .conn
+                .query_row("PRAGMA user_version", [], |r| r.get(0))?;
             if now != version {
-                return Err(AppError::internal(format!("迁移 {name} 未写入 user_version={version}，实际 {now}")));
+                return Err(AppError::internal(format!(
+                    "迁移 {name} 未写入 user_version={version}，实际 {now}"
+                )));
             }
         }
         Ok(())
@@ -92,7 +123,9 @@ impl Db {
 
     /// 回滚到空库（迁移可逆的验收路径）。
     pub fn migrate_down_all(&mut self) -> Result<()> {
-        let current: i64 = self.conn.query_row("PRAGMA user_version", [], |r| r.get(0))?;
+        let current: i64 = self
+            .conn
+            .query_row("PRAGMA user_version", [], |r| r.get(0))?;
         // 回滚脚本里的 `PRAGMA foreign_keys = OFF` 在事务内是 no-op；必须在事务外先关，
         // 否则被引用表（如 attachment）先于引用方（contract）DROP 时会报 FOREIGN KEY constraint failed。
         self.conn.execute_batch("PRAGMA foreign_keys = OFF;")?;
@@ -104,7 +137,8 @@ impl Db {
                     continue;
                 }
                 let tx = self.conn.transaction()?;
-                tx.execute_batch(down).map_err(|e| AppError::internal(format!("回滚 {name} 失败：{e}")))?;
+                tx.execute_batch(down)
+                    .map_err(|e| AppError::internal(format!("回滚 {name} 失败：{e}")))?;
                 tx.commit()?;
             }
             Ok(())
@@ -119,7 +153,9 @@ impl Db {
     }
 
     pub fn user_version(&self) -> Result<i64> {
-        Ok(self.conn.query_row("PRAGMA user_version", [], |r| r.get(0))?)
+        Ok(self
+            .conn
+            .query_row("PRAGMA user_version", [], |r| r.get(0))?)
     }
 }
 
@@ -140,7 +176,13 @@ pub struct WriteCtx {
 }
 
 impl WriteCtx {
-    pub fn new(actor: &Actor, module: &'static str, action: AuditAction, entity: impl Into<String>, entity_id: impl Into<String>) -> Self {
+    pub fn new(
+        actor: &Actor,
+        module: &'static str,
+        action: AuditAction,
+        entity: impl Into<String>,
+        entity_id: impl Into<String>,
+    ) -> Self {
         WriteCtx {
             actor: actor.clone(),
             module,
@@ -190,10 +232,17 @@ pub fn write<T>(
     f: impl FnOnce(&Transaction<'_>) -> Result<T>,
 ) -> Result<T> {
     let allowed = crate::rules::role_can(ctx.actor.role, ctx.module, op);
-    let in_scope = scope.map(|s| crate::rules::scope_allows(&ctx.actor, s.owner_id, s.team_path)).unwrap_or(true);
+    let in_scope = scope
+        .map(|s| crate::rules::scope_allows(&ctx.actor, s.owner_id, s.team_path))
+        .unwrap_or(true);
     if !allowed {
         audit_denied(db.conn_mut(), &ctx, "角色无模块权限");
-        return Err(AppError::denied(format!("角色 {} 无 {} 模块 {} 权限", ctx.actor.role.as_str(), ctx.module, op)));
+        return Err(AppError::denied(format!(
+            "角色 {} 无 {} 模块 {} 权限",
+            ctx.actor.role.as_str(),
+            ctx.module,
+            op
+        )));
     }
     if !in_scope {
         audit_denied(db.conn_mut(), &ctx, "记录不在数据范围内");
@@ -213,12 +262,25 @@ pub fn audit_denied(conn: &mut Connection, ctx: &WriteCtx, reason: &str) {
         Ok(t) => t,
         Err(_) => return,
     };
-    let mut c = WriteCtx::new(&ctx.actor, ctx.module, ctx.action, ctx.entity.clone(), ctx.entity_id.clone());
+    let mut c = WriteCtx::new(
+        &ctx.actor,
+        ctx.module,
+        ctx.action,
+        ctx.entity.clone(),
+        ctx.entity_id.clone(),
+    );
     // 保留调用方给的细节（例如被忽略的字段名），便于审计复核。
-    c.reason = Some(match ctx.reason.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
-        Some(detail) => format!("{reason}：{detail}"),
-        None => reason.to_string(),
-    });
+    c.reason = Some(
+        match ctx
+            .reason
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+        {
+            Some(detail) => format!("{reason}：{detail}"),
+            None => reason.to_string(),
+        },
+    );
     c.field_changes = ctx.field_changes.clone();
     c.batch_id = ctx.batch_id.clone();
     c.now = ctx.now.clone();
@@ -227,8 +289,15 @@ pub fn audit_denied(conn: &mut Connection, ctx: &WriteCtx, reason: &str) {
 }
 
 pub fn insert_audit(conn: &Connection, ctx: &WriteCtx, result: AuditResult) -> Result<()> {
-    let now = ctx.now.clone().unwrap_or_else(crate::foundation::utc_now_iso);
-    let changes = if ctx.field_changes.is_null() { json!([]) } else { ctx.field_changes.clone() };
+    let now = ctx
+        .now
+        .clone()
+        .unwrap_or_else(crate::foundation::utc_now_iso);
+    let changes = if ctx.field_changes.is_null() {
+        json!([])
+    } else {
+        ctx.field_changes.clone()
+    };
     let before_hash = sha256_hex(canonical_json(&changes).as_bytes());
     conn.execute(
         "INSERT INTO audit_log (id, at, actor_id, actor_device, action, entity_type, entity_id, field_changes, before_hash, after_hash, result, batch_id, reason)
@@ -299,7 +368,11 @@ pub fn bump_epoch(tx: &Transaction<'_>, entity: &str) -> Result<()> {
 }
 
 pub fn cache_epoch(conn: &Connection, key: &str) -> Result<i64> {
-    let v: Option<i64> = conn.query_row("SELECT epoch FROM cache_epoch WHERE key=?1", [key], |r| r.get(0)).optional()?;
+    let v: Option<i64> = conn
+        .query_row("SELECT epoch FROM cache_epoch WHERE key=?1", [key], |r| {
+            r.get(0)
+        })
+        .optional()?;
     Ok(v.unwrap_or(0))
 }
 
@@ -317,9 +390,13 @@ pub fn changes_json(pairs: Vec<(&str, Value, Value)>) -> Value {
 // ---------------------------------------------------------------------------
 
 pub fn team_path(conn: &Connection, team_id: &Id) -> Result<String> {
-    conn.query_row("SELECT path FROM team WHERE id=?1", [team_id.as_str()], |r| r.get(0))
-        .optional()?
-        .ok_or_else(|| AppError::not_found(format!("团队不存在：{team_id}")))
+    conn.query_row(
+        "SELECT path FROM team WHERE id=?1",
+        [team_id.as_str()],
+        |r| r.get(0),
+    )
+    .optional()?
+    .ok_or_else(|| AppError::not_found(format!("团队不存在：{team_id}")))
 }
 
 pub fn load_user(conn: &Connection, user_id: &Id) -> Result<User> {
@@ -336,7 +413,11 @@ pub fn load_user(conn: &Connection, user_id: &Id) -> Result<User> {
             scope: Scope::parse(&row.get::<_, String>(6)?).map_err(to_sql_err)?,
             team_id: Id::from_str_checked(&row.get::<_, String>(7)?).map_err(to_sql_err)?,
             team_path: row.get(8)?,
-            manager_id: row.get::<_, Option<String>>(9)?.map(|s| Id::from_str_checked(&s)).transpose().map_err(to_sql_err)?,
+            manager_id: row
+                .get::<_, Option<String>>(9)?
+                .map(|s| Id::from_str_checked(&s))
+                .transpose()
+                .map_err(to_sql_err)?,
             status: UserStatus::parse(&row.get::<_, String>(10)?).map_err(to_sql_err)?,
             must_change_pwd: row.get::<_, i64>(11)? != 0,
             locale: Locale::parse(&row.get::<_, String>(12)?).map_err(to_sql_err)?,
@@ -362,17 +443,28 @@ pub fn actor_from_user(user: &User, device_id: &str) -> Actor {
 }
 
 pub fn ensure_active_owner(conn: &Connection, user_id: &Id) -> Result<()> {
-    let status: Option<String> =
-        conn.query_row("SELECT status FROM user WHERE id=?1 AND deleted_at IS NULL", [user_id.as_str()], |r| r.get(0)).optional()?;
+    let status: Option<String> = conn
+        .query_row(
+            "SELECT status FROM user WHERE id=?1 AND deleted_at IS NULL",
+            [user_id.as_str()],
+            |r| r.get(0),
+        )
+        .optional()?;
     match status.as_deref() {
         Some("active") => Ok(()),
-        Some(other) => Err(AppError::validation(format!("owner 必须是 active 用户，当前 {other}"))),
+        Some(other) => Err(AppError::validation(format!(
+            "owner 必须是 active 用户，当前 {other}"
+        ))),
         None => Err(AppError::validation("owner 用户不存在")),
     }
 }
 
 pub fn to_sql_err(e: AppError) -> rusqlite::Error {
-    rusqlite::Error::FromSqlConversionFailure(0, rusqlite::types::Type::Text, Box::new(std::io::Error::other(e.message)))
+    rusqlite::Error::FromSqlConversionFailure(
+        0,
+        rusqlite::types::Type::Text,
+        Box::new(std::io::Error::other(e.message)),
+    )
 }
 
 pub fn id_from_str(raw: &str) -> Result<Id> {
@@ -386,8 +478,24 @@ pub fn opt_id(raw: Option<String>) -> Result<Option<Id>> {
 /// 把实体当前行序列化为 JSON（同步下发/审计用；字段名即列名，不含 UI 结构）。
 pub fn row_to_json(conn: &Connection, table: &str, id: &str) -> Result<Option<Value>> {
     let allowed = [
-        "account", "contact", "opportunity", "contract", "contract_line", "product", "activity", "task", "tag", "tag_link",
-        "attachment", "custom_field_def", "custom_field_value", "saved_view", "stage_history", "import_batch", "import_row_error", "merge_log",
+        "account",
+        "contact",
+        "opportunity",
+        "contract",
+        "contract_line",
+        "product",
+        "activity",
+        "task",
+        "tag",
+        "tag_link",
+        "attachment",
+        "custom_field_def",
+        "custom_field_value",
+        "saved_view",
+        "stage_history",
+        "import_batch",
+        "import_row_error",
+        "merge_log",
     ];
     if !allowed.contains(&table) {
         return Err(AppError::internal(format!("非白名单表：{table}")));
@@ -395,7 +503,9 @@ pub fn row_to_json(conn: &Connection, table: &str, id: &str) -> Result<Option<Va
     let mut stmt = conn.prepare(&format!("SELECT * FROM {table} WHERE id=?1"))?;
     let column_names: Vec<String> = stmt.column_names().iter().map(|s| s.to_string()).collect();
     let mut rows = stmt.query([id])?;
-    let Some(row) = rows.next()? else { return Ok(None) };
+    let Some(row) = rows.next()? else {
+        return Ok(None);
+    };
     let mut obj = Map::new();
     for (i, name) in column_names.iter().enumerate() {
         let v = match row.get_ref(i)? {
@@ -411,7 +521,17 @@ pub fn row_to_json(conn: &Connection, table: &str, id: &str) -> Result<Option<Va
 }
 
 /// 写 change_log（只追加）。payload 用当前实体快照或空对象；墓碑带 deleted_at。
-pub fn append_change(conn: &Connection, entity: &str, entity_id: &str, op: ChangeOp, row_version: i64, payload: &Value, deleted_at: Option<&str>, device_id: &str, at: &str) -> Result<()> {
+pub fn append_change(
+    conn: &Connection,
+    entity: &str,
+    entity_id: &str,
+    op: ChangeOp,
+    row_version: i64,
+    payload: &Value,
+    deleted_at: Option<&str>,
+    device_id: &str,
+    at: &str,
+) -> Result<()> {
     let payload_text = canonical_json(payload);
     conn.execute(
         "INSERT INTO change_log (entity, entity_id, op, entity_row_version, payload, payload_hash, entity_deleted_at, device_id, at)
@@ -427,16 +547,41 @@ pub fn get_i64(conn: &Connection, sql: &str, params: impl rusqlite::Params) -> R
 }
 
 /// 权限变更立即生效（R-016）：角色/字段可见性写入后 bump permission epoch。
-pub fn set_user_role(db: &mut Db, actor: &Actor, now: &str, target: &Id, role: RoleCode, field_visibility: Option<Value>) -> Result<()> {
+pub fn set_user_role(
+    db: &mut Db,
+    actor: &Actor,
+    now: &str,
+    target: &Id,
+    role: RoleCode,
+    field_visibility: Option<Value>,
+) -> Result<()> {
     let role_id: String = db
         .conn()
-        .query_row("SELECT id FROM role WHERE code=?1 AND deleted_at IS NULL", [role.as_str()], |r| r.get(0))
+        .query_row(
+            "SELECT id FROM role WHERE code=?1 AND deleted_at IS NULL",
+            [role.as_str()],
+            |r| r.get(0),
+        )
         .optional()?
         .ok_or_else(|| AppError::validation("角色不存在"))?;
-    let before: String = db.conn().query_row("SELECT role_id FROM user WHERE id=?1", [target.as_str()], |r| r.get(0))?;
-    let ctx = WriteCtx::new(actor, "M7", AuditAction::PermissionChange, "user", target.as_str())
-        .at(now)
-        .changes(changes_json(vec![("role_id", json!(before), json!(role_id.clone()))]));
+    let before: String = db.conn().query_row(
+        "SELECT role_id FROM user WHERE id=?1",
+        [target.as_str()],
+        |r| r.get(0),
+    )?;
+    let ctx = WriteCtx::new(
+        actor,
+        "M7",
+        AuditAction::PermissionChange,
+        "user",
+        target.as_str(),
+    )
+    .at(now)
+    .changes(changes_json(vec![(
+        "role_id",
+        json!(before),
+        json!(role_id.clone()),
+    )]));
     write(db, ctx, 'U', None, |tx| {
         tx.execute(
             "UPDATE user SET role_id=?2, updated_at=?3, updated_by=?4, row_version=row_version+1 WHERE id=?1",
@@ -462,7 +607,9 @@ pub fn is_unique_violation(err: &rusqlite::Error) -> bool {
     )
 }
 
-pub(crate) fn map_common(row: &Row<'_>) -> rusqlite::Result<(String, String, String, String, i64, String, Option<String>)> {
+pub(crate) fn map_common(
+    row: &Row<'_>,
+) -> rusqlite::Result<(String, String, String, String, i64, String, Option<String>)> {
     Ok((
         row.get("created_at")?,
         row.get("created_by")?,

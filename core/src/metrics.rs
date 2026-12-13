@@ -90,7 +90,14 @@ pub fn m01(conn: &Connection, start: &str, end: &str) -> Result<MetricResult> {
 /// M-02 活跃客户数（窗内有非系统活动）。
 pub fn m02(conn: &Connection, start: &str, end: &str) -> Result<MetricResult> {
     let total = num(conn, "SELECT COUNT(DISTINCT account_id) FROM activity WHERE occurred_at>?1 AND occurred_at<=?2 AND deleted_at IS NULL AND source<>'系统生成'", &[&start, &end])?;
-    Ok(MetricResult { code: "M-02".into(), name: "活跃客户数".into(), value: MetricValue::Number(total as f64), unit: "家".into(), alerts: vec![], detail: json!({}) })
+    Ok(MetricResult {
+        code: "M-02".into(),
+        name: "活跃客户数".into(),
+        value: MetricValue::Number(total as f64),
+        unit: "家".into(),
+        alerts: vec![],
+        detail: json!({}),
+    })
 }
 
 /// M-03 管道金额（S0–S3，expected_close_date ∈ 窗，多币种按窗口末日汇率）。
@@ -103,7 +110,13 @@ pub fn m03(conn: &Connection, start: &str, end: &str) -> Result<MetricResult> {
          GROUP BY stage, currency",
     )?;
     let rows = stmt.query_map(rusqlite::params![start, end], |r| {
-        Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?, r.get::<_, i64>(2)?, r.get::<_, i64>(3)?, r.get::<_, i64>(4)?))
+        Ok((
+            r.get::<_, String>(0)?,
+            r.get::<_, String>(1)?,
+            r.get::<_, i64>(2)?,
+            r.get::<_, i64>(3)?,
+            r.get::<_, i64>(4)?,
+        ))
     })?;
     let mut total = 0.0;
     let mut missing_fx = 0i64;
@@ -120,7 +133,14 @@ pub fn m03(conn: &Connection, start: &str, end: &str) -> Result<MetricResult> {
     if missing_fx > 0 {
         alerts.push(format!("{missing_fx} 条商机汇率缺失，未并入合计"));
     }
-    Ok(MetricResult { code: "M-03".into(), name: "管道金额".into(), value: MetricValue::Number(total), unit: "CNY".into(), alerts, detail: json!({"zero_amount_opportunities": zero_amount, "missing_fx": missing_fx}) })
+    Ok(MetricResult {
+        code: "M-03".into(),
+        name: "管道金额".into(),
+        value: MetricValue::Number(total),
+        unit: "CNY".into(),
+        alerts,
+        detail: json!({"zero_amount_opportunities": zero_amount, "missing_fx": missing_fx}),
+    })
 }
 
 /// M-04 加权管道额（手工概率优先；>100/<0 计脏数据）。
@@ -139,7 +159,13 @@ pub fn m04(conn: &Connection, start: &str, end: &str) -> Result<MetricResult> {
          GROUP BY stage, currency",
     )?;
     let rows = stmt.query_map(rusqlite::params![start, end], |r| {
-        Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?, r.get::<_, i64>(2)?, r.get::<_, i64>(3)?, r.get::<_, i64>(4)?))
+        Ok((
+            r.get::<_, String>(0)?,
+            r.get::<_, String>(1)?,
+            r.get::<_, i64>(2)?,
+            r.get::<_, i64>(3)?,
+            r.get::<_, i64>(4)?,
+        ))
     })?;
     let mut total = 0.0;
     let mut dirty = 0i64;
@@ -150,7 +176,18 @@ pub fn m04(conn: &Connection, start: &str, end: &str) -> Result<MetricResult> {
             total += weighted_cents as f64 / 100.0 * rate / 100.0;
         }
     }
-    Ok(MetricResult { code: "M-04".into(), name: "加权管道额".into(), value: MetricValue::Number(total), unit: "CNY".into(), alerts: if dirty > 0 { vec![format!("{dirty} 条概率越界，按阶段默认值计算")] } else { vec![] }, detail: json!({"dirty_probability": dirty}) })
+    Ok(MetricResult {
+        code: "M-04".into(),
+        name: "加权管道额".into(),
+        value: MetricValue::Number(total),
+        unit: "CNY".into(),
+        alerts: if dirty > 0 {
+            vec![format!("{dirty} 条概率越界，按阶段默认值计算")]
+        } else {
+            vec![]
+        },
+        detail: json!({"dirty_probability": dirty}),
+    })
 }
 
 /// M-05 赢单率（分母 0 显示「—」）。
@@ -158,14 +195,27 @@ pub fn m05(conn: &Connection, start: &str, end: &str) -> Result<MetricResult> {
     let wins = num(conn, "SELECT COUNT(*) FROM opportunity WHERE stage='W' AND deleted_at IS NULL AND actual_close_date>=substr(?1,1,10) AND actual_close_date<=substr(?2,1,10)", &[&start, &end])?;
     let losses = num(conn, "SELECT COUNT(*) FROM opportunity WHERE stage='L' AND deleted_at IS NULL AND actual_close_date>=substr(?1,1,10) AND actual_close_date<=substr(?2,1,10)", &[&start, &end])?;
     let denom = wins + losses;
-    let value = if denom == 0 { MetricValue::Dash } else { MetricValue::Number(wins as f64 / denom as f64 * 100.0) };
-    Ok(MetricResult { code: "M-05".into(), name: "赢单率".into(), value, unit: "%".into(), alerts: vec![], detail: json!({"wins": wins, "losses": losses}) })
+    let value = if denom == 0 {
+        MetricValue::Dash
+    } else {
+        MetricValue::Number(wins as f64 / denom as f64 * 100.0)
+    };
+    Ok(MetricResult {
+        code: "M-05".into(),
+        name: "赢单率".into(),
+        value,
+        unit: "%".into(),
+        alerts: vec![],
+        detail: json!({"wins": wins, "losses": losses}),
+    })
 }
 
 /// M-06 平均销售周期（W，天；排除 actual<created 脏数据）。
 pub fn m06(conn: &Connection, start: &str, end: &str) -> Result<MetricResult> {
     let mut stmt = conn.prepare("SELECT created_at, actual_close_date FROM opportunity WHERE stage='W' AND deleted_at IS NULL AND actual_close_date IS NOT NULL AND actual_close_date>=substr(?1,1,10) AND actual_close_date<=substr(?2,1,10)")?;
-    let rows = stmt.query_map(rusqlite::params![start, end], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)))?;
+    let rows = stmt.query_map(rusqlite::params![start, end], |r| {
+        Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?))
+    })?;
     let mut sum = 0i64;
     let mut n = 0i64;
     let mut dirty = 0i64;
@@ -181,14 +231,37 @@ pub fn m06(conn: &Connection, start: &str, end: &str) -> Result<MetricResult> {
         sum += days;
         n += 1;
     }
-    let value = if n == 0 { MetricValue::Dash } else { MetricValue::Number((sum as f64 / n as f64).round()) };
-    Ok(MetricResult { code: "M-06".into(), name: "平均销售周期".into(), value, unit: "天".into(), alerts: if dirty > 0 { vec![format!("排除 {dirty} 条 actual_close_date<created_at 的脏数据")] } else { vec![] }, detail: json!({"samples": n, "dirty": dirty}) })
+    let value = if n == 0 {
+        MetricValue::Dash
+    } else {
+        MetricValue::Number((sum as f64 / n as f64).round())
+    };
+    Ok(MetricResult {
+        code: "M-06".into(),
+        name: "平均销售周期".into(),
+        value,
+        unit: "天".into(),
+        alerts: if dirty > 0 {
+            vec![format!(
+                "排除 {dirty} 条 actual_close_date<created_at 的脏数据"
+            )]
+        } else {
+            vec![]
+        },
+        detail: json!({"samples": n, "dirty": dirty}),
+    })
 }
 
 /// M-07 签单额（effective/performing/completed，terminated 剔除，contract_no 去重）。
 pub fn m07(conn: &Connection, start: &str, end: &str) -> Result<MetricResult> {
     let mut stmt = conn.prepare("SELECT contract_no, amount_cents, currency FROM contract WHERE status IN ('effective','performing','completed') AND deleted_at IS NULL AND sign_date>=substr(?1,1,10) AND sign_date<=substr(?2,1,10)")?;
-    let rows = stmt.query_map(rusqlite::params![start, end], |r| Ok((r.get::<_, String>(0)?, r.get::<_, i64>(1)?, r.get::<_, String>(2)?)))?;
+    let rows = stmt.query_map(rusqlite::params![start, end], |r| {
+        Ok((
+            r.get::<_, String>(0)?,
+            r.get::<_, i64>(1)?,
+            r.get::<_, String>(2)?,
+        ))
+    })?;
     let mut seen = std::collections::HashSet::new();
     let mut total = 0.0;
     let mut missing_fx = 0i64;
@@ -202,7 +275,18 @@ pub fn m07(conn: &Connection, start: &str, end: &str) -> Result<MetricResult> {
             None => missing_fx += 1,
         }
     }
-    Ok(MetricResult { code: "M-07".into(), name: "签单额".into(), value: MetricValue::Number(total), unit: "CNY".into(), alerts: if missing_fx > 0 { vec![format!("{missing_fx} 份合同汇率缺失，单列不并入合计")] } else { vec![] }, detail: json!({"contracts": seen.len(), "missing_fx": missing_fx}) })
+    Ok(MetricResult {
+        code: "M-07".into(),
+        name: "签单额".into(),
+        value: MetricValue::Number(total),
+        unit: "CNY".into(),
+        alerts: if missing_fx > 0 {
+            vec![format!("{missing_fx} 份合同汇率缺失，单列不并入合计")]
+        } else {
+            vec![]
+        },
+        detail: json!({"contracts": seen.len(), "missing_fx": missing_fx}),
+    })
 }
 
 /// M-08 平均客单价。
@@ -213,7 +297,14 @@ pub fn m08(conn: &Connection, start: &str, end: &str) -> Result<MetricResult> {
         Some(total) if accounts > 0 => MetricValue::Number(total / accounts as f64),
         _ => MetricValue::Dash,
     };
-    Ok(MetricResult { code: "M-08".into(), name: "平均客单价".into(), value, unit: "CNY".into(), alerts: vec![], detail: json!({"accounts": accounts}) })
+    Ok(MetricResult {
+        code: "M-08".into(),
+        name: "平均客单价".into(),
+        value,
+        unit: "CNY".into(),
+        alerts: vec![],
+        detail: json!({"accounts": accounts}),
+    })
 }
 
 /// M-09 阶段停留天数中位数（偶数取均值；未结束标「进行中」）。
@@ -221,8 +312,15 @@ pub fn m09(conn: &Connection, _start: &str, _end: &str) -> Result<MetricResult> 
     let mut stmt = conn.prepare(
         "SELECT to_stage, changed_at, lag(changed_at) OVER (PARTITION BY opportunity_id ORDER BY changed_at) AS prev FROM stage_history ORDER BY opportunity_id, changed_at",
     )?;
-    let rows = stmt.query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?, r.get::<_, Option<String>>(2)?)))?;
-    let mut by_stage: std::collections::BTreeMap<String, Vec<f64>> = std::collections::BTreeMap::new();
+    let rows = stmt.query_map([], |r| {
+        Ok((
+            r.get::<_, String>(0)?,
+            r.get::<_, String>(1)?,
+            r.get::<_, Option<String>>(2)?,
+        ))
+    })?;
+    let mut by_stage: std::collections::BTreeMap<String, Vec<f64>> =
+        std::collections::BTreeMap::new();
     for row in rows {
         let (stage, changed, prev) = row?;
         let Some(prev) = prev else { continue };
@@ -237,18 +335,40 @@ pub fn m09(conn: &Connection, _start: &str, _end: &str) -> Result<MetricResult> 
     for (stage, mut list) in by_stage {
         list.sort_by(|a, b| a.partial_cmp(b).unwrap_or(std::cmp::Ordering::Equal));
         let n = list.len();
-        let median = if n % 2 == 1 { list[n / 2] } else { (list[n / 2 - 1] + list[n / 2]) / 2.0 };
+        let median = if n % 2 == 1 {
+            list[n / 2]
+        } else {
+            (list[n / 2 - 1] + list[n / 2]) / 2.0
+        };
         medians.insert(stage, json!(median));
     }
-    Ok(MetricResult { code: "M-09".into(), name: "阶段停留天数中位数".into(), value: MetricValue::Text("按阶段".into()), unit: "天".into(), alerts: vec![], detail: json!({"medians": medians, "note": "未结束阶段以 now 计算并标注进行中"}) })
+    Ok(MetricResult {
+        code: "M-09".into(),
+        name: "阶段停留天数中位数".into(),
+        value: MetricValue::Text("按阶段".into()),
+        unit: "天".into(),
+        alerts: vec![],
+        detail: json!({"medians": medians, "note": "未结束阶段以 now 计算并标注进行中"}),
+    })
 }
 
 /// M-10 跟进及时率（due_at ∈ 窗；手工取消不计分母）。
 pub fn m10(conn: &Connection, start: &str, end: &str) -> Result<MetricResult> {
     let total = num(conn, "SELECT COUNT(*) FROM task WHERE deleted_at IS NULL AND status IN ('done','expired') AND due_at>=?1 AND due_at<=?2", &[&start, &end])?;
     let ontime = num(conn, "SELECT COUNT(*) FROM task WHERE deleted_at IS NULL AND status='done' AND completed_at IS NOT NULL AND completed_at<=due_at AND due_at>=?1 AND due_at<=?2", &[&start, &end])?;
-    let value = if total == 0 { MetricValue::Dash } else { MetricValue::Number(ontime as f64 / total as f64 * 100.0) };
-    Ok(MetricResult { code: "M-10".into(), name: "跟进及时率".into(), value, unit: "%".into(), alerts: vec![], detail: json!({"ontime": ontime, "total": total, "cancelled_excluded": true}) })
+    let value = if total == 0 {
+        MetricValue::Dash
+    } else {
+        MetricValue::Number(ontime as f64 / total as f64 * 100.0)
+    };
+    Ok(MetricResult {
+        code: "M-10".into(),
+        name: "跟进及时率".into(),
+        value,
+        unit: "%".into(),
+        alerts: vec![],
+        detail: json!({"ontime": ontime, "total": total, "cancelled_excluded": true}),
+    })
 }
 
 /// M-11 客户流失率（E19 status 变更 + 窗口首日 00:00 快照；合并致 churn 不计）。
@@ -273,29 +393,49 @@ pub fn m11(conn: &Connection, start: &str, end: &str) -> Result<MetricResult> {
         ))
     })?;
     // account_id -> [(at, before, after, action, reason)]，仅保留 status 字段迁移。
-    let mut events: std::collections::HashMap<String, Vec<(String, String, String, String, Option<String>)>> =
-        std::collections::HashMap::new();
+    let mut events: std::collections::HashMap<
+        String,
+        Vec<(String, String, String, String, Option<String>)>,
+    > = std::collections::HashMap::new();
     for row in rows {
         let (entity_id, at, changes, action, reason) = row?;
         let parsed: Value = match serde_json::from_str(&changes) {
             Ok(v) => v,
             Err(_) => continue,
         };
-        let Some(arr) = parsed.as_array() else { continue };
+        let Some(arr) = parsed.as_array() else {
+            continue;
+        };
         for c in arr {
             if c.get("field").and_then(|v| v.as_str()) != Some("status") {
                 continue;
             }
-            let before = c.get("before").and_then(|v| v.as_str()).unwrap_or("").to_string();
-            let after = c.get("after").and_then(|v| v.as_str()).unwrap_or("").to_string();
-            events.entry(entity_id.clone()).or_default().push((at.clone(), before, after, action.clone(), reason.clone()));
+            let before = c
+                .get("before")
+                .and_then(|v| v.as_str())
+                .unwrap_or("")
+                .to_string();
+            let after = c
+                .get("after")
+                .and_then(|v| v.as_str())
+                .unwrap_or("")
+                .to_string();
+            events.entry(entity_id.clone()).or_default().push((
+                at.clone(),
+                before,
+                after,
+                action.clone(),
+                reason.clone(),
+            ));
         }
     }
 
     // 分母：窗口首日 00:00 时 status∈{active,customer} 的客户。
     // 初始状态取该客户第一条 status 变更的 before；无变更时当前状态即窗口前状态。
     let start_iso = crate::foundation::iso(start_dt);
-    let mut stmt = conn.prepare("SELECT id, status, created_at FROM account WHERE created_at<=?1 AND deleted_at IS NULL")?;
+    let mut stmt = conn.prepare(
+        "SELECT id, status, created_at FROM account WHERE created_at<=?1 AND deleted_at IS NULL",
+    )?;
     let accounts: Vec<(String, String, String)> = stmt
         .query_map([end], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?
         .collect::<std::result::Result<_, _>>()?;
@@ -335,7 +475,13 @@ pub fn m11(conn: &Connection, start: &str, end: &str) -> Result<MetricResult> {
             if at_dt <= start_dt || at_dt > end_dt {
                 continue;
             }
-            if action == "merge" || reason.as_deref().unwrap_or("").to_lowercase().contains("merge") {
+            if action == "merge"
+                || reason
+                    .as_deref()
+                    .unwrap_or("")
+                    .to_lowercase()
+                    .contains("merge")
+            {
                 excluded += 1;
                 continue;
             }
@@ -345,27 +491,50 @@ pub fn m11(conn: &Connection, start: &str, end: &str) -> Result<MetricResult> {
         }
     }
 
-    let value = if denom == 0 { MetricValue::Dash } else { MetricValue::Number(churned as f64 / denom as f64 * 100.0) };
+    let value = if denom == 0 {
+        MetricValue::Dash
+    } else {
+        MetricValue::Number(churned as f64 / denom as f64 * 100.0)
+    };
     Ok(MetricResult {
         code: "M-11".into(),
         name: "客户流失率".into(),
         value,
         unit: "%".into(),
-        alerts: if excluded > 0 { vec![format!("合并导致的 churned 已排除：{excluded} 条")] } else { vec![] },
+        alerts: if excluded > 0 {
+            vec![format!("合并导致的 churned 已排除：{excluded} 条")]
+        } else {
+            vec![]
+        },
         detail: json!({"initial_active": denom, "churned_in_window": churned, "excluded_merged_churns": excluded, "snapshot_at": start_iso}),
     })
 }
 
 /// M-12 数据完整率（必填业务字段 + ≥1 联系方式；掩码不影响判定）。
 pub fn m12(conn: &Connection) -> Result<MetricResult> {
-    let total = num(conn, "SELECT COUNT(*) FROM account WHERE deleted_at IS NULL AND status<>'merged'", [])?;
+    let total = num(
+        conn,
+        "SELECT COUNT(*) FROM account WHERE deleted_at IS NULL AND status<>'merged'",
+        [],
+    )?;
     let complete = num(
         conn,
         "SELECT COUNT(*) FROM account a WHERE a.deleted_at IS NULL AND a.status<>'merged' AND length(a.name)>0 AND length(a.industry)>0 AND a.owner_id IS NOT NULL AND EXISTS (SELECT 1 FROM contact c WHERE c.account_id=a.id AND c.deleted_at IS NULL AND (c.mobile IS NOT NULL OR c.email IS NOT NULL))",
         [],
     )?;
-    let value = if total == 0 { MetricValue::Dash } else { MetricValue::Number(complete as f64 / total as f64 * 100.0) };
-    Ok(MetricResult { code: "M-12".into(), name: "数据完整率".into(), value, unit: "%".into(), alerts: vec![], detail: json!({"complete": complete, "total": total}) })
+    let value = if total == 0 {
+        MetricValue::Dash
+    } else {
+        MetricValue::Number(complete as f64 / total as f64 * 100.0)
+    };
+    Ok(MetricResult {
+        code: "M-12".into(),
+        name: "数据完整率".into(),
+        value,
+        unit: "%".into(),
+        alerts: vec![],
+        detail: json!({"complete": complete, "total": total}),
+    })
 }
 
 pub fn compute_all(conn: &Connection, start: &str, end: &str) -> Result<Vec<MetricResult>> {
@@ -403,11 +572,24 @@ struct CacheEntry {
 impl MetricsCache {
     pub const DEFAULT_TTL_SECS: i64 = 300;
 
-    pub fn get_or_compute(&mut self, conn: &Connection, start: &str, end: &str, now_secs: i64) -> Result<Vec<MetricResult>> {
+    pub fn get_or_compute(
+        &mut self,
+        conn: &Connection,
+        start: &str,
+        end: &str,
+        now_secs: i64,
+    ) -> Result<Vec<MetricResult>> {
         self.get_or_compute_ttl(conn, start, end, now_secs, Self::DEFAULT_TTL_SECS)
     }
 
-    pub fn get_or_compute_ttl(&mut self, conn: &Connection, start: &str, end: &str, now_secs: i64, ttl_secs: i64) -> Result<Vec<MetricResult>> {
+    pub fn get_or_compute_ttl(
+        &mut self,
+        conn: &Connection,
+        start: &str,
+        end: &str,
+        now_secs: i64,
+        ttl_secs: i64,
+    ) -> Result<Vec<MetricResult>> {
         window_ok(start, end)?;
         let epoch = crate::store::cache_epoch(conn, "metrics")?;
         if let Some(e) = &self.entry {
@@ -441,9 +623,17 @@ pub fn chart_data(conn: &Connection, code: &str, start: &str, end: &str) -> Resu
         "C-01" => {
             let mut stmt = conn.prepare("SELECT stage, currency, COUNT(*), COALESCE(SUM(amount_cents),0) FROM opportunity WHERE deleted_at IS NULL GROUP BY stage, currency")?;
             let rows = stmt
-                .query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?, r.get::<_, i64>(2)?, r.get::<_, i64>(3)?)))?
+                .query_map([], |r| {
+                    Ok((
+                        r.get::<_, String>(0)?,
+                        r.get::<_, String>(1)?,
+                        r.get::<_, i64>(2)?,
+                        r.get::<_, i64>(3)?,
+                    ))
+                })?
                 .collect::<std::result::Result<Vec<_>, _>>()?;
-            let mut map: std::collections::BTreeMap<String, (i64, f64)> = std::collections::BTreeMap::new();
+            let mut map: std::collections::BTreeMap<String, (i64, f64)> =
+                std::collections::BTreeMap::new();
             let mut missing_fx = 0i64;
             for (stage, currency, n, cents) in rows {
                 let e = map.entry(stage).or_insert((0, 0.0));
@@ -464,8 +654,15 @@ pub fn chart_data(conn: &Connection, code: &str, start: &str, end: &str) -> Resu
             let mut stmt = conn.prepare(
                 "SELECT to_stage, changed_at, lag(changed_at) OVER (PARTITION BY opportunity_id ORDER BY changed_at) AS prev FROM stage_history",
             )?;
-            let rows = stmt.query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?, r.get::<_, Option<String>>(2)?)))?;
-            let mut by_stage: std::collections::BTreeMap<String, Vec<f64>> = std::collections::BTreeMap::new();
+            let rows = stmt.query_map([], |r| {
+                Ok((
+                    r.get::<_, String>(0)?,
+                    r.get::<_, String>(1)?,
+                    r.get::<_, Option<String>>(2)?,
+                ))
+            })?;
+            let mut by_stage: std::collections::BTreeMap<String, Vec<f64>> =
+                std::collections::BTreeMap::new();
             for row in rows {
                 let (stage, changed, prev) = row?;
                 let Some(prev) = prev else { continue };
@@ -476,12 +673,19 @@ pub fn chart_data(conn: &Connection, code: &str, start: &str, end: &str) -> Resu
                     by_stage.entry(stage).or_default().push(days);
                 }
             }
-            let mut ongoing: std::collections::BTreeMap<String, (i64, Vec<f64>)> = std::collections::BTreeMap::new();
+            let mut ongoing: std::collections::BTreeMap<String, (i64, Vec<f64>)> =
+                std::collections::BTreeMap::new();
             let mut stmt = conn.prepare(
                 "SELECT stage, COUNT(*), julianday(?1) - julianday(stage_entered_at) FROM opportunity
                  WHERE deleted_at IS NULL AND stage IN ('S0','S1','S2','S3') AND stage_entered_at IS NOT NULL GROUP BY stage",
             )?;
-            let rows = stmt.query_map([end], |r| Ok((r.get::<_, String>(0)?, r.get::<_, i64>(1)?, r.get::<_, Option<f64>>(2)?)))?;
+            let rows = stmt.query_map([end], |r| {
+                Ok((
+                    r.get::<_, String>(0)?,
+                    r.get::<_, i64>(1)?,
+                    r.get::<_, Option<f64>>(2)?,
+                ))
+            })?;
             for row in rows {
                 let (stage, count, days) = row?;
                 let e = ongoing.entry(stage).or_insert((0, Vec::new()));
@@ -498,7 +702,8 @@ pub fn chart_data(conn: &Connection, code: &str, start: &str, end: &str) -> Resu
                 .into_iter()
                 .map(|stage| {
                     let mut samples = by_stage.remove(&stage).unwrap_or_default();
-                    let (ongoing_count, ongoing_days) = ongoing.remove(&stage).unwrap_or((0, Vec::new()));
+                    let (ongoing_count, ongoing_days) =
+                        ongoing.remove(&stage).unwrap_or((0, Vec::new()));
                     samples.extend(ongoing_days);
                     let (min, q1, median, q3, max) = box_stats(&samples);
                     json!({
@@ -523,9 +728,17 @@ pub fn chart_data(conn: &Connection, code: &str, start: &str, end: &str) -> Resu
                  FROM opportunity WHERE deleted_at IS NULL AND stage IN ('W','L') GROUP BY 1, currency",
             )?;
             let rows = stmt
-                .query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?, r.get::<_, i64>(2)?, r.get::<_, i64>(3)?)))?
+                .query_map([], |r| {
+                    Ok((
+                        r.get::<_, String>(0)?,
+                        r.get::<_, String>(1)?,
+                        r.get::<_, i64>(2)?,
+                        r.get::<_, i64>(3)?,
+                    ))
+                })?
                 .collect::<std::result::Result<Vec<_>, _>>()?;
-            let mut map: std::collections::BTreeMap<String, (i64, f64)> = std::collections::BTreeMap::new();
+            let mut map: std::collections::BTreeMap<String, (i64, f64)> =
+                std::collections::BTreeMap::new();
             for (reason, currency, n, cents) in rows {
                 let e = map.entry(reason).or_insert((0, 0.0));
                 e.0 += n;
@@ -541,7 +754,16 @@ pub fn chart_data(conn: &Connection, code: &str, start: &str, end: &str) -> Resu
         }
         // C-04/C-05 日趋势：新增客户数 / 去重活跃客户数。
         "C-04" | "C-05" => {
-            let rows = daily_series(conn, if code == "C-04" { "account" } else { "activity" }, start, end)?;
+            let rows = daily_series(
+                conn,
+                if code == "C-04" {
+                    "account"
+                } else {
+                    "activity"
+                },
+                start,
+                end,
+            )?;
             json!({"code": code, "series": rows})
         }
         // C-06 销售业绩 Top 10：owner × 签单额（M-07 口径）。
@@ -554,9 +776,17 @@ pub fn chart_data(conn: &Connection, code: &str, start: &str, end: &str) -> Resu
                  GROUP BY a.owner_id, c.currency",
             )?;
             let rows = stmt
-                .query_map(rusqlite::params![start, end], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?, r.get::<_, i64>(2)?, r.get::<_, i64>(3)?)))?
+                .query_map(rusqlite::params![start, end], |r| {
+                    Ok((
+                        r.get::<_, String>(0)?,
+                        r.get::<_, String>(1)?,
+                        r.get::<_, i64>(2)?,
+                        r.get::<_, i64>(3)?,
+                    ))
+                })?
                 .collect::<std::result::Result<Vec<_>, _>>()?;
-            let mut map: std::collections::HashMap<String, (i64, f64)> = std::collections::HashMap::new();
+            let mut map: std::collections::HashMap<String, (i64, f64)> =
+                std::collections::HashMap::new();
             for (owner, currency, n, cents) in rows {
                 let e = map.entry(owner).or_insert((0, 0.0));
                 e.0 += n;
@@ -564,7 +794,10 @@ pub fn chart_data(conn: &Connection, code: &str, start: &str, end: &str) -> Resu
                     e.1 += cents as f64 / 100.0 * rate;
                 }
             }
-            let mut series: Vec<(String, i64, f64)> = map.into_iter().map(|(owner, (n, amount))| (owner, n, amount)).collect();
+            let mut series: Vec<(String, i64, f64)> = map
+                .into_iter()
+                .map(|(owner, (n, amount))| (owner, n, amount))
+                .collect();
             series.sort_by(|a, b| b.2.partial_cmp(&a.2).unwrap_or(std::cmp::Ordering::Equal));
             series.truncate(10);
             let series: Vec<Value> = series
@@ -583,7 +816,13 @@ pub fn chart_data(conn: &Connection, code: &str, start: &str, end: &str) -> Resu
                  GROUP BY 1 ORDER BY 1",
             )?;
             let rows = stmt
-                .query_map(rusqlite::params![start, end], |r| Ok((r.get::<_, String>(0)?, r.get::<_, i64>(1)?, r.get::<_, i64>(2)?)))?
+                .query_map(rusqlite::params![start, end], |r| {
+                    Ok((
+                        r.get::<_, String>(0)?,
+                        r.get::<_, i64>(1)?,
+                        r.get::<_, i64>(2)?,
+                    ))
+                })?
                 .collect::<std::result::Result<Vec<_>, _>>()?;
             let series: Vec<Value> = rows
                 .into_iter()
@@ -598,22 +837,33 @@ pub fn chart_data(conn: &Connection, code: &str, start: &str, end: &str) -> Resu
         "C-08" => {
             let mut stmt = conn.prepare("SELECT level, COUNT(*) FROM account WHERE deleted_at IS NULL GROUP BY level ORDER BY level")?;
             let rows = stmt
-                .query_map([], |r| Ok(json!({"level": r.get::<_, String>(0)?, "count": r.get::<_, i64>(1)?})))?
+                .query_map([], |r| {
+                    Ok(json!({"level": r.get::<_, String>(0)?, "count": r.get::<_, i64>(1)?}))
+                })?
                 .collect::<std::result::Result<Vec<_>, _>>()?;
             json!({"code": code, "series": rows})
         }
         // C-09 行业分布：客户数 + 该行业签单额。
         "C-09" => {
             let mut stmt = conn.prepare("SELECT industry, COUNT(*) FROM account WHERE deleted_at IS NULL GROUP BY industry ORDER BY 2 DESC")?;
-            let rows = stmt.query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, i64>(1)?)))?.collect::<std::result::Result<Vec<_>, _>>()?;
-            let mut amount: std::collections::HashMap<String, f64> = std::collections::HashMap::new();
+            let rows = stmt
+                .query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, i64>(1)?)))?
+                .collect::<std::result::Result<Vec<_>, _>>()?;
+            let mut amount: std::collections::HashMap<String, f64> =
+                std::collections::HashMap::new();
             let mut stmt = conn.prepare(
                 "SELECT a.industry, c.currency, COALESCE(SUM(c.amount_cents),0) FROM contract c JOIN account a ON a.id=c.account_id
                  WHERE c.deleted_at IS NULL AND c.status IN ('effective','performing','completed')
                  AND c.sign_date>=substr(?1,1,10) AND c.sign_date<=substr(?2,1,10) AND a.deleted_at IS NULL GROUP BY a.industry, c.currency",
             )?;
             let contracts = stmt
-                .query_map(rusqlite::params![start, end], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?, r.get::<_, i64>(2)?)))?
+                .query_map(rusqlite::params![start, end], |r| {
+                    Ok((
+                        r.get::<_, String>(0)?,
+                        r.get::<_, String>(1)?,
+                        r.get::<_, i64>(2)?,
+                    ))
+                })?
                 .collect::<std::result::Result<Vec<_>, _>>()?;
             for (industry, currency, cents) in contracts {
                 if let Some(rate) = fx_to_cny(conn, &currency, end)? {
@@ -642,7 +892,11 @@ pub fn chart_data(conn: &Connection, code: &str, start: &str, end: &str) -> Resu
                 "SELECT COUNT(*) FROM opportunity WHERE deleted_at IS NULL AND probability IS NOT NULL AND (probability<0 OR probability>100)",
                 [],
             )?;
-            let merged_sources = num(conn, "SELECT COUNT(*) FROM account WHERE deleted_at IS NULL AND status='merged'", [])?;
+            let merged_sources = num(
+                conn,
+                "SELECT COUNT(*) FROM account WHERE deleted_at IS NULL AND status='merged'",
+                [],
+            )?;
             let series = json!([
                 {"label": "数据完整率", "value": completeness.value, "unit": "%"},
                 {"label": "重复候选组", "value": duplicate_groups, "unit": "组"},
@@ -680,7 +934,13 @@ fn box_stats(samples: &[f64]) -> (f64, f64, f64, f64, f64) {
     }
     let mut list = samples.to_vec();
     list.sort_by(|a, b| a.partial_cmp(b).unwrap_or(std::cmp::Ordering::Equal));
-    (list[0], percentile(&list, 0.25), percentile(&list, 0.5), percentile(&list, 0.75), list[list.len() - 1])
+    (
+        list[0],
+        percentile(&list, 0.25),
+        percentile(&list, 0.5),
+        percentile(&list, 0.75),
+        list[list.len() - 1],
+    )
 }
 
 fn daily_series(conn: &Connection, table: &str, start: &str, end: &str) -> Result<Vec<Value>> {
@@ -690,7 +950,9 @@ fn daily_series(conn: &Connection, table: &str, start: &str, end: &str) -> Resul
     };
     let mut stmt = conn.prepare(sql)?;
     let rows = stmt
-        .query_map(rusqlite::params![start, end], |r| Ok(json!({"date": r.get::<_, String>(0)?, "value": r.get::<_, i64>(1)?})))?
+        .query_map(rusqlite::params![start, end], |r| {
+            Ok(json!({"date": r.get::<_, String>(0)?, "value": r.get::<_, i64>(1)?}))
+        })?
         .collect::<std::result::Result<Vec<_>, _>>()?;
     Ok(rows)
 }

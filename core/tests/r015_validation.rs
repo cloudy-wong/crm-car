@@ -10,12 +10,22 @@ fn test_r015_owner_must_be_active() {
     let now = fx.now.clone();
     let admin = fx.admin.clone();
     let disabled = fx.rep.clone();
-    fx.db.conn().execute("UPDATE user SET status='disabled' WHERE id=?1", [disabled.user_id.as_str()]).unwrap();
+    fx.db
+        .conn()
+        .execute(
+            "UPDATE user SET status='disabled' WHERE id=?1",
+            [disabled.user_id.as_str()],
+        )
+        .unwrap();
     let err = store::create_account(
         &mut fx.db,
         &admin,
         &now,
-        NewAccount { name: "停用负责人客户".into(), owner_id: Some(disabled.user_id.clone()), ..Default::default() },
+        NewAccount {
+            name: "停用负责人客户".into(),
+            owner_id: Some(disabled.user_id.clone()),
+            ..Default::default()
+        },
     )
     .unwrap_err();
     assert!(err.message.contains("active"), "{}", err.message);
@@ -29,7 +39,11 @@ fn test_r015_single_primary_contact() {
     let account = insert_account(&mut fx, &admin, "主联系人客户", AccountStatus::Active).unwrap();
     add_contact(&mut fx, &account.id, "主联系人甲", true).unwrap();
     let err = add_contact(&mut fx, &account.id, "主联系人乙", true).unwrap_err();
-    assert!(err.to_string().contains("UNIQUE") || err.to_string().contains("constraint"), "{}", err);
+    assert!(
+        err.to_string().contains("UNIQUE") || err.to_string().contains("constraint"),
+        "{}",
+        err
+    );
     add_contact(&mut fx, &account.id, "普通联系人", false).unwrap();
 }
 
@@ -88,7 +102,17 @@ fn test_r015_opportunity_amount_rules() {
         &mut fx.db,
         &rep,
         &now,
-        NewOpportunity { name: "负金额商机".into(), account_id: account.id.clone(), amount_cents: -1, currency: Currency::CNY, probability: None, expected_close_date: Some("2026-07-01".into()), owner_id: None, competitor: None, source: None },
+        NewOpportunity {
+            name: "负金额商机".into(),
+            account_id: account.id.clone(),
+            amount_cents: -1,
+            currency: Currency::CNY,
+            probability: None,
+            expected_close_date: Some("2026-07-01".into()),
+            owner_id: None,
+            competitor: None,
+            source: None,
+        },
     )
     .unwrap_err();
     assert!(err.message.contains("不得为负"), "{}", err.message);
@@ -115,7 +139,13 @@ fn test_r015_sign_date_limit() {
             start_date: Some("2028-01-01".into()),
             end_date: Some("2029-01-01".into()),
             payment_terms: Some("一次性".into()),
-            lines: vec![ContractLineInput { product_id: None, item_name: "服务".into(), qty_milli: 1000, unit_price_cents: 10000, discount_bp: 0 }],
+            lines: vec![ContractLineInput {
+                product_id: None,
+                item_name: "服务".into(),
+                qty_milli: 1000,
+                unit_price_cents: 10000,
+                discount_bp: 0,
+            }],
         },
     )
     .unwrap_err();
@@ -147,14 +177,25 @@ fn test_r015_custom_value_column() {
     )
     .unwrap();
     let account = insert_account(&mut fx, &admin, "自定义值客户", AccountStatus::Active).unwrap();
-    store::set_custom_value(&mut fx.db, &admin, &now, &text_def.id, &account.id, serde_json::json!("hello")).unwrap();
+    store::set_custom_value(
+        &mut fx.db,
+        &admin,
+        &now,
+        &text_def.id,
+        &account.id,
+        serde_json::json!("hello"),
+    )
+    .unwrap();
     let (t, n, d, b): (Option<String>, Option<i64>, Option<String>, Option<i64>) = fx
         .db
         .conn()
         .query_row("SELECT value_text, value_num, value_date, value_bool FROM custom_field_value WHERE field_def_id=?1 AND entity_id=?2", params![text_def.id.as_str(), account.id.as_str()], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)))
         .unwrap();
     assert_eq!(t.as_deref(), Some("hello"));
-    assert!(n.is_none() && d.is_none() && b.is_none(), "只能写对应的 value_* 列");
+    assert!(
+        n.is_none() && d.is_none() && b.is_none(),
+        "只能写对应的 value_* 列"
+    );
 
     let err = fx
         .db
@@ -164,5 +205,8 @@ fn test_r015_custom_value_column() {
             params![crm_core::Id::new().as_str(), text_def.id.as_str(), account.id.as_str()],
         )
         .unwrap_err();
-    assert!(err.to_string().contains("custom_field_value"), "DB 触发器应拒绝多列写入：{err}");
+    assert!(
+        err.to_string().contains("custom_field_value"),
+        "DB 触发器应拒绝多列写入：{err}"
+    );
 }

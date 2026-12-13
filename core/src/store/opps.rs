@@ -40,7 +40,9 @@ pub fn map_opportunity(row: &rusqlite::Row<'_>) -> rusqlite::Result<Opportunity>
 
 pub fn get_opportunity(conn: &Connection, id: &Id) -> Result<Opportunity> {
     let sql = format!("SELECT {OPP_COLS} FROM opportunity WHERE id=?1 AND deleted_at IS NULL");
-    conn.query_row(&sql, [id.as_str()], map_opportunity).optional()?.ok_or_else(|| AppError::not_found(format!("商机不存在：{id}")))
+    conn.query_row(&sql, [id.as_str()], map_opportunity)
+        .optional()?
+        .ok_or_else(|| AppError::not_found(format!("商机不存在：{id}")))
 }
 
 pub fn list_opportunities(conn: &Connection, account_id: Option<&Id>) -> Result<Vec<Opportunity>> {
@@ -52,36 +54,66 @@ pub fn list_opportunities(conn: &Connection, account_id: Option<&Id>) -> Result<
 
 fn next_opp_code(conn: &Connection, now: &str) -> Result<String> {
     let day = &now[0..10].replace('-', "");
-    let base: i64 = conn.query_row("SELECT COUNT(*) FROM opportunity WHERE code LIKE ?1", [format!("OPP-{day}-%")], |r| r.get(0))?;
+    let base: i64 = conn.query_row(
+        "SELECT COUNT(*) FROM opportunity WHERE code LIKE ?1",
+        [format!("OPP-{day}-%")],
+        |r| r.get(0),
+    )?;
     Ok(format!("OPP-{day}-{:04}", base + 1))
 }
 
-pub fn create_opportunity(db: &mut Db, actor: &Actor, now: &str, input: NewOpportunity) -> Result<Opportunity> {
+pub fn create_opportunity(
+    db: &mut Db,
+    actor: &Actor,
+    now: &str,
+    input: NewOpportunity,
+) -> Result<Opportunity> {
     create_opportunity_with_id(db, actor, now, input, None)
 }
 
 /// 同步离线创建：保留客户端 ULID 主键，其余守卫与在线创建完全一致。
-pub fn create_opportunity_with_id(db: &mut Db, actor: &Actor, now: &str, input: NewOpportunity, client_id: Option<Id>) -> Result<Opportunity> {
-    rules::validate_opportunity_fields(input.amount_cents, input.probability, input.expected_close_date.as_deref())?;
+pub fn create_opportunity_with_id(
+    db: &mut Db,
+    actor: &Actor,
+    now: &str,
+    input: NewOpportunity,
+    client_id: Option<Id>,
+) -> Result<Opportunity> {
+    rules::validate_opportunity_fields(
+        input.amount_cents,
+        input.probability,
+        input.expected_close_date.as_deref(),
+    )?;
     let account = get_account(db.conn(), &input.account_id)?;
     if account.status == AccountStatus::Merged {
         return Err(AppError::validation("不能给 merged 客户新建商机"));
     }
-    let owner = input.owner_id.clone().unwrap_or_else(|| actor.user_id.clone());
+    let owner = input
+        .owner_id
+        .clone()
+        .unwrap_or_else(|| actor.user_id.clone());
     ensure_active_owner(db.conn(), &owner)?;
     can_assign_owner(db.conn(), actor, &owner)?;
     let team_id = load_user(db.conn(), &owner)?.team_id;
     let stage = OppStage::S0;
     let code = next_opp_code(db.conn(), now)?;
     let id = client_id.unwrap_or_else(Id::new);
-    let expected = input.expected_close_date.clone().unwrap_or_else(|| month_end(now));
-    let probability = input.probability.unwrap_or_else(|| rules::stage_weight(stage));
+    let expected = input
+        .expected_close_date
+        .clone()
+        .unwrap_or_else(|| month_end(now));
+    let probability = input
+        .probability
+        .unwrap_or_else(|| rules::stage_weight(stage));
     let account_path = team_path(db.conn(), &account.team_id)?;
     write(
         db,
         WriteCtx::new(actor, "M2", AuditAction::Create, "opportunity", id.as_str())
             .at(now)
-            .changes(changes_json(vec![("stage", Value::Null, json!("S0")), ("amount", Value::Null, json!(input.amount_cents))])),
+            .changes(changes_json(vec![
+                ("stage", Value::Null, json!("S0")),
+                ("amount", Value::Null, json!(input.amount_cents)),
+            ])),
         'C',
         None,
         |tx| {
@@ -94,9 +126,29 @@ pub fn create_opportunity_with_id(db: &mut Db, actor: &Actor, now: &str, input: 
                     now, rules::stage_weight(stage), now, actor.user_id.as_str(), actor.device_id
                 ],
             )?;
-            insert_stage_history(tx, &id, None, stage, input.amount_cents, probability, None, actor, now)?;
+            insert_stage_history(
+                tx,
+                &id,
+                None,
+                stage,
+                input.amount_cents,
+                probability,
+                None,
+                actor,
+                now,
+            )?;
             let payload = row_to_json(tx, "opportunity", id.as_str())?.unwrap_or(json!({}));
-            append_change(tx, "opportunity", id.as_str(), ChangeOp::Upsert, 1, &payload, None, &actor.device_id, now)?;
+            append_change(
+                tx,
+                "opportunity",
+                id.as_str(),
+                ChangeOp::Upsert,
+                1,
+                &payload,
+                None,
+                &actor.device_id,
+                now,
+            )?;
             Ok(())
         },
     )?;
@@ -106,15 +158,30 @@ pub fn create_opportunity_with_id(db: &mut Db, actor: &Actor, now: &str, input: 
 
 fn month_end(now: &str) -> String {
     use chrono::{Datelike, NaiveDate};
-    let d = NaiveDate::parse_from_str(&now[0..10], "%Y-%m-%d").unwrap_or_else(|_| NaiveDate::from_ymd_opt(2026, 1, 1).unwrap());
+    let d = NaiveDate::parse_from_str(&now[0..10], "%Y-%m-%d")
+        .unwrap_or_else(|_| NaiveDate::from_ymd_opt(2026, 1, 1).unwrap());
     let (y, m) = (d.year(), d.month());
-    let next = if m == 12 { NaiveDate::from_ymd_opt(y + 1, 1, 1) } else { NaiveDate::from_ymd_opt(y, m + 1, 1) };
+    let next = if m == 12 {
+        NaiveDate::from_ymd_opt(y + 1, 1, 1)
+    } else {
+        NaiveDate::from_ymd_opt(y, m + 1, 1)
+    };
     let end = next.and_then(|n| n.pred_opt()).unwrap_or(d);
     end.format("%Y-%m-%d").to_string()
 }
 
 #[allow(clippy::too_many_arguments)]
-fn insert_stage_history(tx: &rusqlite::Transaction<'_>, opp: &Id, from: Option<OppStage>, to: OppStage, amount_cents: i64, probability: i32, reason: Option<&str>, actor: &Actor, now: &str) -> Result<()> {
+fn insert_stage_history(
+    tx: &rusqlite::Transaction<'_>,
+    opp: &Id,
+    from: Option<OppStage>,
+    to: OppStage,
+    amount_cents: i64,
+    probability: i32,
+    reason: Option<&str>,
+    actor: &Actor,
+    now: &str,
+) -> Result<()> {
     tx.execute(
         "INSERT INTO stage_history (id, opportunity_id, from_stage, to_stage, amount_cents, probability_at_change, reason, changed_by, changed_at)
          VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9)",
@@ -130,17 +197,27 @@ pub struct OpportunityTransition {
     pub waiver_amount: bool,
 }
 
-pub fn transition_opportunity(db: &mut Db, actor: &Actor, now: &str, id: &Id, input: OpportunityTransition) -> Result<Opportunity> {
+pub fn transition_opportunity(
+    db: &mut Db,
+    actor: &Actor,
+    now: &str,
+    id: &Id,
+    input: OpportunityTransition,
+) -> Result<Opportunity> {
     let opp = get_opportunity(db.conn(), id)?;
     let path = team_path(db.conn(), &opp.team_id)?;
     if rules::is_terminal_opp(opp.stage) {
-        return Err(AppError::validation("已进入 W/L 的商机不能用普通迁移，撤销请用 undo_win"));
+        return Err(AppError::validation(
+            "已进入 W/L 的商机不能用普通迁移，撤销请用 undo_win",
+        ));
     }
     if input.waiver_amount && !actor.is_admin() {
         return Err(AppError::denied("金额校验豁免仅 admin"));
     }
     if input.waiver_amount && input.reason.as_deref().unwrap_or("").trim().is_empty() {
-        return Err(AppError::validation("admin 豁免 amount 校验必须填写 reason"));
+        return Err(AppError::validation(
+            "admin 豁免 amount 校验必须填写 reason",
+        ));
     }
     let guard = rules::OppGuard {
         amount_cents: opp.amount_cents,
@@ -153,22 +230,47 @@ pub fn transition_opportunity(db: &mut Db, actor: &Actor, now: &str, id: &Id, in
     rules::validate_opportunity_transition(opp.stage, input.to, &guard)?;
 
     let new_probability = rules::default_probability(input.to, None).0;
-    let close_date = if input.to == OppStage::W { Some(date_from_dt(crate::foundation::parse_iso(now)?)) } else { None };
-    let reason_for_history = input.reason.clone().or(input.win_loss_reason.clone()).or_else(|| if input.to == OppStage::W { Some("未填写".into()) } else { None });
+    let close_date = if input.to == OppStage::W {
+        Some(date_from_dt(crate::foundation::parse_iso(now)?))
+    } else {
+        None
+    };
+    let reason_for_history = input
+        .reason
+        .clone()
+        .or(input.win_loss_reason.clone())
+        .or_else(|| {
+            if input.to == OppStage::W {
+                Some("未填写".into())
+            } else {
+                None
+            }
+        });
     let status_before = opp.stage.as_str().to_string();
     write(
         db,
         WriteCtx::new(actor, "M2", AuditAction::Update, "opportunity", id.as_str())
             .at(now)
             .reason(input.reason.clone())
-            .changes(changes_json(vec![("stage", json!(status_before), json!(input.to.as_str()))])),
+            .changes(changes_json(vec![(
+                "stage",
+                json!(status_before),
+                json!(input.to.as_str()),
+            )])),
         'U',
-        Some(ScopeRecord { owner_id: &opp.owner_id, team_path: &path }),
+        Some(ScopeRecord {
+            owner_id: &opp.owner_id,
+            team_path: &path,
+        }),
         |tx| {
             let wl = if input.to == OppStage::L {
-                Some(rules::win_loss_reason_or_default(input.win_loss_reason.clone()))
+                Some(rules::win_loss_reason_or_default(
+                    input.win_loss_reason.clone(),
+                ))
             } else if input.to == OppStage::W {
-                Some(rules::win_loss_reason_or_default(input.win_loss_reason.clone()))
+                Some(rules::win_loss_reason_or_default(
+                    input.win_loss_reason.clone(),
+                ))
             } else {
                 opp.win_loss_reason.clone()
             };
@@ -176,17 +278,46 @@ pub fn transition_opportunity(db: &mut Db, actor: &Actor, now: &str, id: &Id, in
                 "UPDATE opportunity SET stage=?2, probability=?3, actual_close_date=?4, win_loss_reason=?5, stage_entered_at=?6, stage_weight=?7, is_stale=0, updated_at=?6, updated_by=?8, row_version=row_version+1 WHERE id=?1",
                 params![id.as_str(), input.to.as_str(), new_probability, close_date, wl, now, rules::stage_weight(input.to), actor.user_id.as_str()],
             )?;
-            insert_stage_history(tx, id, Some(opp.stage), input.to, opp.amount_cents, new_probability, reason_for_history.as_deref(), actor, now)?;
+            insert_stage_history(
+                tx,
+                id,
+                Some(opp.stage),
+                input.to,
+                opp.amount_cents,
+                new_probability,
+                reason_for_history.as_deref(),
+                actor,
+                now,
+            )?;
             let payload = row_to_json(tx, "opportunity", id.as_str())?.unwrap_or(json!({}));
-            let rv = payload.get("row_version").and_then(|v| v.as_i64()).unwrap_or(1);
-            append_change(tx, "opportunity", id.as_str(), ChangeOp::Upsert, rv, &payload, None, &actor.device_id, now)?;
+            let rv = payload
+                .get("row_version")
+                .and_then(|v| v.as_i64())
+                .unwrap_or(1);
+            append_change(
+                tx,
+                "opportunity",
+                id.as_str(),
+                ChangeOp::Upsert,
+                rv,
+                &payload,
+                None,
+                &actor.device_id,
+                now,
+            )?;
             Ok(())
         },
     )?;
     get_opportunity(db.conn(), id)
 }
 
-pub fn undo_win(db: &mut Db, actor: &Actor, now: &str, id: &Id, reason: Option<String>) -> Result<Opportunity> {
+pub fn undo_win(
+    db: &mut Db,
+    actor: &Actor,
+    now: &str,
+    id: &Id,
+    reason: Option<String>,
+) -> Result<Opportunity> {
     let opp = get_opportunity(db.conn(), id)?;
     if opp.stage != OppStage::W && opp.stage != OppStage::L {
         return Err(AppError::validation("只有 W/L 商机可以撤销"));
@@ -201,15 +332,32 @@ pub fn undo_win(db: &mut Db, actor: &Actor, now: &str, id: &Id, reason: Option<S
         WriteCtx::new(actor, "M2", AuditAction::Update, "opportunity", id.as_str())
             .at(now)
             .reason(reason.clone())
-            .changes(changes_json(vec![("stage", json!(opp.stage.as_str()), json!("S3"))])),
+            .changes(changes_json(vec![(
+                "stage",
+                json!(opp.stage.as_str()),
+                json!("S3"),
+            )])),
         'U',
-        Some(ScopeRecord { owner_id: &opp.owner_id, team_path: &path }),
+        Some(ScopeRecord {
+            owner_id: &opp.owner_id,
+            team_path: &path,
+        }),
         |tx| {
             tx.execute(
                 "UPDATE opportunity SET stage='S3', actual_close_date=NULL, probability=75, stage_entered_at=?2, stage_weight=75, is_stale=0, updated_at=?2, updated_by=?3, row_version=row_version+1 WHERE id=?1",
                 params![id.as_str(), now, actor.user_id.as_str()],
             )?;
-            insert_stage_history(tx, id, Some(opp.stage), OppStage::S3, opp.amount_cents, 75, reason.as_deref().or(Some("撤销赢单")), actor, now)?;
+            insert_stage_history(
+                tx,
+                id,
+                Some(opp.stage),
+                OppStage::S3,
+                opp.amount_cents,
+                75,
+                reason.as_deref().or(Some("撤销赢单")),
+                actor,
+                now,
+            )?;
             Ok(())
         },
     )?;
@@ -220,19 +368,34 @@ pub fn undo_win(db: &mut Db, actor: &Actor, now: &str, id: &Id, reason: Option<S
 ///
 /// 任务用 `rule_key=stale:{opp_id}:{stage}` + `INSERT OR IGNORE` 幂等；返回 1 表示
 /// 本次确实插入了任务，0 表示同阶段任务已存在。策略阈值由 `followup` 决定，本函数只落库。
-pub fn mark_stale_and_create_task(db: &mut Db, actor: &Actor, now: &str, opp: &Opportunity, rule_key: &str) -> Result<usize> {
+pub fn mark_stale_and_create_task(
+    db: &mut Db,
+    actor: &Actor,
+    now: &str,
+    opp: &Opportunity,
+    rule_key: &str,
+) -> Result<usize> {
     let path = team_path(db.conn(), &opp.team_id)?;
     let task_id = Id::new();
     let due_at = add_days(now, 3)?;
     let title = format!("商机停滞跟进：{}", opp.name);
     write(
         db,
-        WriteCtx::new(actor, "M2", AuditAction::Update, "opportunity", opp.id.as_str())
-            .at(now)
-            .reason(Some(format!("system:BR-04 {rule_key}")))
-            .changes(changes_json(vec![("is_stale", json!(false), json!(true))])),
+        WriteCtx::new(
+            actor,
+            "M2",
+            AuditAction::Update,
+            "opportunity",
+            opp.id.as_str(),
+        )
+        .at(now)
+        .reason(Some(format!("system:BR-04 {rule_key}")))
+        .changes(changes_json(vec![("is_stale", json!(false), json!(true))])),
         'U',
-        Some(ScopeRecord { owner_id: &opp.owner_id, team_path: &path }),
+        Some(ScopeRecord {
+            owner_id: &opp.owner_id,
+            team_path: &path,
+        }),
         |tx| {
             tx.execute(
                 "UPDATE opportunity SET is_stale=1, updated_at=?2, updated_by=?3, row_version=row_version+1 WHERE id=?1",
@@ -256,12 +419,35 @@ pub fn mark_stale_and_create_task(db: &mut Db, actor: &Actor, now: &str, opp: &O
             )?;
             if inserted > 0 {
                 let task_payload = row_to_json(tx, "task", task_id.as_str())?.unwrap_or(json!({}));
-                append_change(tx, "task", task_id.as_str(), ChangeOp::Upsert, 1, &task_payload, None, &actor.device_id, now)?;
+                append_change(
+                    tx,
+                    "task",
+                    task_id.as_str(),
+                    ChangeOp::Upsert,
+                    1,
+                    &task_payload,
+                    None,
+                    &actor.device_id,
+                    now,
+                )?;
                 bump_epoch(tx, "task")?;
             }
             let payload = row_to_json(tx, "opportunity", opp.id.as_str())?.unwrap_or(json!({}));
-            let rv = payload.get("row_version").and_then(|v| v.as_i64()).unwrap_or(1);
-            append_change(tx, "opportunity", opp.id.as_str(), ChangeOp::Upsert, rv, &payload, None, &actor.device_id, now)?;
+            let rv = payload
+                .get("row_version")
+                .and_then(|v| v.as_i64())
+                .unwrap_or(1);
+            append_change(
+                tx,
+                "opportunity",
+                opp.id.as_str(),
+                ChangeOp::Upsert,
+                rv,
+                &payload,
+                None,
+                &actor.device_id,
+                now,
+            )?;
             Ok(inserted)
         },
     )
@@ -301,7 +487,9 @@ pub fn map_contract(row: &rusqlite::Row<'_>) -> rusqlite::Result<Contract> {
 
 pub fn get_contract(conn: &Connection, id: &Id) -> Result<Contract> {
     let sql = format!("SELECT {CONTRACT_COLS} FROM contract WHERE id=?1 AND deleted_at IS NULL");
-    conn.query_row(&sql, [id.as_str()], map_contract).optional()?.ok_or_else(|| AppError::not_found(format!("合同不存在：{id}")))
+    conn.query_row(&sql, [id.as_str()], map_contract)
+        .optional()?
+        .ok_or_else(|| AppError::not_found(format!("合同不存在：{id}")))
 }
 
 pub fn list_contract_lines(conn: &Connection, contract_id: &Id) -> Result<Vec<ContractLine>> {
@@ -338,7 +526,12 @@ pub struct NewContract {
     pub lines: Vec<ContractLineInput>,
 }
 
-pub fn create_contract(db: &mut Db, actor: &Actor, now: &str, input: NewContract) -> Result<Contract> {
+pub fn create_contract(
+    db: &mut Db,
+    actor: &Actor,
+    now: &str,
+    input: NewContract,
+) -> Result<Contract> {
     rules::validate_sign_date(&input.sign_date, &now[0..10])?;
     let account = get_account(db.conn(), &input.account_id)?;
     if let Some(opp_id) = &input.opportunity_id {
@@ -348,19 +541,34 @@ pub fn create_contract(db: &mut Db, actor: &Actor, now: &str, input: NewContract
         }
     }
     let total = rules::validate_contract_total(input.amount_cents, &input.lines)?;
-    let contract_no = input.contract_no.clone().unwrap_or_else(|| format!("HT-{}", &Id::new().as_str()[18..26]));
+    let contract_no = input
+        .contract_no
+        .clone()
+        .unwrap_or_else(|| format!("HT-{}", &Id::new().as_str()[18..26]));
     let id = Id::new();
-    let start = input.start_date.clone().unwrap_or_else(|| input.sign_date.clone());
-    let end = input.end_date.clone().unwrap_or_else(|| add_days(&format!("{}T00:00:00Z", input.sign_date), 365).unwrap_or_else(|_| input.sign_date.clone()));
+    let start = input
+        .start_date
+        .clone()
+        .unwrap_or_else(|| input.sign_date.clone());
+    let end = input.end_date.clone().unwrap_or_else(|| {
+        add_days(&format!("{}T00:00:00Z", input.sign_date), 365)
+            .unwrap_or_else(|_| input.sign_date.clone())
+    });
     validate_dates(&input.sign_date, &start, &end)?;
     let path = team_path(db.conn(), &account.team_id)?;
     write(
         db,
         WriteCtx::new(actor, "M3", AuditAction::Create, "contract", id.as_str())
             .at(now)
-            .changes(changes_json(vec![("status", Value::Null, json!("draft")), ("amount", Value::Null, json!(total))])),
+            .changes(changes_json(vec![
+                ("status", Value::Null, json!("draft")),
+                ("amount", Value::Null, json!(total)),
+            ])),
         'C',
-        Some(ScopeRecord { owner_id: &account.owner_id, team_path: &path }),
+        Some(ScopeRecord {
+            owner_id: &account.owner_id,
+            team_path: &path,
+        }),
         |tx| {
             tx.execute(
                 "INSERT INTO contract (id, contract_no, title, account_id, opportunity_id, amount_cents, currency, sign_date, start_date, end_date, status, payment_terms, created_at, created_by, updated_at, updated_by, row_version, origin_device_id)
@@ -371,14 +579,31 @@ pub fn create_contract(db: &mut Db, actor: &Actor, now: &str, input: NewContract
                 insert_contract_line(tx, &id, (idx + 1) as i32, line, actor, now)?;
             }
             let payload = row_to_json(tx, "contract", id.as_str())?.unwrap_or(json!({}));
-            append_change(tx, "contract", id.as_str(), ChangeOp::Upsert, 1, &payload, None, &actor.device_id, now)?;
+            append_change(
+                tx,
+                "contract",
+                id.as_str(),
+                ChangeOp::Upsert,
+                1,
+                &payload,
+                None,
+                &actor.device_id,
+                now,
+            )?;
             Ok(())
         },
     )?;
     get_contract(db.conn(), &id)
 }
 
-fn insert_contract_line(tx: &rusqlite::Transaction<'_>, contract_id: &Id, seq: i32, line: &ContractLineInput, actor: &Actor, now: &str) -> Result<()> {
+fn insert_contract_line(
+    tx: &rusqlite::Transaction<'_>,
+    contract_id: &Id,
+    seq: i32,
+    line: &ContractLineInput,
+    actor: &Actor,
+    now: &str,
+) -> Result<()> {
     tx.execute(
         "INSERT INTO contract_line (id, contract_id, seq, product_id, item_name, qty_milli, unit_price_cents, discount_bp, amount_cents, created_at, created_by, updated_at, updated_by, row_version, origin_device_id)
          VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?10,?11,1,?12)",
@@ -391,18 +616,37 @@ fn insert_contract_line(tx: &rusqlite::Transaction<'_>, contract_id: &Id, seq: i
 }
 
 /// 保存明细行：合计与合同金额差 >0.01 阻断；≤0.01 以明细合计校准合同金额。
-pub fn replace_contract_lines(db: &mut Db, actor: &Actor, now: &str, contract_id: &Id, lines: Vec<ContractLineInput>) -> Result<Contract> {
+pub fn replace_contract_lines(
+    db: &mut Db,
+    actor: &Actor,
+    now: &str,
+    contract_id: &Id,
+    lines: Vec<ContractLineInput>,
+) -> Result<Contract> {
     let contract = get_contract(db.conn(), contract_id)?;
     let total = rules::validate_contract_total(contract.amount_cents, &lines)?;
     let account = get_account(db.conn(), &contract.account_id)?;
     let path = team_path(db.conn(), &account.team_id)?;
     write(
         db,
-        WriteCtx::new(actor, "M3", AuditAction::Update, "contract", contract_id.as_str())
-            .at(now)
-            .changes(changes_json(vec![("amount", json!(contract.amount_cents), json!(total))])),
+        WriteCtx::new(
+            actor,
+            "M3",
+            AuditAction::Update,
+            "contract",
+            contract_id.as_str(),
+        )
+        .at(now)
+        .changes(changes_json(vec![(
+            "amount",
+            json!(contract.amount_cents),
+            json!(total),
+        )])),
         'U',
-        Some(ScopeRecord { owner_id: &account.owner_id, team_path: &path }),
+        Some(ScopeRecord {
+            owner_id: &account.owner_id,
+            team_path: &path,
+        }),
         |tx| {
             tx.execute("UPDATE contract_line SET deleted_at=?2, updated_at=?2, updated_by=?3, row_version=row_version+1 WHERE contract_id=?1 AND deleted_at IS NULL", params![contract_id.as_str(), now, actor.user_id.as_str()])?;
             for (idx, line) in lines.iter().enumerate() {
@@ -410,15 +654,35 @@ pub fn replace_contract_lines(db: &mut Db, actor: &Actor, now: &str, contract_id
             }
             tx.execute("UPDATE contract SET amount_cents=?2, updated_at=?3, updated_by=?4, row_version=row_version+1 WHERE id=?1", params![contract_id.as_str(), total, now, actor.user_id.as_str()])?;
             let payload = row_to_json(tx, "contract", contract_id.as_str())?.unwrap_or(json!({}));
-            let rv = payload.get("row_version").and_then(|v| v.as_i64()).unwrap_or(1);
-            append_change(tx, "contract", contract_id.as_str(), ChangeOp::Upsert, rv, &payload, None, &actor.device_id, now)?;
+            let rv = payload
+                .get("row_version")
+                .and_then(|v| v.as_i64())
+                .unwrap_or(1);
+            append_change(
+                tx,
+                "contract",
+                contract_id.as_str(),
+                ChangeOp::Upsert,
+                rv,
+                &payload,
+                None,
+                &actor.device_id,
+                now,
+            )?;
             Ok(())
         },
     )?;
     get_contract(db.conn(), contract_id)
 }
 
-pub fn transition_contract(db: &mut Db, actor: &Actor, now: &str, id: &Id, to: ContractStatus, terminate_reason: Option<String>) -> Result<Contract> {
+pub fn transition_contract(
+    db: &mut Db,
+    actor: &Actor,
+    now: &str,
+    id: &Id,
+    to: ContractStatus,
+    terminate_reason: Option<String>,
+) -> Result<Contract> {
     let contract = get_contract(db.conn(), id)?;
     rules::validate_contract_transition(contract.status, to, terminate_reason.as_deref())?;
     let account = get_account(db.conn(), &contract.account_id)?;
@@ -428,33 +692,70 @@ pub fn transition_contract(db: &mut Db, actor: &Actor, now: &str, id: &Id, to: C
         WriteCtx::new(actor, "M3", AuditAction::Update, "contract", id.as_str())
             .at(now)
             .reason(terminate_reason.clone())
-            .changes(changes_json(vec![("status", json!(contract.status.as_str()), json!(to.as_str()))])),
+            .changes(changes_json(vec![(
+                "status",
+                json!(contract.status.as_str()),
+                json!(to.as_str()),
+            )])),
         'U',
-        Some(ScopeRecord { owner_id: &account.owner_id, team_path: &path }),
+        Some(ScopeRecord {
+            owner_id: &account.owner_id,
+            team_path: &path,
+        }),
         |tx| {
             tx.execute(
                 "UPDATE contract SET status=?2, terminate_reason=?3, updated_at=?4, updated_by=?5, row_version=row_version+1 WHERE id=?1",
                 params![id.as_str(), to.as_str(), terminate_reason, now, actor.user_id.as_str()],
             )?;
             let payload = row_to_json(tx, "contract", id.as_str())?.unwrap_or(json!({}));
-            let rv = payload.get("row_version").and_then(|v| v.as_i64()).unwrap_or(1);
-            append_change(tx, "contract", id.as_str(), ChangeOp::Upsert, rv, &payload, None, &actor.device_id, now)?;
+            let rv = payload
+                .get("row_version")
+                .and_then(|v| v.as_i64())
+                .unwrap_or(1);
+            append_change(
+                tx,
+                "contract",
+                id.as_str(),
+                ChangeOp::Upsert,
+                rv,
+                &payload,
+                None,
+                &actor.device_id,
+                now,
+            )?;
             Ok(())
         },
     )?;
     if to == ContractStatus::Effective {
-        auto_promote_account_on_contract(db, actor, now, &contract.account_id, &contract.id, contract.amount_cents)?;
+        auto_promote_account_on_contract(
+            db,
+            actor,
+            now,
+            &contract.account_id,
+            &contract.id,
+            contract.amount_cents,
+        )?;
     }
     get_contract(db.conn(), id)
 }
 
 /// 合同只能关联一个商机；已有关联时再改指第 2 个商机必须拒绝（R-018 1）。
-pub fn link_contract_opportunity(db: &mut Db, actor: &Actor, now: &str, contract_id: &Id, opportunity_id: Option<&Id>) -> Result<Contract> {
+pub fn link_contract_opportunity(
+    db: &mut Db,
+    actor: &Actor,
+    now: &str,
+    contract_id: &Id,
+    opportunity_id: Option<&Id>,
+) -> Result<Contract> {
     let contract = get_contract(db.conn(), contract_id)?;
     if let Some(existing) = &contract.opportunity_id {
         match opportunity_id {
             Some(new) if new == existing => return Ok(contract),
-            _ => return Err(AppError::validation("合同已关联商机，不能再关联第 2 个商机")),
+            _ => {
+                return Err(AppError::validation(
+                    "合同已关联商机，不能再关联第 2 个商机",
+                ))
+            }
         }
     }
     if let Some(opp_id) = opportunity_id {
@@ -467,19 +768,45 @@ pub fn link_contract_opportunity(db: &mut Db, actor: &Actor, now: &str, contract
     let path = team_path(db.conn(), &account.team_id)?;
     write(
         db,
-        WriteCtx::new(actor, "M3", AuditAction::Update, "contract", contract_id.as_str())
-            .at(now)
-            .changes(changes_json(vec![("opportunity_id", json!(null), json!(opportunity_id.map(|o| o.as_str())))])),
+        WriteCtx::new(
+            actor,
+            "M3",
+            AuditAction::Update,
+            "contract",
+            contract_id.as_str(),
+        )
+        .at(now)
+        .changes(changes_json(vec![(
+            "opportunity_id",
+            json!(null),
+            json!(opportunity_id.map(|o| o.as_str())),
+        )])),
         'U',
-        Some(ScopeRecord { owner_id: &account.owner_id, team_path: &path }),
+        Some(ScopeRecord {
+            owner_id: &account.owner_id,
+            team_path: &path,
+        }),
         |tx| {
             tx.execute(
                 "UPDATE contract SET opportunity_id=?2, updated_at=?3, updated_by=?4, row_version=row_version+1 WHERE id=?1",
                 params![contract_id.as_str(), opportunity_id.map(|o| o.as_str()), now, actor.user_id.as_str()],
             )?;
             let payload = row_to_json(tx, "contract", contract_id.as_str())?.unwrap_or(json!({}));
-            let rv = payload.get("row_version").and_then(|v| v.as_i64()).unwrap_or(1);
-            append_change(tx, "contract", contract_id.as_str(), ChangeOp::Upsert, rv, &payload, None, &actor.device_id, now)?;
+            let rv = payload
+                .get("row_version")
+                .and_then(|v| v.as_i64())
+                .unwrap_or(1);
+            append_change(
+                tx,
+                "contract",
+                contract_id.as_str(),
+                ChangeOp::Upsert,
+                rv,
+                &payload,
+                None,
+                &actor.device_id,
+                now,
+            )?;
             Ok(())
         },
     )?;
@@ -509,7 +836,14 @@ pub fn create_activity(
     }
     let account = get_account(db.conn(), account_id)?;
     if let Some(cid) = contact_id {
-        let c_account: Option<String> = db.conn().query_row("SELECT account_id FROM contact WHERE id=?1 AND deleted_at IS NULL", [cid.as_str()], |r| r.get(0)).optional()?;
+        let c_account: Option<String> = db
+            .conn()
+            .query_row(
+                "SELECT account_id FROM contact WHERE id=?1 AND deleted_at IS NULL",
+                [cid.as_str()],
+                |r| r.get(0),
+            )
+            .optional()?;
         if c_account.as_deref() != Some(account_id.as_str()) {
             return Err(AppError::validation("联系人必须属于同一客户"));
         }
@@ -533,9 +867,16 @@ pub fn create_activity(
         db,
         WriteCtx::new(actor, "M4", AuditAction::Create, "activity", id.as_str())
             .at(now)
-            .changes(changes_json(vec![("account_id", Value::Null, json!(account_id.as_str()))])),
+            .changes(changes_json(vec![(
+                "account_id",
+                Value::Null,
+                json!(account_id.as_str()),
+            )])),
         'C',
-        Some(ScopeRecord { owner_id: &account.owner_id, team_path: &path }),
+        Some(ScopeRecord {
+            owner_id: &account.owner_id,
+            team_path: &path,
+        }),
         |tx| {
             tx.execute(
                 "INSERT INTO activity (id, type, subject, account_id, contact_id, opportunity_id, contract_id, occurred_at, content, result, source, is_backfill, created_at, created_by, updated_at, updated_by, row_version, origin_device_id)
@@ -548,7 +889,17 @@ pub fn create_activity(
             )?;
             tx.execute("UPDATE account SET last_activity_at=?2, updated_at=?2, updated_by=?3, row_version=row_version+1 WHERE id=?1", params![account_id.as_str(), occurred_at, actor.user_id.as_str()])?;
             let payload = row_to_json(tx, "activity", id.as_str())?.unwrap_or(json!({}));
-            append_change(tx, "activity", id.as_str(), ChangeOp::Upsert, 1, &payload, None, &actor.device_id, now)?;
+            append_change(
+                tx,
+                "activity",
+                id.as_str(),
+                ChangeOp::Upsert,
+                1,
+                &payload,
+                None,
+                &actor.device_id,
+                now,
+            )?;
             Ok(())
         },
     )?;
@@ -602,13 +953,22 @@ pub fn map_task(row: &rusqlite::Row<'_>) -> rusqlite::Result<Task> {
 
 pub fn get_task(conn: &Connection, id: &Id) -> Result<Task> {
     let sql = format!("SELECT {TASK_COLS} FROM task WHERE id=?1 AND deleted_at IS NULL");
-    conn.query_row(&sql, [id.as_str()], map_task).optional()?.ok_or_else(|| AppError::not_found(format!("任务不存在：{id}")))
+    conn.query_row(&sql, [id.as_str()], map_task)
+        .optional()?
+        .ok_or_else(|| AppError::not_found(format!("任务不存在：{id}")))
 }
 
-pub fn list_tasks(conn: &Connection, owner: Option<&Id>, status: Option<TaskStatus>) -> Result<Vec<Task>> {
+pub fn list_tasks(
+    conn: &Connection,
+    owner: Option<&Id>,
+    status: Option<TaskStatus>,
+) -> Result<Vec<Task>> {
     let sql = format!("SELECT {TASK_COLS} FROM task WHERE deleted_at IS NULL AND (?1 IS NULL OR owner_id=?1) AND (?2 IS NULL OR status=?2) ORDER BY due_at ASC");
     let mut stmt = conn.prepare(&sql)?;
-    let rows = stmt.query_map(params![owner.map(|o| o.as_str()), status.map(|s| s.as_str())], map_task)?;
+    let rows = stmt.query_map(
+        params![owner.map(|o| o.as_str()), status.map(|s| s.as_str())],
+        map_task,
+    )?;
     Ok(rows.collect::<std::result::Result<Vec<_>, _>>()?)
 }
 
@@ -647,21 +1007,41 @@ pub fn create_task(
                 params![id.as_str(), title, due_at, remind_at, owner.as_str(), related_type.as_str(), related_id.as_str(), rule_key, now, actor.user_id.as_str(), actor.device_id],
             )?;
             let payload = row_to_json(tx, "task", id.as_str())?.unwrap_or(json!({}));
-            append_change(tx, "task", id.as_str(), ChangeOp::Upsert, 1, &payload, None, &actor.device_id, now)?;
+            append_change(
+                tx,
+                "task",
+                id.as_str(),
+                ChangeOp::Upsert,
+                1,
+                &payload,
+                None,
+                &actor.device_id,
+                now,
+            )?;
             Ok(())
         },
     )?;
     get_task(db.conn(), &id)
 }
 
-pub fn transition_task(db: &mut Db, actor: &Actor, now: &str, id: &Id, to: TaskStatus) -> Result<Task> {
+pub fn transition_task(
+    db: &mut Db,
+    actor: &Actor,
+    now: &str,
+    id: &Id,
+    to: TaskStatus,
+) -> Result<Task> {
     let task = get_task(db.conn(), id)?;
     let is_owner = task.owner_id == actor.user_id;
     let within = if task.status == TaskStatus::Done {
         task.completed_at
             .as_deref()
             .and_then(|c| crate::foundation::parse_iso(c).ok())
-            .map(|c| crate::foundation::parse_iso(now).map(|n| n - c <= chrono::Duration::hours(24)).unwrap_or(false))
+            .map(|c| {
+                crate::foundation::parse_iso(now)
+                    .map(|n| n - c <= chrono::Duration::hours(24))
+                    .unwrap_or(false)
+            })
             .unwrap_or(false)
     } else {
         false
@@ -671,18 +1051,39 @@ pub fn transition_task(db: &mut Db, actor: &Actor, now: &str, id: &Id, to: TaskS
         db,
         WriteCtx::new(actor, "M4", AuditAction::Update, "task", id.as_str())
             .at(now)
-            .changes(changes_json(vec![("status", json!(task.status.as_str()), json!(to.as_str()))])),
+            .changes(changes_json(vec![(
+                "status",
+                json!(task.status.as_str()),
+                json!(to.as_str()),
+            )])),
         'U',
         None,
         |tx| {
-            let completed = if to == TaskStatus::Done { Some(now) } else { None };
+            let completed = if to == TaskStatus::Done {
+                Some(now)
+            } else {
+                None
+            };
             tx.execute(
                 "UPDATE task SET status=?2, completed_at=COALESCE(?3, completed_at), updated_at=?4, updated_by=?5, row_version=row_version+1 WHERE id=?1",
                 params![id.as_str(), to.as_str(), completed, now, actor.user_id.as_str()],
             )?;
             let payload = row_to_json(tx, "task", id.as_str())?.unwrap_or(json!({}));
-            let rv = payload.get("row_version").and_then(|v| v.as_i64()).unwrap_or(1);
-            append_change(tx, "task", id.as_str(), ChangeOp::Upsert, rv, &payload, None, &actor.device_id, now)?;
+            let rv = payload
+                .get("row_version")
+                .and_then(|v| v.as_i64())
+                .unwrap_or(1);
+            append_change(
+                tx,
+                "task",
+                id.as_str(),
+                ChangeOp::Upsert,
+                rv,
+                &payload,
+                None,
+                &actor.device_id,
+                now,
+            )?;
             Ok(())
         },
     )?;
@@ -692,7 +1093,9 @@ pub fn transition_task(db: &mut Db, actor: &Actor, now: &str, id: &Id, to: TaskS
 pub fn expire_tasks(db: &mut Db, actor: &Actor, now: &str) -> Result<usize> {
     let cutoff = add_days(now, -3)?;
     let ids: Vec<String> = {
-        let mut stmt = db.conn().prepare("SELECT id FROM task WHERE status='open' AND deleted_at IS NULL AND due_at < ?1")?;
+        let mut stmt = db.conn().prepare(
+            "SELECT id FROM task WHERE status='open' AND deleted_at IS NULL AND due_at < ?1",
+        )?;
         let rows = stmt.query_map([cutoff.as_str()], |r| r.get::<_, String>(0))?;
         rows.collect::<std::result::Result<Vec<_>, _>>()?
     };

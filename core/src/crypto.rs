@@ -18,7 +18,8 @@ impl MasterKey {
     }
 
     pub fn from_hex(raw: &str) -> Result<Self> {
-        let bytes = hex::decode(raw.trim()).map_err(|_| AppError::validation("主密钥必须是 hex"))?;
+        let bytes =
+            hex::decode(raw.trim()).map_err(|_| AppError::validation("主密钥必须是 hex"))?;
         if bytes.len() != 32 {
             return Err(AppError::validation("主密钥必须 32 字节"));
         }
@@ -60,7 +61,9 @@ const SECRET_ATTR_KEY_VALUE: &str = "master";
 const SESSION_COLLECTION: &str = "/org/freedesktop/secrets/collection/session";
 
 fn session_collection_allowed() -> bool {
-    std::env::var("CRM_ALLOW_SESSION_COLLECTION").map(|v| v == "1").unwrap_or(false)
+    std::env::var("CRM_ALLOW_SESSION_COLLECTION")
+        .map(|v| v == "1")
+        .unwrap_or(false)
 }
 
 /// Arch/Linux：secret-tool 走 Secret Service（libsecret）。
@@ -76,7 +79,14 @@ impl LibSecretProvider {
             return Ok(None);
         }
         let out = Command::new("secret-tool")
-            .args(["search", "--all", SECRET_ATTR_SERVICE, SECRET_ATTR_SERVICE_VALUE, SECRET_ATTR_KEY, SECRET_ATTR_KEY_VALUE])
+            .args([
+                "search",
+                "--all",
+                SECRET_ATTR_SERVICE,
+                SECRET_ATTR_SERVICE_VALUE,
+                SECRET_ATTR_KEY,
+                SECRET_ATTR_KEY_VALUE,
+            ])
             .output()
             .map_err(|e| AppError::internal(format!("secret-tool 调用失败：{e}")))?;
         if !out.status.success() {
@@ -109,7 +119,14 @@ impl LibSecretProvider {
             cmd.args(["--collection", c]);
         }
         let mut child = cmd
-            .args(["--label", SECRET_LABEL, SECRET_ATTR_SERVICE, SECRET_ATTR_SERVICE_VALUE, SECRET_ATTR_KEY, SECRET_ATTR_KEY_VALUE])
+            .args([
+                "--label",
+                SECRET_LABEL,
+                SECRET_ATTR_SERVICE,
+                SECRET_ATTR_SERVICE_VALUE,
+                SECRET_ATTR_KEY,
+                SECRET_ATTR_KEY_VALUE,
+            ])
             .stdin(Stdio::piped())
             .stdout(Stdio::null())
             .stderr(Stdio::piped())
@@ -122,9 +139,14 @@ impl LibSecretProvider {
             .ok_or_else(|| AppError::internal("secret-tool stdin 不可用"))?
             .write_all(key.to_hex().as_bytes())
             .map_err(|e| AppError::internal(format!("写入密钥失败：{e}")))?;
-        let out = child.wait_with_output().map_err(|e| AppError::internal(format!("secret-tool 等待失败：{e}")))?;
+        let out = child
+            .wait_with_output()
+            .map_err(|e| AppError::internal(format!("secret-tool 等待失败：{e}")))?;
         if !out.status.success() {
-            return Err(AppError::internal(format!("secret-tool store 失败：{}", String::from_utf8_lossy(&out.stderr))));
+            return Err(AppError::internal(format!(
+                "secret-tool store 失败：{}",
+                String::from_utf8_lossy(&out.stderr)
+            )));
         }
         Ok(())
     }
@@ -138,18 +160,24 @@ impl KeyProvider for LibSecretProvider {
     fn load(&self) -> Result<MasterKey> {
         match self.lookup()? {
             Some(hex) => MasterKey::from_hex(&hex),
-            None => Err(AppError::not_found("Secret Service 中没有 CRM-Car 主密钥；请先初始化或导入恢复码")),
+            None => Err(AppError::not_found(
+                "Secret Service 中没有 CRM-Car 主密钥；请先初始化或导入恢复码",
+            )),
         }
     }
 
     fn store(&self, key: &MasterKey) -> Result<()> {
         if !Self::available() {
-            return Err(AppError::internal("secret-tool 不可用，无法写入 Secret Service"));
+            return Err(AppError::internal(
+                "secret-tool 不可用，无法写入 Secret Service",
+            ));
         }
         let first = self.store_in(None, key);
         match first {
             Ok(()) => Ok(()),
-            Err(e) if session_collection_allowed() && e.message.contains("locked") => self.store_in(Some(SESSION_COLLECTION), key),
+            Err(e) if session_collection_allowed() && e.message.contains("locked") => {
+                self.store_in(Some(SESSION_COLLECTION), key)
+            }
             Err(e) => Err(e),
         }
     }
@@ -204,13 +232,17 @@ pub fn generate_recovery_code() -> String {
 }
 
 fn normalize_recovery_code(code: &str) -> String {
-    code.chars().filter(|c| c.is_ascii_alphanumeric()).collect::<String>().to_uppercase()
+    code.chars()
+        .filter(|c| c.is_ascii_alphanumeric())
+        .collect::<String>()
+        .to_uppercase()
 }
 
 /// Argon2id(m=64MB,t=3,p=4) 派生 32 字节密钥（R-013/R-015 口令与 Web 主密钥同参数）。
 pub fn derive_key_argon2id(passphrase: &str, salt: &[u8]) -> Result<[u8; 32]> {
     use argon2::{Algorithm, Argon2, Params, Version};
-    let params = Params::new(64 * 1024, 3, 4, Some(32)).map_err(|e| AppError::internal(format!("Argon2 参数错误：{e}")))?;
+    let params = Params::new(64 * 1024, 3, 4, Some(32))
+        .map_err(|e| AppError::internal(format!("Argon2 参数错误：{e}")))?;
     let argon = Argon2::new(Algorithm::Argon2id, Version::V0x13, params);
     let mut out = [0u8; 32];
     argon
@@ -226,12 +258,19 @@ pub fn wrap_key_with_recovery(key: &MasterKey, recovery_code: &str) -> Result<Re
     let mut salt = [0u8; 16];
     rand::thread_rng().fill_bytes(&mut salt);
     let derived = derive_key_argon2id(&code, &salt)?;
-    let cipher = Aes256Gcm::new_from_slice(&derived).map_err(|_| AppError::internal("AES 初始化失败"))?;
+    let cipher =
+        Aes256Gcm::new_from_slice(&derived).map_err(|_| AppError::internal("AES 初始化失败"))?;
     let mut nonce_bytes = [0u8; 12];
     rand::thread_rng().fill_bytes(&mut nonce_bytes);
     let nonce = Nonce::from_slice(&nonce_bytes);
     let ciphertext = cipher
-        .encrypt(nonce, Payload { msg: &key.0, aad: RECOVERY_AAD.as_bytes() })
+        .encrypt(
+            nonce,
+            Payload {
+                msg: &key.0,
+                aad: RECOVERY_AAD.as_bytes(),
+            },
+        )
         .map_err(|_| AppError::internal("恢复码封装失败"))?;
     Ok(RecoveryBlob {
         salt_hex: hex::encode(salt),
@@ -246,15 +285,24 @@ pub fn unwrap_key_with_recovery(blob: &RecoveryBlob, recovery_code: &str) -> Res
     let code = normalize_recovery_code(recovery_code);
     let salt = hex::decode(&blob.salt_hex).map_err(|_| AppError::validation("恢复码 blob 损坏"))?;
     let derived = derive_key_argon2id(&code, &salt)?;
-    let cipher = Aes256Gcm::new_from_slice(&derived).map_err(|_| AppError::internal("AES 初始化失败"))?;
-    let nonce_bytes = hex::decode(&blob.nonce_hex).map_err(|_| AppError::validation("恢复码 blob 损坏"))?;
-    let ciphertext = hex::decode(&blob.ciphertext_hex).map_err(|_| AppError::validation("恢复码 blob 损坏"))?;
+    let cipher =
+        Aes256Gcm::new_from_slice(&derived).map_err(|_| AppError::internal("AES 初始化失败"))?;
+    let nonce_bytes =
+        hex::decode(&blob.nonce_hex).map_err(|_| AppError::validation("恢复码 blob 损坏"))?;
+    let ciphertext =
+        hex::decode(&blob.ciphertext_hex).map_err(|_| AppError::validation("恢复码 blob 损坏"))?;
     if nonce_bytes.len() != 12 {
         return Err(AppError::validation("恢复码 blob 损坏"));
     }
     let nonce = Nonce::from_slice(&nonce_bytes);
     let plain = cipher
-        .decrypt(nonce, Payload { msg: &ciphertext, aad: blob.aad.as_bytes() })
+        .decrypt(
+            nonce,
+            Payload {
+                msg: &ciphertext,
+                aad: blob.aad.as_bytes(),
+            },
+        )
         .map_err(|_| AppError::denied("恢复码错误，无法解密主密钥"))?;
     if plain.len() != 32 {
         return Err(AppError::validation("恢复码解出的主密钥长度错误"));
@@ -265,13 +313,24 @@ pub fn unwrap_key_with_recovery(blob: &RecoveryBlob, recovery_code: &str) -> Res
 }
 
 /// 附件：AES-256-GCM，随机 nonce，AAD=content_hash，输出 `nonce(12) || ciphertext`。
-pub fn encrypt_attachment(key: &MasterKey, plaintext: &[u8], content_hash: &str) -> Result<Vec<u8>> {
-    let cipher = Aes256Gcm::new_from_slice(&key.0).map_err(|_| AppError::internal("AES 初始化失败"))?;
+pub fn encrypt_attachment(
+    key: &MasterKey,
+    plaintext: &[u8],
+    content_hash: &str,
+) -> Result<Vec<u8>> {
+    let cipher =
+        Aes256Gcm::new_from_slice(&key.0).map_err(|_| AppError::internal("AES 初始化失败"))?;
     let mut nonce_bytes = [0u8; 12];
     rand::thread_rng().fill_bytes(&mut nonce_bytes);
     let nonce = Nonce::from_slice(&nonce_bytes);
     let ciphertext = cipher
-        .encrypt(nonce, Payload { msg: plaintext, aad: content_hash.as_bytes() })
+        .encrypt(
+            nonce,
+            Payload {
+                msg: plaintext,
+                aad: content_hash.as_bytes(),
+            },
+        )
         .map_err(|_| AppError::internal("附件加密失败"))?;
     let mut out = Vec::with_capacity(12 + ciphertext.len());
     out.extend_from_slice(&nonce_bytes);
@@ -279,20 +338,36 @@ pub fn encrypt_attachment(key: &MasterKey, plaintext: &[u8], content_hash: &str)
     Ok(out)
 }
 
-pub fn decrypt_attachment(key: &MasterKey, encrypted: &[u8], content_hash: &str) -> Result<Vec<u8>> {
+pub fn decrypt_attachment(
+    key: &MasterKey,
+    encrypted: &[u8],
+    content_hash: &str,
+) -> Result<Vec<u8>> {
     if encrypted.len() <= 12 {
         return Err(AppError::validation("附件密文过短"));
     }
     let (nonce_bytes, ciphertext) = encrypted.split_at(12);
-    let cipher = Aes256Gcm::new_from_slice(&key.0).map_err(|_| AppError::internal("AES 初始化失败"))?;
+    let cipher =
+        Aes256Gcm::new_from_slice(&key.0).map_err(|_| AppError::internal("AES 初始化失败"))?;
     let nonce = Nonce::from_slice(nonce_bytes);
     cipher
-        .decrypt(nonce, Payload { msg: ciphertext, aad: content_hash.as_bytes() })
+        .decrypt(
+            nonce,
+            Payload {
+                msg: ciphertext,
+                aad: content_hash.as_bytes(),
+            },
+        )
         .map_err(|_| AppError::denied("附件解密失败：密钥或内容哈希不匹配"))
 }
 
 pub fn storage_key_for(content_hash: &str) -> String {
-    format!("blob/{}/{}/{}", &content_hash[0..2], &content_hash[2..4], content_hash)
+    format!(
+        "blob/{}/{}/{}",
+        &content_hash[0..2],
+        &content_hash[2..4],
+        content_hash
+    )
 }
 
 pub fn attachment_content_hash(bytes: &[u8]) -> String {
@@ -312,7 +387,9 @@ pub fn scan_no_plaintext_key(dir: &Path, key: &MasterKey) -> Result<Vec<String>>
 }
 
 fn scan_dir(dir: &Path, f: &mut impl FnMut(&Path, &str)) -> Result<()> {
-    for entry in std::fs::read_dir(dir).map_err(|e| AppError::internal(format!("读取目录失败：{e}")))? {
+    for entry in
+        std::fs::read_dir(dir).map_err(|e| AppError::internal(format!("读取目录失败：{e}")))?
+    {
         let entry = entry.map_err(|e| AppError::internal(format!("读取目录失败：{e}")))?;
         let path = entry.path();
         if path.is_dir() {

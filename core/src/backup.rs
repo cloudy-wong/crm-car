@@ -36,22 +36,43 @@ pub fn manifest(conn: &Connection) -> Result<BackupManifest> {
         .collect::<std::result::Result<Vec<_>, _>>()?;
     let mut tables = BTreeMap::new();
     for name in names {
-        let count: i64 = conn.query_row(&format!("SELECT COUNT(*) FROM \"{}\"", name.replace('"', "\"\"")), [], |r| r.get(0))?;
+        let count: i64 = conn.query_row(
+            &format!("SELECT COUNT(*) FROM \"{}\"", name.replace('"', "\"\"")),
+            [],
+            |r| r.get(0),
+        )?;
         tables.insert(name, count);
     }
-    let change_log_seq: i64 = conn.query_row("SELECT COALESCE(MAX(seq),0) FROM change_log", [], |r| r.get(0))?;
-    let audit_seq: i64 = conn.query_row("SELECT COALESCE(MAX(rowid),0) FROM audit_log", [], |r| r.get(0))?;
-    let audit_latest_at: Option<String> = conn.query_row("SELECT MAX(at) FROM audit_log", [], |r| r.get(0))?;
-    Ok(BackupManifest { schema_version, tables, change_log_seq, audit_seq, audit_latest_at })
+    let change_log_seq: i64 =
+        conn.query_row("SELECT COALESCE(MAX(seq),0) FROM change_log", [], |r| {
+            r.get(0)
+        })?;
+    let audit_seq: i64 =
+        conn.query_row("SELECT COALESCE(MAX(rowid),0) FROM audit_log", [], |r| {
+            r.get(0)
+        })?;
+    let audit_latest_at: Option<String> =
+        conn.query_row("SELECT MAX(at) FROM audit_log", [], |r| r.get(0))?;
+    Ok(BackupManifest {
+        schema_version,
+        tables,
+        change_log_seq,
+        audit_seq,
+        audit_latest_at,
+    })
 }
 
 fn validate_target(dest: &Path) -> Result<()> {
     if dest.exists() {
-        return Err(AppError::validation(format!("备份目标已存在，拒绝覆盖：{}", dest.display())));
+        return Err(AppError::validation(format!(
+            "备份目标已存在，拒绝覆盖：{}",
+            dest.display()
+        )));
     }
     if let Some(parent) = dest.parent() {
         if !parent.as_os_str().is_empty() {
-            std::fs::create_dir_all(parent).map_err(|e| AppError::internal(format!("创建备份目录失败：{e}")))?;
+            std::fs::create_dir_all(parent)
+                .map_err(|e| AppError::internal(format!("创建备份目录失败：{e}")))?;
         }
     }
     Ok(())
@@ -60,14 +81,18 @@ fn validate_target(dest: &Path) -> Result<()> {
 /// 生成加密备份并复核：源库清单与备份清单必须完全一致。
 pub fn backup_to(db: &Db, dest: &Path) -> Result<BackupManifest> {
     validate_target(dest)?;
-    db.conn().execute_batch("PRAGMA wal_checkpoint(TRUNCATE);")?;
+    db.conn()
+        .execute_batch("PRAGMA wal_checkpoint(TRUNCATE);")?;
     let escaped = dest.to_string_lossy().replace('\'', "''");
-    db.conn().execute_batch(&format!("VACUUM INTO '{}';", escaped))?;
+    db.conn()
+        .execute_batch(&format!("VACUUM INTO '{}';", escaped))?;
     let source = manifest(db.conn())?;
     let copy = Db::open(dest, db.key())?;
     let copied = manifest(copy.conn())?;
     if source != copied {
-        return Err(AppError::internal("备份校验失败：行数/审计序号与源库不一致"));
+        return Err(AppError::internal(
+            "备份校验失败：行数/审计序号与源库不一致",
+        ));
     }
     Ok(copied)
 }
@@ -75,7 +100,10 @@ pub fn backup_to(db: &Db, dest: &Path) -> Result<BackupManifest> {
 /// 只读校验一个备份文件（用主密钥打开并读清单）。
 pub fn verify_backup(path: &Path, key: &crate::crypto::MasterKey) -> Result<BackupManifest> {
     if !path.exists() {
-        return Err(AppError::not_found(format!("备份文件不存在：{}", path.display())));
+        return Err(AppError::not_found(format!(
+            "备份文件不存在：{}",
+            path.display()
+        )));
     }
     let db = Db::open(path, key)?;
     manifest(db.conn())
@@ -83,16 +111,27 @@ pub fn verify_backup(path: &Path, key: &crate::crypto::MasterKey) -> Result<Back
 
 /// 恢复演练：复制备份到新路径 → 用同一主密钥打开 → 复核清单。
 /// 调用方负责确认目标路径不是正在使用的库（本函数不覆盖已存在的目标）。
-pub fn restore_to_path(backup: &Path, dest: &Path, key: &crate::crypto::MasterKey) -> Result<BackupManifest> {
+pub fn restore_to_path(
+    backup: &Path,
+    dest: &Path,
+    key: &crate::crypto::MasterKey,
+) -> Result<BackupManifest> {
     if !backup.exists() {
-        return Err(AppError::not_found(format!("备份文件不存在：{}", backup.display())));
+        return Err(AppError::not_found(format!(
+            "备份文件不存在：{}",
+            backup.display()
+        )));
     }
     if dest.exists() {
-        return Err(AppError::validation(format!("恢复目标已存在，拒绝覆盖：{}", dest.display())));
+        return Err(AppError::validation(format!(
+            "恢复目标已存在，拒绝覆盖：{}",
+            dest.display()
+        )));
     }
     if let Some(parent) = dest.parent() {
         if !parent.as_os_str().is_empty() {
-            std::fs::create_dir_all(parent).map_err(|e| AppError::internal(format!("创建恢复目录失败：{e}")))?;
+            std::fs::create_dir_all(parent)
+                .map_err(|e| AppError::internal(format!("创建恢复目录失败：{e}")))?;
         }
     }
     std::fs::copy(backup, dest).map_err(|e| AppError::internal(format!("复制备份失败：{e}")))?;
@@ -100,7 +139,9 @@ pub fn restore_to_path(backup: &Path, dest: &Path, key: &crate::crypto::MasterKe
     let restored = Db::open(dest, key)?;
     let actual = manifest(restored.conn())?;
     if actual != expected {
-        return Err(AppError::internal("恢复校验失败：行数/审计序号与备份清单不一致"));
+        return Err(AppError::internal(
+            "恢复校验失败：行数/审计序号与备份清单不一致",
+        ));
     }
     Ok(actual)
 }
@@ -125,14 +166,22 @@ pub struct ScheduledBackup {
 ///
 /// 时间一律用 UTC 命名，避免时区/夏令时歧义。RPO 由调度频率决定：小时任务正常时 ≤1h，
 /// 只跑每日全量时 ≤24h；未实现 15 分钟级增量，不宣称该指标。
-pub fn scheduled_tick(db: &Db, root: &Path, now: DateTime<Utc>, daily_keep: usize, hourly_keep: usize) -> Result<ScheduledBackup> {
+pub fn scheduled_tick(
+    db: &Db,
+    root: &Path,
+    now: DateTime<Utc>,
+    daily_keep: usize,
+    hourly_keep: usize,
+) -> Result<ScheduledBackup> {
     if daily_keep == 0 || hourly_keep == 0 {
         return Err(AppError::validation("保留份数必须 ≥1"));
     }
     let daily_dir = root.join("daily");
     let hourly_dir = root.join("hourly");
-    std::fs::create_dir_all(&daily_dir).map_err(|e| AppError::internal(format!("创建每日备份目录失败：{e}")))?;
-    std::fs::create_dir_all(&hourly_dir).map_err(|e| AppError::internal(format!("创建每小时备份目录失败：{e}")))?;
+    std::fs::create_dir_all(&daily_dir)
+        .map_err(|e| AppError::internal(format!("创建每日备份目录失败：{e}")))?;
+    std::fs::create_dir_all(&hourly_dir)
+        .map_err(|e| AppError::internal(format!("创建每小时备份目录失败：{e}")))?;
 
     let daily = daily_dir.join(format!("crm-{}.db", now.format("%Y%m%d")));
     let hourly = hourly_dir.join(format!("crm-{}.db", now.format("%Y%m%dT%H")));
@@ -140,22 +189,42 @@ pub fn scheduled_tick(db: &Db, root: &Path, now: DateTime<Utc>, daily_keep: usiz
     if !daily.exists() {
         let manifest = backup_to(db, &daily)?;
         let pruned = prune_backup_dir(&daily_dir, daily_keep, &daily)?;
-        return Ok(ScheduledBackup { kind: "daily".into(), path: daily.display().to_string(), manifest, skipped: false, pruned });
+        return Ok(ScheduledBackup {
+            kind: "daily".into(),
+            path: daily.display().to_string(),
+            manifest,
+            skipped: false,
+            pruned,
+        });
     }
 
     if hourly.exists() {
         let manifest = verify_backup(&hourly, db.key())?;
-        return Ok(ScheduledBackup { kind: "hourly".into(), path: hourly.display().to_string(), manifest, skipped: true, pruned: vec![] });
+        return Ok(ScheduledBackup {
+            kind: "hourly".into(),
+            path: hourly.display().to_string(),
+            manifest,
+            skipped: true,
+            pruned: vec![],
+        });
     }
 
     let manifest = backup_to(db, &hourly)?;
     let pruned = prune_backup_dir(&hourly_dir, hourly_keep, &hourly)?;
-    Ok(ScheduledBackup { kind: "hourly".into(), path: hourly.display().to_string(), manifest, skipped: false, pruned })
+    Ok(ScheduledBackup {
+        kind: "hourly".into(),
+        path: hourly.display().to_string(),
+        manifest,
+        skipped: false,
+        pruned,
+    })
 }
 
 fn prune_backup_dir(dir: &Path, keep: usize, current: &Path) -> Result<Vec<String>> {
     let mut files: Vec<PathBuf> = Vec::new();
-    for entry in std::fs::read_dir(dir).map_err(|e| AppError::internal(format!("读取备份目录失败：{e}")))? {
+    for entry in
+        std::fs::read_dir(dir).map_err(|e| AppError::internal(format!("读取备份目录失败：{e}")))?
+    {
         let entry = entry.map_err(|e| AppError::internal(format!("读取备份目录项失败：{e}")))?;
         let path = entry.path();
         let name = path.file_name().and_then(|s| s.to_str()).unwrap_or("");
@@ -170,7 +239,8 @@ fn prune_backup_dir(dir: &Path, keep: usize, current: &Path) -> Result<Vec<Strin
         if old == current {
             continue;
         }
-        std::fs::remove_file(&old).map_err(|e| AppError::internal(format!("删除旧备份失败（{}）：{e}", old.display())))?;
+        std::fs::remove_file(&old)
+            .map_err(|e| AppError::internal(format!("删除旧备份失败（{}）：{e}", old.display())))?;
         pruned.push(old.display().to_string());
     }
     Ok(pruned)

@@ -18,7 +18,14 @@ async fn test_r015_must_change_pwd() {
     assert_eq!(blocked["error"], "PASSWORD_CHANGE_REQUIRED");
 
     let new_password = "NewPassw0rd!456";
-    let (status, out) = ctx.json(Method::POST, "/auth/change-password", &token, Some(json!({"old_password": PASSWORD, "new_password": new_password}))).await;
+    let (status, out) = ctx
+        .json(
+            Method::POST,
+            "/auth/change-password",
+            &token,
+            Some(json!({"old_password": PASSWORD, "new_password": new_password})),
+        )
+        .await;
     assert_eq!(status, StatusCode::OK, "{out}");
 
     let (status, _) = ctx.json(Method::GET, "/accounts", &token, None).await;

@@ -50,15 +50,27 @@ fn table_names(db: &Db) -> Vec<String> {
         .conn()
         .prepare("SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%' ORDER BY name")
         .unwrap();
-    stmt.query_map([], |r| r.get::<_, String>(0)).unwrap().map(|r| r.unwrap()).collect()
+    stmt.query_map([], |r| r.get::<_, String>(0))
+        .unwrap()
+        .map(|r| r.unwrap())
+        .collect()
 }
 
 fn trigger_count(db: &Db) -> i64 {
-    db.conn().query_row("SELECT count(*) FROM sqlite_master WHERE type='trigger'", [], |r| r.get(0)).unwrap()
+    db.conn()
+        .query_row(
+            "SELECT count(*) FROM sqlite_master WHERE type='trigger'",
+            [],
+            |r| r.get(0),
+        )
+        .unwrap()
 }
 
 fn business_table_count(tables: &[String]) -> usize {
-    tables.iter().filter(|t| BUSINESS_TABLES.contains(&t.as_str())).count()
+    tables
+        .iter()
+        .filter(|t| BUSINESS_TABLES.contains(&t.as_str()))
+        .count()
 }
 
 fn insert_probes(db: &Db) {
@@ -115,10 +127,18 @@ fn main() {
         "integrity_check": db.conn().query_row("PRAGMA integrity_check", [], |r| r.get::<_, String>(0)).unwrap(),
         "foreign_key_check_violations": db.conn().query_row("SELECT count(*) FROM pragma_foreign_key_check", [], |r| r.get::<_, i64>(0)).unwrap(),
     });
-    let cipher_version: String = db.conn().query_row("PRAGMA cipher_version", [], |r| r.get(0)).unwrap_or_default();
-    let cipher_provider: String = db.conn().query_row("PRAGMA cipher_provider", [], |r| r.get(0)).unwrap_or_default();
+    let cipher_version: String = db
+        .conn()
+        .query_row("PRAGMA cipher_version", [], |r| r.get(0))
+        .unwrap_or_default();
+    let cipher_provider: String = db
+        .conn()
+        .query_row("PRAGMA cipher_provider", [], |r| r.get(0))
+        .unwrap_or_default();
     insert_probes(&db);
-    db.conn().execute_batch("PRAGMA wal_checkpoint(TRUNCATE);").unwrap();
+    db.conn()
+        .execute_batch("PRAGMA wal_checkpoint(TRUNCATE);")
+        .unwrap();
 
     // down: 2 → 0（带数据回滚）
     db.migrate_down_all().unwrap();
@@ -142,8 +162,13 @@ fn main() {
 
     // 再次写入探针，供外部 strings/grep 扫描
     insert_probes(&db);
-    db.conn().execute_batch("PRAGMA wal_checkpoint(TRUNCATE);").unwrap();
-    let rows = db.conn().query_row("SELECT count(*) FROM product", [], |r| r.get::<_, i64>(0)).unwrap();
+    db.conn()
+        .execute_batch("PRAGMA wal_checkpoint(TRUNCATE);")
+        .unwrap();
+    let rows = db
+        .conn()
+        .query_row("SELECT count(*) FROM product", [], |r| r.get::<_, i64>(0))
+        .unwrap();
     drop(db);
 
     // 错误密钥必须打不开；正确密钥必须能读回探针
@@ -151,7 +176,11 @@ fn main() {
     let reopened = Db::open(path, &key).unwrap();
     let probe_name: String = reopened
         .conn()
-        .query_row("SELECT name FROM product WHERE code='S2-PROBE-CODE-0'", [], |r| r.get(0))
+        .query_row(
+            "SELECT name FROM product WHERE code='S2-PROBE-CODE-0'",
+            [],
+            |r| r.get(0),
+        )
         .unwrap();
     let reopen_probe_ok = probe_name == ASCII_PROBES[0];
 

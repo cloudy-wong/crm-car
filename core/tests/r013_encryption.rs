@@ -1,5 +1,6 @@
 use crm_core::crypto::{
-    self, decrypt_attachment, encrypt_attachment, generate_recovery_code, scan_no_plaintext_key, unwrap_key_with_recovery, wrap_key_with_recovery, KeyProvider, LibSecretProvider, MasterKey,
+    self, decrypt_attachment, encrypt_attachment, generate_recovery_code, scan_no_plaintext_key,
+    unwrap_key_with_recovery, wrap_key_with_recovery, KeyProvider, LibSecretProvider, MasterKey,
 };
 use crm_core::models::*;
 use crm_core::ports::{Files, MemoryFiles};
@@ -20,7 +21,9 @@ fn test_r013_sqlcipher_ciphertext() {
             [],
         )
         .unwrap();
-    db.conn().execute_batch("PRAGMA wal_checkpoint(TRUNCATE);").unwrap();
+    db.conn()
+        .execute_batch("PRAGMA wal_checkpoint(TRUNCATE);")
+        .unwrap();
     drop(db);
     let raw = std::fs::read(&path).unwrap();
     let body = String::from_utf8_lossy(&raw);
@@ -44,7 +47,20 @@ fn test_r013_attachment_encrypted_key_provider() {
     let files = MemoryFiles::new();
     let key = test_key();
     let plaintext = "PDF-CONTENT-绝密-123456".as_bytes();
-    let meta = store::upload_attachment(&mut fx.db, &files, &key, &admin, &now, "account", &account.id, "secret.pdf", "application/pdf", plaintext, false).unwrap();
+    let meta = store::upload_attachment(
+        &mut fx.db,
+        &files,
+        &key,
+        &admin,
+        &now,
+        "account",
+        &account.id,
+        "secret.pdf",
+        "application/pdf",
+        plaintext,
+        false,
+    )
+    .unwrap();
     assert!(meta.storage_key.starts_with("blob/"));
     let encrypted = files.read_blob(&meta.storage_key).unwrap();
     assert_ne!(encrypted, plaintext);
@@ -53,23 +69,56 @@ fn test_r013_attachment_encrypted_key_provider() {
     assert_eq!(downloaded, plaintext);
 
     // 重复上传同内容：只存一份，ref_count+1
-    let meta2 = store::upload_attachment(&mut fx.db, &files, &key, &admin, &now, "account", &account.id, "copy.pdf", "application/pdf", plaintext, false).unwrap();
+    let meta2 = store::upload_attachment(
+        &mut fx.db,
+        &files,
+        &key,
+        &admin,
+        &now,
+        "account",
+        &account.id,
+        "copy.pdf",
+        "application/pdf",
+        plaintext,
+        false,
+    )
+    .unwrap();
     assert_eq!(meta2.storage_key, meta.storage_key);
     assert_eq!(meta2.ref_count, 2);
 
     // 内部附件对 rep 不可见
-    let internal = store::upload_attachment(&mut fx.db, &files, &key, &admin, &now, "account", &account.id, "internal.pdf", "application/pdf", b"internal-data", true).unwrap();
+    let internal = store::upload_attachment(
+        &mut fx.db,
+        &files,
+        &key,
+        &admin,
+        &now,
+        "account",
+        &account.id,
+        "internal.pdf",
+        "application/pdf",
+        b"internal-data",
+        true,
+    )
+    .unwrap();
     let rep = fx.rep.clone();
     let err = store::download_attachment(&fx.db, &files, &key, &rep, &internal.id).unwrap_err();
     assert_eq!(err.code, crm_core::ErrorCode::Denied);
-    assert!(LibSecretProvider::available(), "本机应存在 secret-tool（libsecret）");
+    assert!(
+        LibSecretProvider::available(),
+        "本机应存在 secret-tool（libsecret）"
+    );
     assert!(LibSecretProvider.kind().contains("libsecret"));
 }
 
 #[test]
 fn test_r013_no_plaintext_key() {
     let dir = TempDir::new().unwrap();
-    std::fs::write(dir.path().join("config.json"), r#"{"db":"data/crm.db","locale":"zh-CN"}"#).unwrap();
+    std::fs::write(
+        dir.path().join("config.json"),
+        r#"{"db":"data/crm.db","locale":"zh-CN"}"#,
+    )
+    .unwrap();
     let key = MasterKey::generate();
     let hits = scan_no_plaintext_key(dir.path(), &key).unwrap();
     assert!(hits.is_empty());
@@ -103,7 +152,10 @@ fn test_r013_recovery_code_required() {
     let no_code = MasterKey::generate();
     assert!(Db::open(&path, &no_code).is_err(), "没有恢复码无法解密");
     let moved = Db::open(&path, &recovered).unwrap();
-    let count: i64 = moved.conn().query_row("SELECT COUNT(*) FROM product", [], |r| r.get(0)).unwrap();
+    let count: i64 = moved
+        .conn()
+        .query_row("SELECT COUNT(*) FROM product", [], |r| r.get(0))
+        .unwrap();
     assert_eq!(count, 1, "导入恢复码后可解密");
     assert!(crypto::storage_key_for("abcdef").starts_with("blob/ab/cd/"));
 }

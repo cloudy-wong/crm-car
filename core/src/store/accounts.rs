@@ -16,7 +16,11 @@ pub fn map_account(row: &rusqlite::Row<'_>) -> rusqlite::Result<Account> {
         domain: row.get(4)?,
         tax_no: row.get(5)?,
         industry: Industry::parse(&row.get::<_, String>(6)?).map_err(to_sql_err)?,
-        scale: row.get::<_, Option<String>>(7)?.map(|s| Scale::parse(&s)).transpose().map_err(to_sql_err)?,
+        scale: row
+            .get::<_, Option<String>>(7)?
+            .map(|s| Scale::parse(&s))
+            .transpose()
+            .map_err(to_sql_err)?,
         province: row.get(8)?,
         city: row.get(9)?,
         phone: row.get(10)?,
@@ -48,10 +52,17 @@ pub fn map_account(row: &rusqlite::Row<'_>) -> rusqlite::Result<Account> {
 
 pub fn get_account(conn: &Connection, id: &Id) -> Result<Account> {
     let sql = format!("SELECT {ACCOUNT_COLS} FROM account WHERE id=?1 AND deleted_at IS NULL");
-    conn.query_row(&sql, [id.as_str()], map_account).optional()?.ok_or_else(|| AppError::not_found(format!("客户不存在：{id}")))
+    conn.query_row(&sql, [id.as_str()], map_account)
+        .optional()?
+        .ok_or_else(|| AppError::not_found(format!("客户不存在：{id}")))
 }
 
-pub fn list_accounts(conn: &Connection, actor: &Actor, limit: i64, offset: i64) -> Result<Vec<Account>> {
+pub fn list_accounts(
+    conn: &Connection,
+    actor: &Actor,
+    limit: i64,
+    offset: i64,
+) -> Result<Vec<Account>> {
     let sql = format!("SELECT {ACCOUNT_COLS} FROM account WHERE deleted_at IS NULL ORDER BY updated_at DESC LIMIT ?1 OFFSET ?2");
     let mut stmt = conn.prepare(&sql)?;
     let rows = stmt.query_map(params![limit, offset], map_account)?;
@@ -72,7 +83,11 @@ pub enum CreateAccountOutcome {
     Duplicates(Vec<DuplicateCandidate>),
 }
 
-pub fn dedupe_candidates(conn: &Connection, input: &rules::DedupeInput, exclude: Option<&Id>) -> Result<Vec<DuplicateCandidate>> {
+pub fn dedupe_candidates(
+    conn: &Connection,
+    input: &rules::DedupeInput,
+    exclude: Option<&Id>,
+) -> Result<Vec<DuplicateCandidate>> {
     let sql = "SELECT id, name, norm_name, domain, tax_no, phone, owner_id FROM account WHERE deleted_at IS NULL AND status<>'merged'";
     let mut stmt = conn.prepare(sql)?;
     let rows = stmt.query_map([], |r| {
@@ -94,7 +109,14 @@ pub fn dedupe_candidates(conn: &Connection, input: &rules::DedupeInput, exclude:
                 continue;
             }
         }
-        let hits = rules::dedupe_hit_keys(input, &name, &norm, domain.as_deref(), tax.as_deref(), phone.as_deref());
+        let hits = rules::dedupe_hit_keys(
+            input,
+            &name,
+            &norm,
+            domain.as_deref(),
+            tax.as_deref(),
+            phone.as_deref(),
+        );
         if !hits.is_empty() {
             candidates.push(DuplicateCandidate {
                 account_id: id_from_str(&id)?,
@@ -129,12 +151,16 @@ pub fn can_assign_owner(conn: &Connection, actor: &Actor, target: &Id) -> Result
 }
 
 fn owner_team(conn: &Connection, owner: &Id) -> Result<Id> {
-    conn.query_row("SELECT team_id FROM user WHERE id=?1 AND deleted_at IS NULL", [owner.as_str()], |r| r.get::<_, String>(0))
-        .optional()?
-        .ok_or_else(|| AppError::validation("owner 用户不存在"))?
-        .parse::<String>()
-        .map_err(|_| AppError::validation("owner 数据损坏"))
-        .and_then(|s| Id::from_str_checked(&s))
+    conn.query_row(
+        "SELECT team_id FROM user WHERE id=?1 AND deleted_at IS NULL",
+        [owner.as_str()],
+        |r| r.get::<_, String>(0),
+    )
+    .optional()?
+    .ok_or_else(|| AppError::validation("owner 用户不存在"))?
+    .parse::<String>()
+    .map_err(|_| AppError::validation("owner 数据损坏"))
+    .and_then(|s| Id::from_str_checked(&s))
 }
 
 fn ancestor_chain(conn: &Connection, parent: &Id) -> Result<Vec<String>> {
@@ -147,14 +173,24 @@ fn ancestor_chain(conn: &Connection, parent: &Id) -> Result<Vec<String>> {
             return Err(AppError::internal("客户层级异常：疑似环"));
         }
         chain.push(id.as_str().to_string());
-        let next: Option<String> = conn.query_row("SELECT parent_id FROM account WHERE id=?1", [id.as_str()], |r| r.get::<_, Option<String>>(0))?;
+        let next: Option<String> = conn.query_row(
+            "SELECT parent_id FROM account WHERE id=?1",
+            [id.as_str()],
+            |r| r.get::<_, Option<String>>(0),
+        )?;
         cursor = next.and_then(|s| Id::from_str_checked(&s).ok());
     }
     Ok(chain)
 }
 
 fn parent_depth(conn: &Connection, parent: &Id) -> Result<i32> {
-    let depth: Option<i32> = conn.query_row("SELECT depth FROM account WHERE id=?1 AND deleted_at IS NULL", [parent.as_str()], |r| r.get::<_, i32>(0)).optional()?;
+    let depth: Option<i32> = conn
+        .query_row(
+            "SELECT depth FROM account WHERE id=?1 AND deleted_at IS NULL",
+            [parent.as_str()],
+            |r| r.get::<_, i32>(0),
+        )
+        .optional()?;
     depth.ok_or_else(|| AppError::validation("父级客户不存在或已删除"))
 }
 
@@ -173,10 +209,18 @@ fn deepest_descendant_depth(conn: &Connection, id: &Id) -> Result<i32> {
     Ok(depth)
 }
 
-pub fn create_account(db: &mut Db, actor: &Actor, now: &str, input: NewAccount) -> Result<CreateAccountOutcome> {
+pub fn create_account(
+    db: &mut Db,
+    actor: &Actor,
+    now: &str,
+    input: NewAccount,
+) -> Result<CreateAccountOutcome> {
     rules::validate_account_fields(&input.name, input.tax_no.as_deref())?;
     crate::foundation::ensure_no_absolute_path(&input.name)?;
-    let owner = input.owner_id.clone().unwrap_or_else(|| actor.user_id.clone());
+    let owner = input
+        .owner_id
+        .clone()
+        .unwrap_or_else(|| actor.user_id.clone());
     ensure_active_owner(db.conn(), &owner)?;
     can_assign_owner(db.conn(), actor, &owner)?;
     let team = owner_team(db.conn(), &owner)?;
@@ -190,7 +234,12 @@ pub fn create_account(db: &mut Db, actor: &Actor, now: &str, input: NewAccount) 
         rules::ensure_no_cycle(&new_id_placeholder, &chain)?;
     }
 
-    let dedupe = rules::dedupe_input(&input.name, input.domain.as_deref(), input.tax_no.as_deref(), input.phone.as_deref());
+    let dedupe = rules::dedupe_input(
+        &input.name,
+        input.domain.as_deref(),
+        input.tax_no.as_deref(),
+        input.phone.as_deref(),
+    );
     let candidates = dedupe_candidates(db.conn(), &dedupe, None)?;
     let override_reason = input.override_reason.clone().unwrap_or_default();
     if !candidates.is_empty() {
@@ -198,7 +247,9 @@ pub fn create_account(db: &mut Db, actor: &Actor, now: &str, input: NewAccount) 
             return Ok(CreateAccountOutcome::Duplicates(candidates));
         }
         if !actor.is_admin() {
-            return Err(AppError::denied("仅 admin 可强制新建 override，且必须填写 reason"));
+            return Err(AppError::denied(
+                "仅 admin 可强制新建 override，且必须填写 reason",
+            ));
         }
     }
 
@@ -208,7 +259,11 @@ pub fn create_account(db: &mut Db, actor: &Actor, now: &str, input: NewAccount) 
         db,
         WriteCtx::new(actor, "M1", AuditAction::Create, "account", id.as_str())
             .at(now)
-            .reason(if override_reason.is_empty() { None } else { Some(override_reason.clone()) })
+            .reason(if override_reason.is_empty() {
+                None
+            } else {
+                Some(override_reason.clone())
+            })
             .changes(changes_json(vec![
                 ("status", Value::Null, json!("lead")),
                 ("name", Value::Null, json!(input.name.as_str())),
@@ -219,7 +274,17 @@ pub fn create_account(db: &mut Db, actor: &Actor, now: &str, input: NewAccount) 
         |tx| {
             insert_account_row(tx, &id, &input, actor, now, &owner, &team_id, depth)?;
             let payload = row_to_json(tx, "account", id.as_str())?.unwrap_or(json!({}));
-            append_change(tx, "account", id.as_str(), ChangeOp::Upsert, 1, &payload, None, &actor.device_id, now)?;
+            append_change(
+                tx,
+                "account",
+                id.as_str(),
+                ChangeOp::Upsert,
+                1,
+                &payload,
+                None,
+                &actor.device_id,
+                now,
+            )?;
             Ok(())
         },
     )?;
@@ -228,10 +293,27 @@ pub fn create_account(db: &mut Db, actor: &Actor, now: &str, input: NewAccount) 
 }
 
 #[allow(clippy::too_many_arguments)]
-pub fn insert_account_row(conn: &Connection, id: &Id, input: &NewAccount, actor: &Actor, now: &str, owner: &Id, team: &Id, depth: i32) -> Result<()> {
+pub fn insert_account_row(
+    conn: &Connection,
+    id: &Id,
+    input: &NewAccount,
+    actor: &Actor,
+    now: &str,
+    owner: &Id,
+    team: &Id,
+    depth: i32,
+) -> Result<()> {
     let norm = rules::normalize_name(&input.name);
-    let domain = input.domain.as_deref().map(rules::normalize_domain).filter(|s| !s.is_empty());
-    let tax = input.tax_no.as_deref().map(rules::normalize_tax_no).filter(|s| !s.is_empty());
+    let domain = input
+        .domain
+        .as_deref()
+        .map(rules::normalize_domain)
+        .filter(|s| !s.is_empty());
+    let tax = input
+        .tax_no
+        .as_deref()
+        .map(rules::normalize_tax_no)
+        .filter(|s| !s.is_empty());
     conn.execute(
         "INSERT INTO account (id, name, norm_name, short_name, domain, tax_no, industry, scale, province, city, phone, email, address, source, level, status, owner_id, team_id, parent_id, merged_into_id, internal_note, depth, created_at, created_by, updated_at, updated_by, row_version, origin_device_id)
          VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15,'lead',?16,?17,?18,NULL,?19,?20,?21,?22,?21,?22,1,?23)",
@@ -334,7 +416,11 @@ pub fn update_account_with_reason(
         next.industry = *v;
     }
     if let Some(v) = patch.scale {
-        changes.push(("scale", json!(next.scale.map(|s| s.as_str())), json!(v.as_str())));
+        changes.push((
+            "scale",
+            json!(next.scale.map(|s| s.as_str())),
+            json!(v.as_str()),
+        ));
         next.scale = Some(v);
     }
     if let Some(v) = &patch.phone {
@@ -385,7 +471,12 @@ pub fn update_account_with_reason(
             changes.push(("status", json!(next.status.as_str()), json!(to.as_str())));
             next.status = to;
             if to == AccountStatus::Churned {
-                let reason = patch.churn_reason.clone().or(patch.loss_reason.clone()).or(patch.reason.clone()).unwrap_or_default();
+                let reason = patch
+                    .churn_reason
+                    .clone()
+                    .or(patch.loss_reason.clone())
+                    .or(patch.reason.clone())
+                    .unwrap_or_default();
                 changes.push(("churn_reason", json!(next.churn_reason), json!(reason)));
                 next.churn_reason = Some(reason);
                 next.loss_reason = patch.loss_reason.clone().or(next.loss_reason);
@@ -413,7 +504,10 @@ pub fn update_account_with_reason(
         .at(now)
         .reason(reason)
         .changes(changes_json(changes.clone()));
-    let record = ScopeRecord { owner_id: &current.owner_id, team_path: &path };
+    let record = ScopeRecord {
+        owner_id: &current.owner_id,
+        team_path: &path,
+    };
     let scoped = write(db, ctx, 'U', Some(record), |tx| {
         if let Some(expected) = expected_version {
             let rows = tx.execute(
@@ -426,7 +520,11 @@ pub fn update_account_with_reason(
                 ],
             )?;
             if rows == 0 {
-                return Err(AppError::conflict("row_version 不一致，乐观锁拒绝提交").with_details(json!({"server_row_version": current.row_version, "expected": expected})));
+                return Err(
+                    AppError::conflict("row_version 不一致，乐观锁拒绝提交").with_details(
+                        json!({"server_row_version": current.row_version, "expected": expected}),
+                    ),
+                );
             }
         } else {
             tx.execute(
@@ -464,14 +562,40 @@ pub fn update_account_with_reason(
             };
             for descendant in descendants {
                 if let Some(payload) = row_to_json(tx, "account", &descendant)? {
-                    let rv = payload.get("row_version").and_then(|v| v.as_i64()).unwrap_or(1);
-                    append_change(tx, "account", &descendant, ChangeOp::Upsert, rv, &payload, None, &actor.device_id, now)?;
+                    let rv = payload
+                        .get("row_version")
+                        .and_then(|v| v.as_i64())
+                        .unwrap_or(1);
+                    append_change(
+                        tx,
+                        "account",
+                        &descendant,
+                        ChangeOp::Upsert,
+                        rv,
+                        &payload,
+                        None,
+                        &actor.device_id,
+                        now,
+                    )?;
                 }
             }
         }
         let payload = row_to_json(tx, "account", id.as_str())?.unwrap_or(json!({}));
-        let rv = payload.get("row_version").and_then(|v| v.as_i64()).unwrap_or(2);
-        append_change(tx, "account", id.as_str(), ChangeOp::Upsert, rv, &payload, None, &actor.device_id, now)?;
+        let rv = payload
+            .get("row_version")
+            .and_then(|v| v.as_i64())
+            .unwrap_or(2);
+        append_change(
+            tx,
+            "account",
+            id.as_str(),
+            ChangeOp::Upsert,
+            rv,
+            &payload,
+            None,
+            &actor.device_id,
+            now,
+        )?;
         Ok(())
     });
     scoped?;
@@ -479,13 +603,22 @@ pub fn update_account_with_reason(
         let denied = WriteCtx::new(actor, "M1", AuditAction::Update, "account", id.as_str())
             .at(now)
             .reason(Some(format!("不可见字段被忽略：{}", ignored.join(","))))
-            .changes(changes_json(ignored.iter().map(|f| (f.as_str(), json!(null), json!("ignored"))).collect()));
+            .changes(changes_json(
+                ignored
+                    .iter()
+                    .map(|f| (f.as_str(), json!(null), json!("ignored")))
+                    .collect(),
+            ));
         audit_denied(db.conn_mut(), &denied, "字段不可见，写操作静默忽略");
     }
     get_account(db.conn(), id)
 }
 
-pub fn account_guard(conn: &Connection, account: &Account, patch: &AccountPatch) -> Result<rules::AccountGuard> {
+pub fn account_guard(
+    conn: &Connection,
+    account: &Account,
+    patch: &AccountPatch,
+) -> Result<rules::AccountGuard> {
     let has_contract = get_i64(
         conn,
         "SELECT COUNT(*) FROM contract WHERE account_id=?1 AND status IN ('effective','performing','completed') AND deleted_at IS NULL",
@@ -500,14 +633,27 @@ pub fn account_guard(conn: &Connection, account: &Account, patch: &AccountPatch)
     Ok(rules::AccountGuard {
         has_effective_contract: has_contract,
         has_open_opportunity: has_open,
-        loss_reason: patch.loss_reason.clone().or_else(|| account.loss_reason.clone()),
-        churn_reason: patch.churn_reason.clone().or_else(|| account.churn_reason.clone()),
+        loss_reason: patch
+            .loss_reason
+            .clone()
+            .or_else(|| account.loss_reason.clone()),
+        churn_reason: patch
+            .churn_reason
+            .clone()
+            .or_else(|| account.churn_reason.clone()),
         reason: patch.reason.clone(),
         has_revive_task: revive,
     })
 }
 
-pub fn transition_account(db: &mut Db, actor: &Actor, now: &str, id: &Id, to: AccountStatus, reason: Option<String>) -> Result<Account> {
+pub fn transition_account(
+    db: &mut Db,
+    actor: &Actor,
+    now: &str,
+    id: &Id,
+    to: AccountStatus,
+    reason: Option<String>,
+) -> Result<Account> {
     let patch = AccountPatch {
         status: Some(to),
         reason: reason.clone(),
@@ -529,21 +675,40 @@ pub fn delete_account(db: &mut Db, actor: &Actor, now: &str, id: &Id) -> Result<
         [id.as_str()],
     )?;
     if open > 0 {
-        return Err(AppError::validation(format!("客户存在 {open} 个未终结商机，禁止删除")));
+        return Err(AppError::validation(format!(
+            "客户存在 {open} 个未终结商机，禁止删除"
+        )));
     }
     let path = team_path(db.conn(), &account.team_id)?;
     let ctx = WriteCtx::new(actor, "M1", AuditAction::Delete, "account", id.as_str())
         .at(now)
         .changes(changes_json(vec![("deleted_at", json!(null), json!(now))]));
-    let record = ScopeRecord { owner_id: &account.owner_id, team_path: &path };
+    let record = ScopeRecord {
+        owner_id: &account.owner_id,
+        team_path: &path,
+    };
     write(db, ctx, 'D', Some(record), |tx| {
         tx.execute(
             "UPDATE account SET deleted_at=?2, updated_at=?2, updated_by=?3, row_version=row_version+1 WHERE id=?1 AND deleted_at IS NULL",
             params![id.as_str(), now, actor.user_id.as_str()],
         )?;
         tx.execute("UPDATE contact SET deleted_at=?2, updated_at=?2, updated_by=?3, row_version=row_version+1 WHERE account_id=?1 AND deleted_at IS NULL", params![id.as_str(), now, actor.user_id.as_str()])?;
-        let rv = get_i64(tx, "SELECT row_version FROM account WHERE id=?1", &[&id.as_str()])?;
-        append_change(tx, "account", id.as_str(), ChangeOp::Delete, rv, &json!({}), Some(now), &actor.device_id, now)?;
+        let rv = get_i64(
+            tx,
+            "SELECT row_version FROM account WHERE id=?1",
+            &[&id.as_str()],
+        )?;
+        append_change(
+            tx,
+            "account",
+            id.as_str(),
+            ChangeOp::Delete,
+            rv,
+            &json!({}),
+            Some(now),
+            &actor.device_id,
+            now,
+        )?;
         Ok(())
     })
 }
@@ -558,15 +723,36 @@ pub fn transfer_account(
 ) -> Result<Account> {
     let account = get_account(db.conn(), account_id)?;
     let target = load_user(db.conn(), target_user)?;
-    rules::validate_transfer(actor, target.status == UserStatus::Active, &target.team_path)?;
+    rules::validate_transfer(
+        actor,
+        target.status == UserStatus::Active,
+        &target.team_path,
+    )?;
     let path = team_path(db.conn(), &account.team_id)?;
-    let ctx = WriteCtx::new(actor, "M1", AuditAction::Update, "account", account_id.as_str())
-        .at(now)
-        .changes(changes_json(vec![
-            ("owner_id", json!(account.owner_id.as_str()), json!(target.id.as_str())),
-            ("team_id", json!(account.team_id.as_str()), json!(target.team_id.as_str())),
-        ]));
-    let record = ScopeRecord { owner_id: &account.owner_id, team_path: &path };
+    let ctx = WriteCtx::new(
+        actor,
+        "M1",
+        AuditAction::Update,
+        "account",
+        account_id.as_str(),
+    )
+    .at(now)
+    .changes(changes_json(vec![
+        (
+            "owner_id",
+            json!(account.owner_id.as_str()),
+            json!(target.id.as_str()),
+        ),
+        (
+            "team_id",
+            json!(account.team_id.as_str()),
+            json!(target.team_id.as_str()),
+        ),
+    ]));
+    let record = ScopeRecord {
+        owner_id: &account.owner_id,
+        team_path: &path,
+    };
     write(db, ctx, 'U', Some(record), |tx| {
         tx.execute(
             "UPDATE account SET owner_id=?2, team_id=?3, updated_at=?4, updated_by=?5, row_version=row_version+1 WHERE id=?1",
@@ -579,15 +765,41 @@ pub fn transfer_account(
             )?;
         }
         let payload = row_to_json(tx, "account", account_id.as_str())?.unwrap_or(json!({}));
-        let rv = payload.get("row_version").and_then(|v| v.as_i64()).unwrap_or(1);
-        append_change(tx, "account", account_id.as_str(), ChangeOp::Upsert, rv, &payload, None, &actor.device_id, now)?;
+        let rv = payload
+            .get("row_version")
+            .and_then(|v| v.as_i64())
+            .unwrap_or(1);
+        append_change(
+            tx,
+            "account",
+            account_id.as_str(),
+            ChangeOp::Upsert,
+            rv,
+            &payload,
+            None,
+            &actor.device_id,
+            now,
+        )?;
         Ok(())
     })?;
     get_account(db.conn(), account_id)
 }
 
 /// BR-02 可逐字段裁决的字段集合（状态/owner/团队/层级/时间戳不参与合并）。
-pub const MERGEABLE_FIELDS: [&str; 12] = ["name", "short_name", "domain", "tax_no", "industry", "scale", "province", "city", "phone", "email", "address", "internal_note"];
+pub const MERGEABLE_FIELDS: [&str; 12] = [
+    "name",
+    "short_name",
+    "domain",
+    "tax_no",
+    "industry",
+    "scale",
+    "province",
+    "city",
+    "phone",
+    "email",
+    "address",
+    "internal_note",
+];
 
 fn merge_field_string(account: &Account, field: &str) -> Option<String> {
     let value = match field {
@@ -653,7 +865,11 @@ fn decision_source(decision: &Value, field: &str) -> Option<String> {
     if let Some(arr) = decision.as_array() {
         for entry in arr {
             if entry.get("field").and_then(|v| v.as_str()) == Some(field) {
-                if let Some(source) = entry.get("source").or_else(|| entry.get("from")).and_then(|v| v.as_str()) {
+                if let Some(source) = entry
+                    .get("source")
+                    .or_else(|| entry.get("from"))
+                    .and_then(|v| v.as_str())
+                {
                     if !source.trim().is_empty() {
                         return Some(source.to_string());
                     }
@@ -691,7 +907,9 @@ pub fn merge_accounts(
         }
         let s = get_account(db.conn(), sid)?;
         if s.status == AccountStatus::Merged {
-            return Err(AppError::validation(format!("源客户 {sid} 已合并，不能再次作为源")));
+            return Err(AppError::validation(format!(
+                "源客户 {sid} 已合并，不能再次作为源"
+            )));
         }
         sources.push(s);
     }
@@ -703,16 +921,23 @@ pub fn merge_accounts(
     let mut target_after: serde_json::Map<String, Value> = serde_json::Map::new();
     for source in &sources {
         for field in MERGEABLE_FIELDS {
-            let Some(source_value) = merge_field_string(source, field) else { continue };
+            let Some(source_value) = merge_field_string(source, field) else {
+                continue;
+            };
             let target_value = merge_field_string(&merged, field);
             let take = match decision_source(&decision, field).as_deref() {
-                Some(chosen) => chosen == source.id.as_str() && target_value.as_deref() != Some(source_value.as_str()),
+                Some(chosen) => {
+                    chosen == source.id.as_str()
+                        && target_value.as_deref() != Some(source_value.as_str())
+                }
                 None => target_value.is_none(),
             };
             if !take {
                 continue;
             }
-            target_before.entry(field.to_string()).or_insert(json!(target_value));
+            target_before
+                .entry(field.to_string())
+                .or_insert(json!(target_value));
             target_after.insert(field.to_string(), json!(source_value));
             set_merge_field(&mut merged, field, &source_value)?;
         }
@@ -720,7 +945,11 @@ pub fn merge_accounts(
     let mut changes: Vec<(&str, Value, Value)> = Vec::new();
     for field in MERGEABLE_FIELDS {
         if let Some(after) = target_after.get(field) {
-            changes.push((field, target_before.get(field).cloned().unwrap_or(Value::Null), after.clone()));
+            changes.push((
+                field,
+                target_before.get(field).cloned().unwrap_or(Value::Null),
+                after.clone(),
+            ));
         }
     }
     let prev_statuses: serde_json::Map<String, Value> = sources
@@ -730,14 +959,25 @@ pub fn merge_accounts(
 
     let merge_id = Id::new();
     let undo_deadline = add_days(now, 7)?;
-    let ctx = WriteCtx::new(actor, "M1", AuditAction::Merge, "account", target_id.as_str())
-        .at(now)
-        .changes(changes_json(changes))
-        .reason(Some(format!("merge {}", merge_id.as_str())));
-    let record = ScopeRecord { owner_id: &target.owner_id, team_path: &target_path };
+    let ctx = WriteCtx::new(
+        actor,
+        "M1",
+        AuditAction::Merge,
+        "account",
+        target_id.as_str(),
+    )
+    .at(now)
+    .changes(changes_json(changes))
+    .reason(Some(format!("merge {}", merge_id.as_str())));
+    let record = ScopeRecord {
+        owner_id: &target.owner_id,
+        team_path: &target_path,
+    };
     let outcome = write(db, ctx, 'U', Some(record), |tx| {
         for field in MERGEABLE_FIELDS {
-            let Some(after) = target_after.get(field) else { continue };
+            let Some(after) = target_after.get(field) else {
+                continue;
+            };
             let after = after.as_str().unwrap_or("");
             if field == "name" {
                 tx.execute(
@@ -753,15 +993,30 @@ pub fn merge_accounts(
         }
         if !target_after.is_empty() {
             let payload = row_to_json(tx, "account", target.id.as_str())?.unwrap_or(json!({}));
-            let rv = payload.get("row_version").and_then(|v| v.as_i64()).unwrap_or(1);
-            append_change(tx, "account", target.id.as_str(), ChangeOp::Upsert, rv, &payload, None, &actor.device_id, now)?;
+            let rv = payload
+                .get("row_version")
+                .and_then(|v| v.as_i64())
+                .unwrap_or(1);
+            append_change(
+                tx,
+                "account",
+                target.id.as_str(),
+                ChangeOp::Upsert,
+                rv,
+                &payload,
+                None,
+                &actor.device_id,
+                now,
+            )?;
         }
         let mut repointed: serde_json::Map<String, Value> = serde_json::Map::new();
         for source in &sources {
             // 先记下源名下未终结商机（引用重指向前），用于归属确认任务。
             let open_opps: Vec<(String, String)> = {
                 let mut stmt = tx.prepare("SELECT id, owner_id FROM opportunity WHERE account_id=?1 AND stage NOT IN ('W','L') AND deleted_at IS NULL")?;
-                let rows = stmt.query_map([source.id.as_str()], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)))?;
+                let rows = stmt.query_map([source.id.as_str()], |r| {
+                    Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?))
+                })?;
                 rows.collect::<std::result::Result<Vec<_>, _>>()?
             };
             let pairs: [(&str, &str); 7] = [
@@ -775,7 +1030,9 @@ pub fn merge_accounts(
             ];
             for (table, col) in pairs {
                 let ids: Vec<String> = {
-                    let mut stmt = tx.prepare(&format!("SELECT id FROM {table} WHERE {col}=?1 AND deleted_at IS NULL"))?;
+                    let mut stmt = tx.prepare(&format!(
+                        "SELECT id FROM {table} WHERE {col}=?1 AND deleted_at IS NULL"
+                    ))?;
                     let rows = stmt.query_map([source.id.as_str()], |r| r.get::<_, String>(0))?;
                     rows.collect::<std::result::Result<Vec<_>, _>>()?
                 };
@@ -786,7 +1043,11 @@ pub fn merge_accounts(
                     &format!("UPDATE {table} SET {col}=?2, updated_at=?3, updated_by=?4, row_version=row_version+1 WHERE {col}=?1 AND deleted_at IS NULL"),
                     params![source.id.as_str(), target.id.as_str(), now, actor.user_id.as_str()],
                 )?;
-                if let Some(arr) = repointed.entry(table.to_string()).or_insert_with(|| json!([])).as_array_mut() {
+                if let Some(arr) = repointed
+                    .entry(table.to_string())
+                    .or_insert_with(|| json!([]))
+                    .as_array_mut()
+                {
                     for id in ids {
                         arr.push(json!({"id": id, "from": source.id.as_str()}));
                     }
@@ -806,8 +1067,21 @@ pub fn merge_accounts(
                 params![source.id.as_str(), target.id.as_str(), now, actor.user_id.as_str()],
             )?;
             let payload = row_to_json(tx, "account", source.id.as_str())?.unwrap_or(json!({}));
-            let rv = payload.get("row_version").and_then(|v| v.as_i64()).unwrap_or(1);
-            append_change(tx, "account", source.id.as_str(), ChangeOp::Upsert, rv, &payload, None, &actor.device_id, now)?;
+            let rv = payload
+                .get("row_version")
+                .and_then(|v| v.as_i64())
+                .unwrap_or(1);
+            append_change(
+                tx,
+                "account",
+                source.id.as_str(),
+                ChangeOp::Upsert,
+                rv,
+                &payload,
+                None,
+                &actor.device_id,
+                now,
+            )?;
         }
         tx.execute(
             "INSERT INTO merge_log (id, entity_type, target_id, source_ids, field_decision, merged_by, merged_at, undo_deadline)
@@ -827,7 +1101,12 @@ pub fn merge_accounts(
                 undo_deadline
             ],
         )?;
-        Ok(MergeOutcome { merge_id: merge_id.clone(), target_id: target_id.clone(), source_ids: source_ids.to_vec(), undo_deadline: undo_deadline.clone() })
+        Ok(MergeOutcome {
+            merge_id: merge_id.clone(),
+            target_id: target_id.clone(),
+            source_ids: source_ids.to_vec(),
+            undo_deadline: undo_deadline.clone(),
+        })
     })?;
     Ok(outcome)
 }
@@ -844,7 +1123,11 @@ pub fn undo_merge(db: &mut Db, actor: &Actor, now: &str, merge_id: &Id) -> Resul
         .ok_or_else(|| AppError::not_found("合并记录不存在"))?;
     let undone: Option<String> = db
         .conn()
-        .query_row("SELECT id FROM merge_log WHERE json_extract(field_decision, '$.undo_of')=?1", [merge_id.as_str()], |r| r.get(0))
+        .query_row(
+            "SELECT id FROM merge_log WHERE json_extract(field_decision, '$.undo_of')=?1",
+            [merge_id.as_str()],
+            |r| r.get(0),
+        )
         .optional()?;
     if undone.is_some() {
         return Err(AppError::validation("该合并已撤销"));
@@ -853,8 +1136,18 @@ pub fn undo_merge(db: &mut Db, actor: &Actor, now: &str, merge_id: &Id) -> Resul
     let target_id = Id::from_str_checked(&target)?;
     let target_account = get_account(db.conn(), &target_id)?;
     let target_path = team_path(db.conn(), &target_account.team_id)?;
-    let record = ScopeRecord { owner_id: &target_account.owner_id, team_path: &target_path };
-    let ctx = WriteCtx::new(actor, "M1", AuditAction::MergeUndo, "account", target_id.as_str()).at(now);
+    let record = ScopeRecord {
+        owner_id: &target_account.owner_id,
+        team_path: &target_path,
+    };
+    let ctx = WriteCtx::new(
+        actor,
+        "M1",
+        AuditAction::MergeUndo,
+        "account",
+        target_id.as_str(),
+    )
+    .at(now);
     write(db, ctx, 'U', Some(record), |tx| {
         let sources: Vec<String> = serde_json::from_str(&sources_json)?;
         let decision: Value = serde_json::from_str(&decision_json)?;
@@ -867,12 +1160,25 @@ pub fn undo_merge(db: &mut Db, actor: &Actor, now: &str, merge_id: &Id) -> Resul
                         if id.is_empty() || from.is_empty() {
                             continue;
                         }
-                        let col = if table == "attachment" || table == "custom_field_value" || table == "tag_link" {
+                        let col = if table == "attachment"
+                            || table == "custom_field_value"
+                            || table == "tag_link"
+                        {
                             "entity_id"
                         } else {
                             "account_id"
                         };
-                        if ["contact", "opportunity", "contract", "activity", "attachment", "custom_field_value", "tag_link"].contains(&table.as_str()) {
+                        if [
+                            "contact",
+                            "opportunity",
+                            "contract",
+                            "activity",
+                            "attachment",
+                            "custom_field_value",
+                            "tag_link",
+                        ]
+                        .contains(&table.as_str())
+                        {
                             tx.execute(&format!("UPDATE {table} SET {col}=?2, updated_at=?3, updated_by=?4, row_version=row_version+1 WHERE id=?1"), params![id, from, now, actor.user_id.as_str()])?;
                         }
                     }
@@ -893,7 +1199,9 @@ pub fn undo_merge(db: &mut Db, actor: &Actor, now: &str, merge_id: &Id) -> Resul
         // 撤销逐字段裁决：目标被源补齐/点选的字段恢复合并前的值。
         if let Some(before) = decision.get("target_before").and_then(|v| v.as_object()) {
             for field in MERGEABLE_FIELDS {
-                let Some(value) = before.get(field) else { continue };
+                let Some(value) = before.get(field) else {
+                    continue;
+                };
                 match value {
                     Value::Null => {
                         tx.execute(
@@ -951,7 +1259,10 @@ pub fn auto_promote_account_on_contract(
     let account = get_account(db.conn(), account_id)?;
     match account.status {
         AccountStatus::Active => {
-            let patch = AccountPatch { status: Some(AccountStatus::Customer), ..Default::default() };
+            let patch = AccountPatch {
+                status: Some(AccountStatus::Customer),
+                ..Default::default()
+            };
             update_account_system(
                 db,
                 actor,
@@ -972,7 +1283,17 @@ pub fn auto_promote_account_on_contract(
             )?;
             if inserted > 0 {
                 let payload = row_to_json(&tx, "task", task_id.as_str())?.unwrap_or(json!({}));
-                append_change(&tx, "task", task_id.as_str(), ChangeOp::Upsert, 1, &payload, None, &actor.device_id, now)?;
+                append_change(
+                    &tx,
+                    "task",
+                    task_id.as_str(),
+                    ChangeOp::Upsert,
+                    1,
+                    &payload,
+                    None,
+                    &actor.device_id,
+                    now,
+                )?;
                 bump_epoch(&tx, "task")?;
             }
             tx.commit()?;
@@ -998,10 +1319,19 @@ pub fn archive_stale_accounts(db: &mut Db, actor: &Actor, now: &str) -> Result<u
         let ctx = WriteCtx::new(actor, "M1", AuditAction::Update, "account", id.as_str())
             .at(now)
             .changes(changes_json(vec![("archived_at", json!(null), json!(now))]));
-        write(db, ctx, 'U', Some(ScopeRecord { owner_id: &account.owner_id, team_path: &path }), |tx| {
-            tx.execute("UPDATE account SET archived_at=?2, updated_at=?2, updated_by=?3, row_version=row_version+1 WHERE id=?1", params![id, now, actor.user_id.as_str()])?;
-            Ok(())
-        })?;
+        write(
+            db,
+            ctx,
+            'U',
+            Some(ScopeRecord {
+                owner_id: &account.owner_id,
+                team_path: &path,
+            }),
+            |tx| {
+                tx.execute("UPDATE account SET archived_at=?2, updated_at=?2, updated_by=?3, row_version=row_version+1 WHERE id=?1", params![id, now, actor.user_id.as_str()])?;
+                Ok(())
+            },
+        )?;
     }
     Ok(ids.len())
 }

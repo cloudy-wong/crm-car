@@ -149,8 +149,18 @@ fn seed(fx: &mut Fixture) -> Result<()> {
     // teams
     for (id, name, parent, path) in [
         (&fx.team_root, "总部", None, "/root/"),
-        (&fx.team_a, "华北", Some(fx.team_root.as_str().to_string()), "/root/a/"),
-        (&fx.team_b, "华东", Some(fx.team_root.as_str().to_string()), "/root/b/"),
+        (
+            &fx.team_a,
+            "华北",
+            Some(fx.team_root.as_str().to_string()),
+            "/root/a/",
+        ),
+        (
+            &fx.team_b,
+            "华东",
+            Some(fx.team_root.as_str().to_string()),
+            "/root/b/",
+        ),
     ] {
         fx.db.conn().execute(
             "INSERT INTO team (id, name, parent_id, path, active, created_at, created_by, updated_at, updated_by, row_version, origin_device_id) VALUES (?1,?2,?3,?4,1,?5,'system',?5,'system',1,'system')",
@@ -159,10 +169,34 @@ fn seed(fx: &mut Fixture) -> Result<()> {
     }
     // roles
     for (id, code, name, scope, perms) in [
-        (&fx.role_admin, "admin", "系统管理员", "all", r#"{"M1":["C","R","U","D","X","B"]}"#),
-        (&fx.role_director, "director", "销售总监", "all", r#"{"M1":["C","R","U","D","X","B"]}"#),
-        (&fx.role_manager, "manager", "销售经理", "team_tree", r#"{"M1":["C","R","U","D","X","B"]}"#),
-        (&fx.role_rep, "rep", "销售代表", "self", r#"{"M1":["C","R","U","X"]}"#),
+        (
+            &fx.role_admin,
+            "admin",
+            "系统管理员",
+            "all",
+            r#"{"M1":["C","R","U","D","X","B"]}"#,
+        ),
+        (
+            &fx.role_director,
+            "director",
+            "销售总监",
+            "all",
+            r#"{"M1":["C","R","U","D","X","B"]}"#,
+        ),
+        (
+            &fx.role_manager,
+            "manager",
+            "销售经理",
+            "team_tree",
+            r#"{"M1":["C","R","U","D","X","B"]}"#,
+        ),
+        (
+            &fx.role_rep,
+            "rep",
+            "销售代表",
+            "self",
+            r#"{"M1":["C","R","U","X"]}"#,
+        ),
         (&fx.role_viewer, "viewer", "只读", "all", r#"{"M1":["R"]}"#),
     ] {
         fx.db.conn().execute(
@@ -172,12 +206,42 @@ fn seed(fx: &mut Fixture) -> Result<()> {
     }
     // users
     let specs: [(Id, Id, Id, &str); 6] = [
-        (fx.admin.user_id.clone(), fx.role_admin.clone(), fx.team_root.clone(), "admin"),
-        (fx.director.user_id.clone(), fx.role_director.clone(), fx.team_root.clone(), "director"),
-        (fx.manager.user_id.clone(), fx.role_manager.clone(), fx.team_a.clone(), "manager"),
-        (fx.rep.user_id.clone(), fx.role_rep.clone(), fx.team_a.clone(), "rep"),
-        (fx.rep_b.user_id.clone(), fx.role_rep.clone(), fx.team_b.clone(), "rep_b"),
-        (fx.viewer.user_id.clone(), fx.role_viewer.clone(), fx.team_root.clone(), "viewer"),
+        (
+            fx.admin.user_id.clone(),
+            fx.role_admin.clone(),
+            fx.team_root.clone(),
+            "admin",
+        ),
+        (
+            fx.director.user_id.clone(),
+            fx.role_director.clone(),
+            fx.team_root.clone(),
+            "director",
+        ),
+        (
+            fx.manager.user_id.clone(),
+            fx.role_manager.clone(),
+            fx.team_a.clone(),
+            "manager",
+        ),
+        (
+            fx.rep.user_id.clone(),
+            fx.role_rep.clone(),
+            fx.team_a.clone(),
+            "rep",
+        ),
+        (
+            fx.rep_b.user_id.clone(),
+            fx.role_rep.clone(),
+            fx.team_b.clone(),
+            "rep_b",
+        ),
+        (
+            fx.viewer.user_id.clone(),
+            fx.role_viewer.clone(),
+            fx.team_root.clone(),
+            "viewer",
+        ),
     ];
     for (user_id, role, team, login) in specs {
         fx.db.conn().execute(
@@ -201,12 +265,20 @@ fn seed(fx: &mut Fixture) -> Result<()> {
 }
 
 pub fn set_password(fx: &mut Fixture, user: &Id, hash: &str) -> Result<()> {
-    fx.db.conn().execute("UPDATE user SET password_hash=?2 WHERE id=?1", rusqlite::params![user.as_str(), hash])?;
+    fx.db.conn().execute(
+        "UPDATE user SET password_hash=?2 WHERE id=?1",
+        rusqlite::params![user.as_str(), hash],
+    )?;
     Ok(())
 }
 
 /// 直接在事务内插一条客户（绕过 dedupe，供状态机/指标夹具使用）。
-pub fn insert_account(fx: &mut Fixture, owner: &Actor, name: &str, status: AccountStatus) -> Result<Account> {
+pub fn insert_account(
+    fx: &mut Fixture,
+    owner: &Actor,
+    name: &str,
+    status: AccountStatus,
+) -> Result<Account> {
     let id = Id::new();
     let now = fx.now.clone();
     fx.db.conn().execute(
@@ -222,7 +294,15 @@ pub fn insert_account(fx: &mut Fixture, owner: &Actor, name: &str, status: Accou
 }
 
 /// 写一条 status 变更审计（M-11 夹具）。
-pub fn audit_status_change(fx: &mut Fixture, account_id: &Id, from: AccountStatus, to: AccountStatus, at: &str, action: &str, reason: &str) -> Result<()> {
+pub fn audit_status_change(
+    fx: &mut Fixture,
+    account_id: &Id,
+    from: AccountStatus,
+    to: AccountStatus,
+    at: &str,
+    action: &str,
+    reason: &str,
+) -> Result<()> {
     fx.db.conn().execute(
         "INSERT INTO audit_log (id, at, actor_id, actor_device, action, entity_type, entity_id, field_changes, result, reason) VALUES (?1,?2,?3,?4,?5,'account',?6,?7,'success',?8)",
         rusqlite::params![
@@ -230,7 +310,10 @@ pub fn audit_status_change(fx: &mut Fixture, account_id: &Id, from: AccountStatu
             serde_json::to_string(&serde_json::json!([{"field":"status","before":from.as_str(),"after":to.as_str()}])).unwrap_or_default(), reason
         ],
     )?;
-    fx.db.conn().execute("UPDATE account SET status=?2, updated_at=?3 WHERE id=?1", rusqlite::params![account_id.as_str(), to.as_str(), at])?;
+    fx.db.conn().execute(
+        "UPDATE account SET status=?2, updated_at=?3 WHERE id=?1",
+        rusqlite::params![account_id.as_str(), to.as_str(), at],
+    )?;
     Ok(())
 }
 
@@ -245,7 +328,12 @@ pub fn add_contact(fx: &mut Fixture, account: &Id, name: &str, primary: bool) ->
     Ok(id)
 }
 
-pub fn add_contract(fx: &mut Fixture, actor: &Actor, account: &Id, status: ContractStatus) -> Result<Id> {
+pub fn add_contract(
+    fx: &mut Fixture,
+    actor: &Actor,
+    account: &Id,
+    status: ContractStatus,
+) -> Result<Id> {
     let id = Id::new();
     let now = fx.now.clone();
     let today = &now[0..10];
@@ -257,7 +345,12 @@ pub fn add_contract(fx: &mut Fixture, actor: &Actor, account: &Id, status: Contr
     Ok(id)
 }
 
-pub fn add_open_opportunity(fx: &mut Fixture, actor: &Actor, account: &Id, stage: OppStage) -> Result<Id> {
+pub fn add_open_opportunity(
+    fx: &mut Fixture,
+    actor: &Actor,
+    account: &Id,
+    stage: OppStage,
+) -> Result<Id> {
     let id = Id::new();
     let now = fx.now.clone();
     fx.db.conn().execute(

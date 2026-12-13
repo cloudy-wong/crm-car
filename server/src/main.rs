@@ -6,7 +6,9 @@ use tower_http::cors::{Any, CorsLayer};
 
 #[tokio::main]
 async fn main() {
-    tracing_subscriber::fmt().with_env_filter(tracing_subscriber::EnvFilter::from_default_env()).init();
+    tracing_subscriber::fmt()
+        .with_env_filter(tracing_subscriber::EnvFilter::from_default_env())
+        .init();
     let (mut db, key) = match bootstrap::open_from_env() {
         Ok(v) => v,
         Err(e) => {
@@ -14,7 +16,8 @@ async fn main() {
             std::process::exit(2);
         }
     };
-    let password = std::env::var("CRM_ADMIN_PASSWORD").unwrap_or_else(|_| "AdminPassw0rd!".to_string());
+    let password =
+        std::env::var("CRM_ADMIN_PASSWORD").unwrap_or_else(|_| "AdminPassw0rd!".to_string());
     match bootstrap::ensure_admin(&mut db, &password) {
         Ok(status) => eprintln!("初始化：{status}"),
         Err(e) => {
@@ -25,7 +28,10 @@ async fn main() {
     let state = ServerState::new(db, Arc::new(MemoryFiles::new()), key, Arc::new(SystemClock));
     let addr = std::env::var("CRM_BIND").unwrap_or_else(|_| "127.0.0.1:8787".to_string());
     let cors = CorsLayer::new()
-        .allow_origin(["https://localhost:5173".parse().expect("origin"), "http://localhost:5173".parse().expect("origin")])
+        .allow_origin([
+            "https://localhost:5173".parse().expect("origin"),
+            "http://localhost:5173".parse().expect("origin"),
+        ])
         .allow_methods(Any)
         .allow_headers(Any);
     let app = crm_server::router(state).layer(cors);

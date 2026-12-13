@@ -26,15 +26,30 @@ async fn test_sync_device_registration_and_bidirectional() {
     let account = ctx.account(&rep, "双端同步客户", AccountStatus::Active);
     let (rv, _): (i64, String) = {
         let db = ctx.state.db.lock().unwrap();
-        db.conn().query_row("SELECT row_version, name FROM account WHERE id=?1", [account.as_str()], |r| Ok((r.get(0)?, r.get(1)?))).unwrap()
+        db.conn()
+            .query_row(
+                "SELECT row_version, name FROM account WHERE id=?1",
+                [account.as_str()],
+                |r| Ok((r.get(0)?, r.get(1)?)),
+            )
+            .unwrap()
     };
 
     let manager_token = ctx.token("manager").await;
-    let (status, device) = ctx.json(Method::POST, "/sync/devices", &manager_token, Some(json!({"name": "Arch 桌面", "platform": "linux"}))).await;
+    let (status, device) = ctx
+        .json(
+            Method::POST,
+            "/sync/devices",
+            &manager_token,
+            Some(json!({"name": "Arch 桌面", "platform": "linux"})),
+        )
+        .await;
     assert_eq!(status, StatusCode::OK, "{device}");
     let device_token = device["token"].as_str().unwrap().to_string();
 
-    let (status, status_body) = ctx.json(Method::GET, "/sync/status", &device_token, None).await;
+    let (status, status_body) = ctx
+        .json(Method::GET, "/sync/status", &device_token, None)
+        .await;
     assert_eq!(status, StatusCode::OK, "设备令牌可用于同步：{status_body}");
 
     let change_id = Id::new();
@@ -47,18 +62,44 @@ async fn test_sync_device_registration_and_bidirectional() {
         "fields": {"name": "双端同步客户-桌面改", "phone": "13800008888"},
         "base_fields": {"name": "双端同步客户", "phone": null}
     });
-    let (status, pushed) = ctx.json(Method::POST, "/sync/changes", &manager_token, Some(json!({"base_seq": 0, "changes": [change.clone()]}))).await;
+    let (status, pushed) = ctx
+        .json(
+            Method::POST,
+            "/sync/changes",
+            &manager_token,
+            Some(json!({"base_seq": 0, "changes": [change.clone()]})),
+        )
+        .await;
     assert_eq!(status, StatusCode::OK, "{pushed}");
     assert_eq!(pushed["results"][0]["status"], "applied");
 
-    let (_, again) = ctx.json(Method::POST, "/sync/changes", &manager_token, Some(json!({"changes": [change]}))).await;
-    assert_eq!(again["results"][0]["row_version"], pushed["results"][0]["row_version"], "重复 push 幂等");
+    let (_, again) = ctx
+        .json(
+            Method::POST,
+            "/sync/changes",
+            &manager_token,
+            Some(json!({"changes": [change]})),
+        )
+        .await;
+    assert_eq!(
+        again["results"][0]["row_version"], pushed["results"][0]["row_version"],
+        "重复 push 幂等"
+    );
 
     let admin_token = ctx.token("admin").await;
-    let (status, page) = ctx.json(Method::GET, "/sync/changes?since=0&limit=500", &admin_token, None).await;
+    let (status, page) = ctx
+        .json(
+            Method::GET,
+            "/sync/changes?since=0&limit=500",
+            &admin_token,
+            None,
+        )
+        .await;
     assert_eq!(status, StatusCode::OK, "{page}");
     let changes = page["changes"].as_array().unwrap();
-    assert!(changes.iter().any(|c| c["entity_id"] == account.as_str() && c["fields"]["phone"] == "13800008888"));
+    assert!(changes
+        .iter()
+        .any(|c| c["entity_id"] == account.as_str() && c["fields"]["phone"] == "13800008888"));
 }
 
 #[tokio::test]
@@ -68,19 +109,38 @@ async fn test_sync_conflict_resolution_api() {
     let account = ctx.account(&rep, "冲突裁决客户", AccountStatus::Active);
     let rv: i64 = {
         let db = ctx.state.db.lock().unwrap();
-        db.conn().query_row("SELECT row_version FROM account WHERE id=?1", [account.as_str()], |r| r.get(0)).unwrap()
+        db.conn()
+            .query_row(
+                "SELECT row_version FROM account WHERE id=?1",
+                [account.as_str()],
+                |r| r.get(0),
+            )
+            .unwrap()
     };
     let token = ctx.token("manager").await;
     let first = json!({
         "change_id": Id::new().as_str(), "entity": "account", "entity_id": account.as_str(), "op": "upsert",
         "base_row_version": rv, "fields": {"name": "第一次改名"}, "base_fields": {"name": "冲突裁决客户"}
     });
-    ctx.json(Method::POST, "/sync/changes", &token, Some(json!({"changes": [first]}))).await;
+    ctx.json(
+        Method::POST,
+        "/sync/changes",
+        &token,
+        Some(json!({"changes": [first]})),
+    )
+    .await;
     let second = json!({
         "change_id": Id::new().as_str(), "entity": "account", "entity_id": account.as_str(), "op": "upsert",
         "base_row_version": rv, "fields": {"name": "第二次改名"}, "base_fields": {"name": "冲突裁决客户"}
     });
-    let (status, pushed) = ctx.json(Method::POST, "/sync/changes", &token, Some(json!({"changes": [second]}))).await;
+    let (status, pushed) = ctx
+        .json(
+            Method::POST,
+            "/sync/changes",
+            &token,
+            Some(json!({"changes": [second]})),
+        )
+        .await;
     assert_eq!(status, StatusCode::OK);
     assert_eq!(pushed["results"][0]["status"], "conflict");
 
@@ -90,11 +150,24 @@ async fn test_sync_conflict_resolution_api() {
     assert_eq!(items.len(), 1);
     let conflict_id = items[0]["id"].as_str().unwrap().to_string();
 
-    let (status, _) = ctx.json(Method::POST, &format!("/conflicts/{conflict_id}/resolve"), &token, Some(json!({"resolution": "client"}))).await;
+    let (status, _) = ctx
+        .json(
+            Method::POST,
+            &format!("/conflicts/{conflict_id}/resolve"),
+            &token,
+            Some(json!({"resolution": "client"})),
+        )
+        .await;
     assert_eq!(status, StatusCode::OK);
     let name: String = {
         let db = ctx.state.db.lock().unwrap();
-        db.conn().query_row("SELECT name FROM account WHERE id=?1", [account.as_str()], |r| r.get(0)).unwrap()
+        db.conn()
+            .query_row(
+                "SELECT name FROM account WHERE id=?1",
+                [account.as_str()],
+                |r| r.get(0),
+            )
+            .unwrap()
     };
     assert_eq!(name, "第二次改名");
 }
@@ -105,7 +178,14 @@ async fn test_sync_offline_opportunity_create_and_web_stage_edit() {
     let rep = ctx.actors.rep.clone();
     let account = ctx.account(&rep, "离线商机客户", AccountStatus::Active);
     let manager_token = ctx.token("manager").await;
-    let (status, device) = ctx.json(Method::POST, "/sync/devices", &manager_token, Some(json!({"name": "Arch 桌面", "platform": "linux"}))).await;
+    let (status, device) = ctx
+        .json(
+            Method::POST,
+            "/sync/devices",
+            &manager_token,
+            Some(json!({"name": "Arch 桌面", "platform": "linux"})),
+        )
+        .await;
     assert_eq!(status, StatusCode::OK, "{device}");
     let device_token = device["token"].as_str().unwrap().to_string();
     let opp_id = Id::new();
@@ -125,22 +205,50 @@ async fn test_sync_offline_opportunity_create_and_web_stage_edit() {
         },
         "base_fields": {}
     });
-    let (status, pushed) = ctx.json(Method::POST, "/sync/changes", &device_token, Some(json!({"changes": [change]}))).await;
+    let (status, pushed) = ctx
+        .json(
+            Method::POST,
+            "/sync/changes",
+            &device_token,
+            Some(json!({"changes": [change]})),
+        )
+        .await;
     assert_eq!(status, StatusCode::OK, "{pushed}");
     assert_eq!(pushed["results"][0]["status"], "applied");
     assert_eq!(pushed["results"][0]["row_version"], 1);
 
-    let (status, opp) = ctx.json(Method::GET, &format!("/opportunities/{opp_id}"), &manager_token, None).await;
+    let (status, opp) = ctx
+        .json(
+            Method::GET,
+            &format!("/opportunities/{opp_id}"),
+            &manager_token,
+            None,
+        )
+        .await;
     assert_eq!(status, StatusCode::OK, "{opp}");
     assert_eq!(opp["stage"], "S0");
     assert_eq!(opp["row_version"], 1);
 
     // Web 改同一商机的阶段字段；桌面下次 pull 应看到 S1。
-    let (status, changed) = ctx.json(Method::POST, &format!("/opportunities/{opp_id}/transition"), &manager_token, Some(json!({"to": "S1"}))).await;
+    let (status, changed) = ctx
+        .json(
+            Method::POST,
+            &format!("/opportunities/{opp_id}/transition"),
+            &manager_token,
+            Some(json!({"to": "S1"})),
+        )
+        .await;
     assert_eq!(status, StatusCode::OK, "{changed}");
     assert_eq!(changed["stage"], "S1");
     assert_eq!(changed["row_version"], 2);
-    let (status, page) = ctx.json(Method::GET, "/sync/changes?since=0&limit=500", &device_token, None).await;
+    let (status, page) = ctx
+        .json(
+            Method::GET,
+            "/sync/changes?since=0&limit=500",
+            &device_token,
+            None,
+        )
+        .await;
     assert_eq!(status, StatusCode::OK);
     let item = page["changes"]
         .as_array()

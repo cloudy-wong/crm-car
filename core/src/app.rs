@@ -30,7 +30,12 @@ impl App {
         store::create_account(&mut self.db, &actor, &now, input)
     }
 
-    pub fn update_account(&mut self, id: &Id, patch: AccountPatch, expected: Option<i64>) -> Result<Account> {
+    pub fn update_account(
+        &mut self,
+        id: &Id,
+        patch: AccountPatch,
+        expected: Option<i64>,
+    ) -> Result<Account> {
         let actor = self.actor()?;
         let now = self.now();
         store::update_account(&mut self.db, &actor, &now, id, patch, expected)
@@ -42,7 +47,11 @@ impl App {
         store::create_opportunity(&mut self.db, &actor, &now, input)
     }
 
-    pub fn transition_opportunity(&mut self, id: &Id, input: store::OpportunityTransition) -> Result<Opportunity> {
+    pub fn transition_opportunity(
+        &mut self,
+        id: &Id,
+        input: store::OpportunityTransition,
+    ) -> Result<Opportunity> {
         let actor = self.actor()?;
         let now = self.now();
         store::transition_opportunity(&mut self.db, &actor, &now, id, input)

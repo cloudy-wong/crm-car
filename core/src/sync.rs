@@ -3,7 +3,10 @@
 use crate::foundation::{Currency, Id, Result};
 use crate::models::*;
 use crate::rules;
-use crate::store::{append_change, changes_json, get_i64, row_to_json, team_path, write, AuditAction, Db, ScopeRecord, WriteCtx};
+use crate::store::{
+    append_change, changes_json, get_i64, row_to_json, team_path, write, AuditAction, Db,
+    ScopeRecord, WriteCtx,
+};
 use rusqlite::{params, OptionalExtension};
 use serde_json::{json, Map, Value};
 use std::collections::{BTreeMap, HashSet};
@@ -22,11 +25,69 @@ fn table_for(entity: &str) -> Option<&'static str> {
 
 fn allowed_fields(entity: &str) -> &'static [&'static str] {
     match entity {
-        "account" => &["name", "short_name", "domain", "tax_no", "industry", "scale", "province", "city", "phone", "email", "address", "source", "level", "status", "internal_note", "loss_reason", "churn_reason", "parent_id", "deleted_at"],
-        "contact" => &["name", "title", "dept", "mobile", "phone", "email", "wechat", "is_primary", "decision_role", "status"],
-        "opportunity" => &["name", "amount_cents", "currency", "probability", "expected_close_date", "stage", "win_loss_reason", "competitor", "actual_close_date"],
-        "contract" => &["contract_no", "title", "amount_cents", "currency", "sign_date", "start_date", "end_date", "status", "terminate_reason"],
-        "task" => &["title", "due_at", "remind_at", "status", "urgency", "completed_at"],
+        "account" => &[
+            "name",
+            "short_name",
+            "domain",
+            "tax_no",
+            "industry",
+            "scale",
+            "province",
+            "city",
+            "phone",
+            "email",
+            "address",
+            "source",
+            "level",
+            "status",
+            "internal_note",
+            "loss_reason",
+            "churn_reason",
+            "parent_id",
+            "deleted_at",
+        ],
+        "contact" => &[
+            "name",
+            "title",
+            "dept",
+            "mobile",
+            "phone",
+            "email",
+            "wechat",
+            "is_primary",
+            "decision_role",
+            "status",
+        ],
+        "opportunity" => &[
+            "name",
+            "amount_cents",
+            "currency",
+            "probability",
+            "expected_close_date",
+            "stage",
+            "win_loss_reason",
+            "competitor",
+            "actual_close_date",
+        ],
+        "contract" => &[
+            "contract_no",
+            "title",
+            "amount_cents",
+            "currency",
+            "sign_date",
+            "start_date",
+            "end_date",
+            "status",
+            "terminate_reason",
+        ],
+        "task" => &[
+            "title",
+            "due_at",
+            "remind_at",
+            "status",
+            "urgency",
+            "completed_at",
+        ],
         "activity" => &["subject", "content", "result", "occurred_at", "next_action"],
         _ => &[],
     }
@@ -49,14 +110,25 @@ fn value_to_sql(v: &Value) -> rusqlite::types::Value {
 }
 
 fn stored_result(conn: &rusqlite::Connection, change_id: &Id) -> Result<Option<PushResult>> {
-    let raw: Option<String> = conn.query_row("SELECT result_json FROM sync_applied WHERE change_id=?1", [change_id.as_str()], |r| r.get(0)).optional()?;
+    let raw: Option<String> = conn
+        .query_row(
+            "SELECT result_json FROM sync_applied WHERE change_id=?1",
+            [change_id.as_str()],
+            |r| r.get(0),
+        )
+        .optional()?;
     match raw {
         Some(s) => Ok(serde_json::from_str::<PushResult>(&s).ok()),
         None => Ok(None),
     }
 }
 
-fn remember_result(conn: &rusqlite::Connection, change_id: &Id, result: &PushResult, now: &str) -> Result<()> {
+fn remember_result(
+    conn: &rusqlite::Connection,
+    change_id: &Id,
+    result: &PushResult,
+    now: &str,
+) -> Result<()> {
     conn.execute(
         "INSERT OR REPLACE INTO sync_applied (change_id, result_json, at) VALUES (?1, ?2, ?3)",
         params![change_id.as_str(), serde_json::to_string(result)?, now],
@@ -65,13 +137,25 @@ fn remember_result(conn: &rusqlite::Connection, change_id: &Id, result: &PushRes
 }
 
 fn entity_row(conn: &rusqlite::Connection, entity: &str, id: &str) -> Result<Option<(Value, i64)>> {
-    let table = table_for(entity).ok_or_else(|| crate::foundation::AppError::validation(format!("不支持同步实体：{entity}")))?;
-    let Some(value) = row_to_json(conn, table, id)? else { return Ok(None) };
-    let rv = value.get("row_version").and_then(|v| v.as_i64()).unwrap_or(0);
+    let table = table_for(entity).ok_or_else(|| {
+        crate::foundation::AppError::validation(format!("不支持同步实体：{entity}"))
+    })?;
+    let Some(value) = row_to_json(conn, table, id)? else {
+        return Ok(None);
+    };
+    let rv = value
+        .get("row_version")
+        .and_then(|v| v.as_i64())
+        .unwrap_or(0);
     Ok(Some((value, rv)))
 }
 
-pub fn push(db: &mut Db, actor: &Actor, now: &str, changes: &[PushChange]) -> Result<Vec<PushResult>> {
+pub fn push(
+    db: &mut Db,
+    actor: &Actor,
+    now: &str,
+    changes: &[PushChange],
+) -> Result<Vec<PushResult>> {
     let mut results = Vec::new();
     for change in changes {
         if let Some(cached) = stored_result(db.conn(), &change.change_id)? {
@@ -81,7 +165,13 @@ pub fn push(db: &mut Db, actor: &Actor, now: &str, changes: &[PushChange]) -> Re
         let result = push_one(db, actor, now, change);
         let result = match result {
             Ok(r) => r,
-            Err(e) => PushResult { change_id: change.change_id.clone(), status: PushStatus::Rejected, row_version: 0, conflict_fields: vec![], reason: Some(e.message) },
+            Err(e) => PushResult {
+                change_id: change.change_id.clone(),
+                status: PushStatus::Rejected,
+                row_version: 0,
+                conflict_fields: vec![],
+                reason: Some(e.message),
+            },
         };
         remember_result(db.conn(), &change.change_id, &result, now)?;
         results.push(result);
@@ -90,10 +180,18 @@ pub fn push(db: &mut Db, actor: &Actor, now: &str, changes: &[PushChange]) -> Re
 }
 
 fn push_one(db: &mut Db, actor: &Actor, now: &str, change: &PushChange) -> Result<PushResult> {
-    let table = table_for(&change.entity).ok_or_else(|| crate::foundation::AppError::validation(format!("不支持同步实体：{}", change.entity)))?;
+    let table = table_for(&change.entity).ok_or_else(|| {
+        crate::foundation::AppError::validation(format!("不支持同步实体：{}", change.entity))
+    })?;
     let existing = entity_row(db.conn(), &change.entity, change.entity_id.as_str())?;
     match (existing, change.op) {
-        (None, ChangeOp::Delete) => Ok(PushResult { change_id: change.change_id.clone(), status: PushStatus::Applied, row_version: 0, conflict_fields: vec![], reason: Some("实体不存在，删除幂等".into()) }),
+        (None, ChangeOp::Delete) => Ok(PushResult {
+            change_id: change.change_id.clone(),
+            status: PushStatus::Applied,
+            row_version: 0,
+            conflict_fields: vec![],
+            reason: Some("实体不存在，删除幂等".into()),
+        }),
         (None, ChangeOp::Upsert) => create_from_sync(db, actor, now, change, table),
         (Some((server, server_rv)), op) => {
             let base_rv = change.base_row_version.unwrap_or(0);
@@ -101,32 +199,71 @@ fn push_one(db: &mut Db, actor: &Actor, now: &str, change: &PushChange) -> Resul
                 let (owner, tpath) = owner_team_path(db.conn(), &change.entity, &server)?;
                 let pending = write(
                     db,
-                    WriteCtx::new(actor, "M1", AuditAction::Delete, change.entity.clone(), change.entity_id.as_str())
-                        .at(now)
-                        .changes(changes_json(vec![("deleted_at", json!(null), json!(now))])),
+                    WriteCtx::new(
+                        actor,
+                        "M1",
+                        AuditAction::Delete,
+                        change.entity.clone(),
+                        change.entity_id.as_str(),
+                    )
+                    .at(now)
+                    .changes(changes_json(vec![(
+                        "deleted_at",
+                        json!(null),
+                        json!(now),
+                    )])),
                     'D',
-                    Some(ScopeRecord { owner_id: &owner, team_path: &tpath }),
+                    Some(ScopeRecord {
+                        owner_id: &owner,
+                        team_path: &tpath,
+                    }),
                     |tx| {
                         tx.execute(&format!("UPDATE {table} SET deleted_at=?2, updated_at=?2, updated_by=?3, row_version=row_version+1 WHERE id=?1"), params![change.entity_id.as_str(), now, actor.user_id.as_str()])?;
-                        append_change(tx, &change.entity, change.entity_id.as_str(), ChangeOp::Delete, server_rv + 1, &json!({}), Some(now), &actor.device_id, now)?;
+                        append_change(
+                            tx,
+                            &change.entity,
+                            change.entity_id.as_str(),
+                            ChangeOp::Delete,
+                            server_rv + 1,
+                            &json!({}),
+                            Some(now),
+                            &actor.device_id,
+                            now,
+                        )?;
                         Ok(())
                     },
                 );
                 pending?;
-                return Ok(PushResult { change_id: change.change_id.clone(), status: PushStatus::Applied, row_version: server_rv + 1, conflict_fields: vec![], reason: None });
+                return Ok(PushResult {
+                    change_id: change.change_id.clone(),
+                    status: PushStatus::Applied,
+                    row_version: server_rv + 1,
+                    conflict_fields: vec![],
+                    reason: None,
+                });
             }
 
             let base_fields = &change.base_fields;
             let client_changed: HashSet<String> = change
                 .fields
                 .keys()
-                .filter(|k| base_fields.get(*k).map(|b| b != &change.fields[*k]).unwrap_or(true))
+                .filter(|k| {
+                    base_fields
+                        .get(*k)
+                        .map(|b| b != &change.fields[*k])
+                        .unwrap_or(true)
+                })
                 .cloned()
                 .collect();
             let server_changed: HashSet<String> = change
                 .fields
                 .keys()
-                .filter(|k| base_fields.get(*k).map(|b| server.get(*k) != Some(b)).unwrap_or(false))
+                .filter(|k| {
+                    base_fields
+                        .get(*k)
+                        .map(|b| server.get(*k) != Some(b))
+                        .unwrap_or(false)
+                })
                 .cloned()
                 .collect();
             let conflict_fields: Vec<String> = client_changed
@@ -147,10 +284,20 @@ fn push_one(db: &mut Db, actor: &Actor, now: &str, change: &PushChange) -> Resul
                         serde_json::to_string(&server)?, serde_json::to_string(&change.fields)?, serde_json::to_string(&conflict_fields)?, now
                     ],
                 )?;
-                return Ok(PushResult { change_id: change.change_id.clone(), status: PushStatus::Conflict, row_version: server_rv, conflict_fields, reason: Some("字段级冲突，需 UI 裁决（BR-07）".into()) });
+                return Ok(PushResult {
+                    change_id: change.change_id.clone(),
+                    status: PushStatus::Conflict,
+                    row_version: server_rv,
+                    conflict_fields,
+                    reason: Some("字段级冲突，需 UI 裁决（BR-07）".into()),
+                });
             }
 
-            let to_apply: Vec<String> = if base_rv == server_rv { change.fields.keys().cloned().collect() } else { client_changed.into_iter().collect() };
+            let to_apply: Vec<String> = if base_rv == server_rv {
+                change.fields.keys().cloned().collect()
+            } else {
+                client_changed.into_iter().collect()
+            };
             let (owner, tpath) = owner_team_path(db.conn(), &change.entity, &server)?;
             let hidden = rules::hidden_write_fields(&change.entity, actor, &owner);
             let mut apply: BTreeMap<String, Value> = BTreeMap::new();
@@ -159,7 +306,11 @@ fn push_one(db: &mut Db, actor: &Actor, now: &str, change: &PushChange) -> Resul
                 if !allowed_fields(&change.entity).contains(&key.as_str()) {
                     continue;
                 }
-                if key == "owner_id" || key == "team_id" || key == "created_at" || key == "created_by" {
+                if key == "owner_id"
+                    || key == "team_id"
+                    || key == "created_at"
+                    || key == "created_by"
+                {
                     continue; // 客户端不得自报归属与创建信息
                 }
                 if hidden.contains(&key.as_str()) {
@@ -172,19 +323,45 @@ fn push_one(db: &mut Db, actor: &Actor, now: &str, change: &PushChange) -> Resul
             }
             if apply.is_empty() {
                 if ignored.is_empty() {
-                    return Ok(PushResult { change_id: change.change_id.clone(), status: PushStatus::Applied, row_version: server_rv, conflict_fields: vec![], reason: Some("无字段变化".into()) });
+                    return Ok(PushResult {
+                        change_id: change.change_id.clone(),
+                        status: PushStatus::Applied,
+                        row_version: server_rv,
+                        conflict_fields: vec![],
+                        reason: Some("无字段变化".into()),
+                    });
                 }
                 // 只有不可见字段：仍走 M7（角色/scope）校验，越权则整体 denied，不得因忽略而放行。
                 write(
                     db,
-                    WriteCtx::new(actor, "M1", AuditAction::Update, change.entity.clone(), change.entity_id.as_str())
-                        .at(now)
-                        .reason(Some(format!("sync {} from {}", change.change_id.as_str(), actor.device_id))),
+                    WriteCtx::new(
+                        actor,
+                        "M1",
+                        AuditAction::Update,
+                        change.entity.clone(),
+                        change.entity_id.as_str(),
+                    )
+                    .at(now)
+                    .reason(Some(format!(
+                        "sync {} from {}",
+                        change.change_id.as_str(),
+                        actor.device_id
+                    ))),
                     'U',
-                    Some(ScopeRecord { owner_id: &owner, team_path: &tpath }),
+                    Some(ScopeRecord {
+                        owner_id: &owner,
+                        team_path: &tpath,
+                    }),
                     |_tx| Ok(()),
                 )?;
-                audit_denied_fields(db.conn_mut(), actor, now, &change.entity, change.entity_id.as_str(), &ignored);
+                audit_denied_fields(
+                    db.conn_mut(),
+                    actor,
+                    now,
+                    &change.entity,
+                    change.entity_id.as_str(),
+                    &ignored,
+                );
                 return Ok(PushResult {
                     change_id: change.change_id.clone(),
                     status: PushStatus::Applied,
@@ -194,20 +371,48 @@ fn push_one(db: &mut Db, actor: &Actor, now: &str, change: &PushChange) -> Resul
                 });
             }
             validate_sync_fields(db.conn(), &change.entity, &server, &apply)?;
-            let applied_fields: Vec<(String, Value)> = apply.iter().map(|(k, v)| (k.clone(), v.clone())).collect();
-            let status = if base_rv == server_rv { PushStatus::Applied } else { PushStatus::Merged };
-            let audit_changes: Vec<(&str, Value, Value)> = applied_fields.iter().map(|(k, v)| (k.as_str(), server.get(k).cloned().unwrap_or(Value::Null), v.clone())).collect();
+            let applied_fields: Vec<(String, Value)> =
+                apply.iter().map(|(k, v)| (k.clone(), v.clone())).collect();
+            let status = if base_rv == server_rv {
+                PushStatus::Applied
+            } else {
+                PushStatus::Merged
+            };
+            let audit_changes: Vec<(&str, Value, Value)> = applied_fields
+                .iter()
+                .map(|(k, v)| {
+                    (
+                        k.as_str(),
+                        server.get(k).cloned().unwrap_or(Value::Null),
+                        v.clone(),
+                    )
+                })
+                .collect();
             write(
                 db,
-                WriteCtx::new(actor, "M1", AuditAction::Update, change.entity.clone(), change.entity_id.as_str())
-                    .at(now)
-                    .reason(Some(format!("sync {} from {}", change.change_id.as_str(), actor.device_id)))
-                    .changes(changes_json(audit_changes)),
+                WriteCtx::new(
+                    actor,
+                    "M1",
+                    AuditAction::Update,
+                    change.entity.clone(),
+                    change.entity_id.as_str(),
+                )
+                .at(now)
+                .reason(Some(format!(
+                    "sync {} from {}",
+                    change.change_id.as_str(),
+                    actor.device_id
+                )))
+                .changes(changes_json(audit_changes)),
                 'U',
-                Some(ScopeRecord { owner_id: &owner, team_path: &tpath }),
+                Some(ScopeRecord {
+                    owner_id: &owner,
+                    team_path: &tpath,
+                }),
                 |tx| {
                     let mut sets = Vec::new();
-                    let mut vals: Vec<rusqlite::types::Value> = vec![rusqlite::types::Value::Text(change.entity_id.to_string())];
+                    let mut vals: Vec<rusqlite::types::Value> =
+                        vec![rusqlite::types::Value::Text(change.entity_id.to_string())];
                     for (idx, (field, value)) in applied_fields.iter().enumerate() {
                         sets.push(format!("{field}=?{}", idx + 2));
                         vals.push(value_to_sql(value));
@@ -221,24 +426,62 @@ fn push_one(db: &mut Db, actor: &Actor, now: &str, change: &PushChange) -> Resul
                         n + 2,
                         n + 3
                     );
-                    let refs: Vec<&dyn rusqlite::ToSql> = vals.iter().map(|v| v as &dyn rusqlite::ToSql).collect();
+                    let refs: Vec<&dyn rusqlite::ToSql> =
+                        vals.iter().map(|v| v as &dyn rusqlite::ToSql).collect();
                     tx.execute(&sql, refs.as_slice())?;
-                    let payload = row_to_json(tx, table, change.entity_id.as_str())?.unwrap_or(json!({}));
-                    let rv = payload.get("row_version").and_then(|v| v.as_i64()).unwrap_or(server_rv + 1);
-                    append_change(tx, &change.entity, change.entity_id.as_str(), ChangeOp::Upsert, rv, &payload, None, &actor.device_id, now)?;
+                    let payload =
+                        row_to_json(tx, table, change.entity_id.as_str())?.unwrap_or(json!({}));
+                    let rv = payload
+                        .get("row_version")
+                        .and_then(|v| v.as_i64())
+                        .unwrap_or(server_rv + 1);
+                    append_change(
+                        tx,
+                        &change.entity,
+                        change.entity_id.as_str(),
+                        ChangeOp::Upsert,
+                        rv,
+                        &payload,
+                        None,
+                        &actor.device_id,
+                        now,
+                    )?;
                     Ok(())
                 },
             )?;
             if !ignored.is_empty() {
-                audit_denied_fields(db.conn_mut(), actor, now, &change.entity, change.entity_id.as_str(), &ignored);
+                audit_denied_fields(
+                    db.conn_mut(),
+                    actor,
+                    now,
+                    &change.entity,
+                    change.entity_id.as_str(),
+                    &ignored,
+                );
             }
-            Ok(PushResult { change_id: change.change_id.clone(), status, row_version: server_rv + 1, conflict_fields: vec![], reason: None })
+            Ok(PushResult {
+                change_id: change.change_id.clone(),
+                status,
+                row_version: server_rv + 1,
+                conflict_fields: vec![],
+                reason: None,
+            })
         }
     }
 }
 
-fn audit_denied_fields(conn: &mut rusqlite::Connection, actor: &Actor, now: &str, entity: &str, entity_id: &str, fields: &[String]) {
-    let changes: Vec<(&str, Value, Value)> = fields.iter().map(|f| (f.as_str(), Value::Null, json!("ignored"))).collect();
+fn audit_denied_fields(
+    conn: &mut rusqlite::Connection,
+    actor: &Actor,
+    now: &str,
+    entity: &str,
+    entity_id: &str,
+    fields: &[String],
+) {
+    let changes: Vec<(&str, Value, Value)> = fields
+        .iter()
+        .map(|f| (f.as_str(), Value::Null, json!("ignored")))
+        .collect();
     let ctx = WriteCtx::new(actor, "M1", AuditAction::Update, entity, entity_id)
         .at(now)
         .reason(Some(format!("不可见字段被忽略：{}", fields.join(","))))
@@ -246,7 +489,13 @@ fn audit_denied_fields(conn: &mut rusqlite::Connection, actor: &Actor, now: &str
     crate::store::audit_denied(conn, &ctx, "字段不可见，写操作静默忽略");
 }
 
-fn create_from_sync(db: &mut Db, actor: &Actor, now: &str, change: &PushChange, table: &str) -> Result<PushResult> {
+fn create_from_sync(
+    db: &mut Db,
+    actor: &Actor,
+    now: &str,
+    change: &PushChange,
+    table: &str,
+) -> Result<PushResult> {
     let get = |k: &str| change.fields.get(k).and_then(|v| v.as_str());
     match change.entity.as_str() {
         "account" => {
@@ -278,24 +527,61 @@ fn create_from_sync(db: &mut Db, actor: &Actor, now: &str, change: &PushChange, 
                 db,
                 WriteCtx::new(actor, "M1", AuditAction::Create, "account", id.as_str())
                     .at(now)
-                    .changes(changes_json(vec![("status", json!(null), json!("lead")), ("name", json!(null), json!(name.as_str()))])),
+                    .changes(changes_json(vec![
+                        ("status", json!(null), json!("lead")),
+                        ("name", json!(null), json!(name.as_str())),
+                    ])),
                 'C',
                 None,
                 |tx| {
-                    crate::store::insert_account_row(tx, &id, &input, actor, now, &actor.user_id, &team, 1)?;
+                    crate::store::insert_account_row(
+                        tx,
+                        &id,
+                        &input,
+                        actor,
+                        now,
+                        &actor.user_id,
+                        &team,
+                        1,
+                    )?;
                     let payload = row_to_json(tx, table, id.as_str())?.unwrap_or(json!({}));
-                    append_change(tx, "account", id.as_str(), ChangeOp::Upsert, 1, &payload, None, &actor.device_id, now)?;
+                    append_change(
+                        tx,
+                        "account",
+                        id.as_str(),
+                        ChangeOp::Upsert,
+                        1,
+                        &payload,
+                        None,
+                        &actor.device_id,
+                        now,
+                    )?;
                     Ok(())
                 },
             )?;
-            Ok(PushResult { change_id: change.change_id.clone(), status: PushStatus::Applied, row_version: 1, conflict_fields: vec![], reason: None })
+            Ok(PushResult {
+                change_id: change.change_id.clone(),
+                status: PushStatus::Applied,
+                row_version: 1,
+                conflict_fields: vec![],
+                reason: None,
+            })
         }
         "opportunity" => {
             let name = get("name").unwrap_or("").to_string();
-            let account_id = get("account_id")
-                .ok_or_else(|| crate::foundation::AppError::validation("商机同步创建缺少 account_id"))?;
-            let amount_cents = change.fields.get("amount_cents").and_then(|v| v.as_i64()).unwrap_or(0);
-            let probability = change.fields.get("probability").and_then(|v| v.as_i64()).map(|v| v as i32);
+            let account_id = get("account_id").ok_or_else(|| {
+                crate::foundation::AppError::validation("商机同步创建缺少 account_id")
+            })?;
+            let amount_cents = change
+                .fields
+                .get("amount_cents")
+                .and_then(|v| v.as_i64())
+                .unwrap_or(0);
+            let probability = change
+                .fields
+                .get("probability")
+                .and_then(|v| v.as_i64())
+                .map(|v| v as i32);
             let currency = match get("currency") {
                 Some(raw) => Currency::parse(raw)?,
                 None => Currency::CNY,
@@ -311,14 +597,33 @@ fn create_from_sync(db: &mut Db, actor: &Actor, now: &str, change: &PushChange, 
                 competitor: get("competitor").map(str::to_string),
                 source: get("source").map(str::to_string),
             };
-            crate::store::create_opportunity_with_id(db, actor, now, input, Some(change.entity_id.clone()))?;
-            Ok(PushResult { change_id: change.change_id.clone(), status: PushStatus::Applied, row_version: 1, conflict_fields: vec![], reason: None })
+            crate::store::create_opportunity_with_id(
+                db,
+                actor,
+                now,
+                input,
+                Some(change.entity_id.clone()),
+            )?;
+            Ok(PushResult {
+                change_id: change.change_id.clone(),
+                status: PushStatus::Applied,
+                row_version: 1,
+                conflict_fields: vec![],
+                reason: None,
+            })
         }
-        other => Err(crate::foundation::AppError::validation(format!("同步创建暂不支持实体：{other}"))),
+        other => Err(crate::foundation::AppError::validation(format!(
+            "同步创建暂不支持实体：{other}"
+        ))),
     }
 }
 
-fn validate_sync_fields(conn: &rusqlite::Connection, entity: &str, server: &Value, apply: &BTreeMap<String, Value>) -> Result<()> {
+fn validate_sync_fields(
+    conn: &rusqlite::Connection,
+    entity: &str,
+    server: &Value,
+    apply: &BTreeMap<String, Value>,
+) -> Result<()> {
     if let Some(v) = apply.get("amount_cents") {
         if v.as_i64().unwrap_or(-1) < 0 {
             return Err(crate::foundation::AppError::validation("金额不得为负"));
@@ -326,24 +631,63 @@ fn validate_sync_fields(conn: &rusqlite::Connection, entity: &str, server: &Valu
     }
     if entity == "opportunity" {
         if let Some(stage) = apply.get("stage").and_then(|v| v.as_str()) {
-            let from = OppStage::parse(server.get("stage").and_then(|v| v.as_str()).unwrap_or("S0"))?;
+            let from =
+                OppStage::parse(server.get("stage").and_then(|v| v.as_str()).unwrap_or("S0"))?;
             let to = OppStage::parse(stage)?;
-            let amount = apply.get("amount_cents").and_then(|v| v.as_i64()).or_else(|| server.get("amount_cents").and_then(|v| v.as_i64())).unwrap_or(0);
-            let expected = apply.get("expected_close_date").and_then(|v| v.as_str()).map(|s| s.to_string()).or_else(|| server.get("expected_close_date").and_then(|v| v.as_str()).map(|s| s.to_string()));
-            rules::validate_opportunity_transition(from, to, &rules::OppGuard { amount_cents: amount, expected_close_date: expected, ..Default::default() })?;
+            let amount = apply
+                .get("amount_cents")
+                .and_then(|v| v.as_i64())
+                .or_else(|| server.get("amount_cents").and_then(|v| v.as_i64()))
+                .unwrap_or(0);
+            let expected = apply
+                .get("expected_close_date")
+                .and_then(|v| v.as_str())
+                .map(|s| s.to_string())
+                .or_else(|| {
+                    server
+                        .get("expected_close_date")
+                        .and_then(|v| v.as_str())
+                        .map(|s| s.to_string())
+                });
+            rules::validate_opportunity_transition(
+                from,
+                to,
+                &rules::OppGuard {
+                    amount_cents: amount,
+                    expected_close_date: expected,
+                    ..Default::default()
+                },
+            )?;
         }
     }
     if entity == "account" {
         if let Some(status) = apply.get("status").and_then(|v| v.as_str()) {
-            let from = AccountStatus::parse(server.get("status").and_then(|v| v.as_str()).unwrap_or("lead"))?;
+            let from = AccountStatus::parse(
+                server
+                    .get("status")
+                    .and_then(|v| v.as_str())
+                    .unwrap_or("lead"),
+            )?;
             let to = AccountStatus::parse(status)?;
             let has_contract = get_i64(conn, "SELECT COUNT(*) FROM contract WHERE account_id=?1 AND status IN ('effective','performing','completed') AND deleted_at IS NULL", &[&server.get("id").and_then(|v| v.as_str()).unwrap_or("")])? > 0;
-            rules::validate_account_transition(from, to, &rules::AccountGuard { has_effective_contract: has_contract, ..Default::default() })?;
+            rules::validate_account_transition(
+                from,
+                to,
+                &rules::AccountGuard {
+                    has_effective_contract: has_contract,
+                    ..Default::default()
+                },
+            )?;
         }
     }
     if entity == "contract" {
         if let Some(status) = apply.get("status").and_then(|v| v.as_str()) {
-            let from = ContractStatus::parse(server.get("status").and_then(|v| v.as_str()).unwrap_or("draft"))?;
+            let from = ContractStatus::parse(
+                server
+                    .get("status")
+                    .and_then(|v| v.as_str())
+                    .unwrap_or("draft"),
+            )?;
             let to = ContractStatus::parse(status)?;
             let reason = apply.get("terminate_reason").and_then(|v| v.as_str());
             rules::validate_contract_transition(from, to, reason)?;
@@ -358,7 +702,11 @@ fn owner_team_path(conn: &rusqlite::Connection, entity: &str, row: &Value) -> Re
         "contact" | "contract" | "activity" => {
             let account_id = row.get("account_id").and_then(|v| v.as_str()).unwrap_or("");
             let owner: Option<String> = conn
-                .query_row("SELECT owner_id FROM account WHERE id=?1", [account_id], |r| r.get(0))
+                .query_row(
+                    "SELECT owner_id FROM account WHERE id=?1",
+                    [account_id],
+                    |r| r.get(0),
+                )
                 .optional()?;
             return match owner {
                 Some(o) => {
@@ -377,7 +725,11 @@ fn owner_team_path(conn: &rusqlite::Connection, entity: &str, row: &Value) -> Re
 }
 
 fn team_of(conn: &rusqlite::Connection, user_id: &Id) -> Result<Id> {
-    let team: String = conn.query_row("SELECT team_id FROM user WHERE id=?1", [user_id.as_str()], |r| r.get(0))?;
+    let team: String = conn.query_row(
+        "SELECT team_id FROM user WHERE id=?1",
+        [user_id.as_str()],
+        |r| r.get(0),
+    )?;
     Id::from_str_checked(&team)
 }
 
@@ -413,7 +765,9 @@ pub fn pull(db: &Db, actor: &Actor, since: i64, limit: i64) -> Result<PullPage> 
     let has_more = all.len() as i64 > limit;
     let mut changes = Vec::new();
     let mut next_since = since;
-    for (seq, entity, entity_id, op, row_version, payload, deleted_at, at, device_id) in all.into_iter().take(limit as usize) {
+    for (seq, entity, entity_id, op, row_version, payload, deleted_at, at, device_id) in
+        all.into_iter().take(limit as usize)
+    {
         next_since = seq;
         if device_id == actor.device_id {
             continue; // 不回灌自己的变更
@@ -426,13 +780,29 @@ pub fn pull(db: &Db, actor: &Actor, since: i64, limit: i64) -> Result<PullPage> 
             continue;
         };
         let owner = if ["contact", "contract", "activity"].contains(&entity.as_str()) {
-            let account_id = current.get("account_id").and_then(|v| v.as_str()).unwrap_or("");
-            db.conn().query_row("SELECT owner_id FROM account WHERE id=?1", [account_id], |r| r.get::<_, String>(0)).optional()?.unwrap_or_default()
+            let account_id = current
+                .get("account_id")
+                .and_then(|v| v.as_str())
+                .unwrap_or("");
+            db.conn()
+                .query_row(
+                    "SELECT owner_id FROM account WHERE id=?1",
+                    [account_id],
+                    |r| r.get::<_, String>(0),
+                )
+                .optional()?
+                .unwrap_or_default()
         } else {
-            current.get("owner_id").and_then(|v| v.as_str()).unwrap_or("").to_string()
+            current
+                .get("owner_id")
+                .and_then(|v| v.as_str())
+                .unwrap_or("")
+                .to_string()
         };
         let owner_id = Id::from_str_checked(&owner).unwrap_or_else(|_| actor.user_id.clone());
-        let path = team_of(db.conn(), &owner_id).and_then(|t| team_path(db.conn(), &t)).unwrap_or_else(|_| "/".into());
+        let path = team_of(db.conn(), &owner_id)
+            .and_then(|t| team_path(db.conn(), &t))
+            .unwrap_or_else(|_| "/".into());
         if !rules::scope_allows(actor, &owner_id, &path) {
             continue;
         }
@@ -455,11 +825,19 @@ pub fn pull(db: &Db, actor: &Actor, since: i64, limit: i64) -> Result<PullPage> 
             device_id,
         });
     }
-    Ok(PullPage { changes, next_since, has_more })
+    Ok(PullPage {
+        changes,
+        next_since,
+        has_more,
+    })
 }
 
 pub fn sync_status(db: &Db, actor: &Actor, now: &str) -> Result<Value> {
-    let last_sync: Option<String> = db.conn().query_row("SELECT MAX(at) FROM change_log", [], |r| r.get::<_, Option<String>>(0))?;
+    let last_sync: Option<String> =
+        db.conn()
+            .query_row("SELECT MAX(at) FROM change_log", [], |r| {
+                r.get::<_, Option<String>>(0)
+            })?;
     // 只统计当前用户可见（scope 内）的 open 冲突，与列表口径一致。
     let conflicts = open_conflicts(db, actor)?.len() as i64;
     let pending: i64 = 0;
@@ -492,11 +870,23 @@ pub fn open_conflicts(db: &Db, actor: &Actor) -> Result<Vec<Value>> {
     let all = rows.collect::<std::result::Result<Vec<_>, _>>()?;
     let mut visible = Vec::new();
     for mut item in all {
-        let entity = item.get("entity").and_then(|v| v.as_str()).unwrap_or("").to_string();
-        let entity_id = item.get("entity_id").and_then(|v| v.as_str()).unwrap_or("").to_string();
-        let Some(table) = table_for(&entity) else { continue };
+        let entity = item
+            .get("entity")
+            .and_then(|v| v.as_str())
+            .unwrap_or("")
+            .to_string();
+        let entity_id = item
+            .get("entity_id")
+            .and_then(|v| v.as_str())
+            .unwrap_or("")
+            .to_string();
+        let Some(table) = table_for(&entity) else {
+            continue;
+        };
         // 以当前实体行判定数据范围；看不到的记录不暴露冲突内容。
-        let Some(row) = row_to_json(db.conn(), table, &entity_id)? else { continue };
+        let Some(row) = row_to_json(db.conn(), table, &entity_id)? else {
+            continue;
+        };
         let (owner_id, path) = match owner_team_path(db.conn(), &entity, &row) {
             Ok(v) => v,
             Err(_) => continue,
@@ -507,14 +897,23 @@ pub fn open_conflicts(db: &Db, actor: &Actor) -> Result<Vec<Value>> {
         // 冲突里保存的是双方字段快照，同样按角色裁剪后再下发。
         let server_fields = item.get("server_fields").cloned().unwrap_or(json!({}));
         let client_fields = item.get("client_fields").cloned().unwrap_or(json!({}));
-        item["server_fields"] = rules::mask_entity_json(&entity, server_fields, actor, &owner_id, &path);
-        item["client_fields"] = rules::mask_entity_json(&entity, client_fields, actor, &owner_id, &path);
+        item["server_fields"] =
+            rules::mask_entity_json(&entity, server_fields, actor, &owner_id, &path);
+        item["client_fields"] =
+            rules::mask_entity_json(&entity, client_fields, actor, &owner_id, &path);
         visible.push(item);
     }
     Ok(visible)
 }
 
-pub fn resolve_conflict(db: &mut Db, actor: &Actor, now: &str, conflict_id: &Id, resolution: &str, chosen_fields: Option<Map<String, Value>>) -> Result<()> {
+pub fn resolve_conflict(
+    db: &mut Db,
+    actor: &Actor,
+    now: &str,
+    conflict_id: &Id,
+    resolution: &str,
+    chosen_fields: Option<Map<String, Value>>,
+) -> Result<()> {
     let (entity, entity_id, status, server_fields, client_fields, conflict_fields_raw): (String, String, String, String, String, String) = db
         .conn()
         .query_row(
@@ -529,15 +928,19 @@ pub fn resolve_conflict(db: &mut Db, actor: &Actor, now: &str, conflict_id: &Id,
     }
     let server: Value = serde_json::from_str(&server_fields)?;
     let client: Value = serde_json::from_str(&client_fields)?;
-    let conflict_fields: Vec<String> = serde_json::from_str(&conflict_fields_raw).unwrap_or_default();
-    let table = table_for(&entity).ok_or_else(|| crate::foundation::AppError::validation("冲突实体不支持"))?;
+    let conflict_fields: Vec<String> =
+        serde_json::from_str(&conflict_fields_raw).unwrap_or_default();
+    let table = table_for(&entity)
+        .ok_or_else(|| crate::foundation::AppError::validation("冲突实体不支持"))?;
     let mut apply = Map::new();
     match resolution {
         "server" => {}
         "client" => {
             for (k, v) in client.as_object().into_iter().flatten() {
                 // 只覆盖真正冲突的字段，客户端同批提交的其他字段不回灌。
-                if conflict_fields.iter().any(|f| f == k) && allowed_fields(&entity).contains(&k.as_str()) {
+                if conflict_fields.iter().any(|f| f == k)
+                    && allowed_fields(&entity).contains(&k.as_str())
+                {
                     apply.insert(k.clone(), v.clone());
                 }
             }
@@ -551,11 +954,20 @@ pub fn resolve_conflict(db: &mut Db, actor: &Actor, now: &str, conflict_id: &Id,
                 }
             }
         }
-        other => return Err(crate::foundation::AppError::validation(format!("未知裁决方式：{other}"))),
+        other => {
+            return Err(crate::foundation::AppError::validation(format!(
+                "未知裁决方式：{other}"
+            )))
+        }
     }
-    let owner_str = server.get("owner_id").and_then(|v| v.as_str()).unwrap_or("");
+    let owner_str = server
+        .get("owner_id")
+        .and_then(|v| v.as_str())
+        .unwrap_or("");
     let owner = Id::from_str_checked(owner_str).unwrap_or_else(|_| actor.user_id.clone());
-    let path = team_of(db.conn(), &owner).and_then(|t| team_path(db.conn(), &t)).unwrap_or_else(|_| "/".into());
+    let path = team_of(db.conn(), &owner)
+        .and_then(|t| team_path(db.conn(), &t))
+        .unwrap_or_else(|_| "/".into());
     // 裁决同样受字段级可见性约束：不可见字段不得借「保留客户端」绕过。
     let hidden = rules::hidden_write_fields(&entity, actor, &owner);
     let mut ignored: Vec<String> = Vec::new();
@@ -574,25 +986,45 @@ pub fn resolve_conflict(db: &mut Db, actor: &Actor, now: &str, conflict_id: &Id,
             db,
             WriteCtx::new(actor, "M1", AuditAction::Update, &entity, &entity_id)
                 .at(now)
-                .reason(Some(format!("conflict {conflict_id} resolved by {resolution}"))),
+                .reason(Some(format!(
+                    "conflict {conflict_id} resolved by {resolution}"
+                ))),
             'U',
-            Some(ScopeRecord { owner_id: &owner, team_path: &path }),
+            Some(ScopeRecord {
+                owner_id: &owner,
+                team_path: &path,
+            }),
             |_tx| Ok(()),
         )?;
     }
     if !apply.is_empty() {
-        let audit_changes: Vec<(&str, Value, Value)> = apply.iter().map(|(k, v)| (k.as_str(), server.get(k).cloned().unwrap_or(Value::Null), v.clone())).collect();
+        let audit_changes: Vec<(&str, Value, Value)> = apply
+            .iter()
+            .map(|(k, v)| {
+                (
+                    k.as_str(),
+                    server.get(k).cloned().unwrap_or(Value::Null),
+                    v.clone(),
+                )
+            })
+            .collect();
         write(
             db,
             WriteCtx::new(actor, "M1", AuditAction::Update, &entity, &entity_id)
                 .at(now)
-                .reason(Some(format!("conflict {conflict_id} resolved by {resolution}")))
+                .reason(Some(format!(
+                    "conflict {conflict_id} resolved by {resolution}"
+                )))
                 .changes(changes_json(audit_changes)),
             'U',
-            Some(ScopeRecord { owner_id: &owner, team_path: &path }),
+            Some(ScopeRecord {
+                owner_id: &owner,
+                team_path: &path,
+            }),
             |tx| {
                 let mut sets = Vec::new();
-                let mut vals: Vec<rusqlite::types::Value> = vec![rusqlite::types::Value::Text(entity_id.clone())];
+                let mut vals: Vec<rusqlite::types::Value> =
+                    vec![rusqlite::types::Value::Text(entity_id.clone())];
                 for (idx, (k, v)) in apply.iter().enumerate() {
                     sets.push(format!("{k}=?{}", idx + 2));
                     vals.push(value_to_sql(v));
@@ -601,12 +1033,26 @@ pub fn resolve_conflict(db: &mut Db, actor: &Actor, now: &str, conflict_id: &Id,
                 vals.push(rusqlite::types::Value::Text(actor.user_id.to_string()));
                 let n = apply.len();
                 let sql = format!("UPDATE {table} SET {}, updated_at=?{}, updated_by=?{}, row_version=row_version+1 WHERE id=?1", sets.join(", "), n + 2, n + 3);
-                let refs: Vec<&dyn rusqlite::ToSql> = vals.iter().map(|v| v as &dyn rusqlite::ToSql).collect();
+                let refs: Vec<&dyn rusqlite::ToSql> =
+                    vals.iter().map(|v| v as &dyn rusqlite::ToSql).collect();
                 tx.execute(&sql, refs.as_slice())?;
                 // 裁决结果必须进 change_log，否则其他设备永远拉不到（不静默丢数据）。
                 let payload = row_to_json(tx, table, &entity_id)?.unwrap_or(json!({}));
-                let rv = payload.get("row_version").and_then(|v| v.as_i64()).unwrap_or(0);
-                append_change(tx, &entity, &entity_id, ChangeOp::Upsert, rv, &payload, None, &actor.device_id, now)?;
+                let rv = payload
+                    .get("row_version")
+                    .and_then(|v| v.as_i64())
+                    .unwrap_or(0);
+                append_change(
+                    tx,
+                    &entity,
+                    &entity_id,
+                    ChangeOp::Upsert,
+                    rv,
+                    &payload,
+                    None,
+                    &actor.device_id,
+                    now,
+                )?;
                 Ok(())
             },
         )?;

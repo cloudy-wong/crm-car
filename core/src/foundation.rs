@@ -137,7 +137,9 @@ impl Money {
         if int_part.is_empty() && frac_part.is_empty() {
             return Err(AppError::validation("金额格式错误"));
         }
-        if !int_part.chars().all(|c| c.is_ascii_digit()) || !frac_part.chars().all(|c| c.is_ascii_digit()) {
+        if !int_part.chars().all(|c| c.is_ascii_digit())
+            || !frac_part.chars().all(|c| c.is_ascii_digit())
+        {
             return Err(AppError::validation("金额只能包含数字与小数点"));
         }
         if int_part.len() > 16 {
@@ -147,17 +149,35 @@ impl Money {
             return Err(AppError::validation("金额最多 2 位小数"));
         }
         let frac = format!("{frac_part:0<2}");
-        let int_value: i64 = if int_part.is_empty() { 0 } else { int_part.parse().map_err(|_| AppError::validation("金额超出范围"))? };
+        let int_value: i64 = if int_part.is_empty() {
+            0
+        } else {
+            int_part
+                .parse()
+                .map_err(|_| AppError::validation("金额超出范围"))?
+        };
         let cents = int_value
             .checked_mul(100)
-            .and_then(|v| v.checked_add(frac.parse::<i64>().map_err(|_| AppError::validation("金额格式错误")).ok()?))
+            .and_then(|v| {
+                v.checked_add(
+                    frac.parse::<i64>()
+                        .map_err(|_| AppError::validation("金额格式错误"))
+                        .ok()?,
+                )
+            })
             .ok_or_else(|| AppError::validation("金额超出范围"))?;
-        Ok(Money { cents: if neg { -cents } else { cents }, currency })
+        Ok(Money {
+            cents: if neg { -cents } else { cents },
+            currency,
+        })
     }
 
     /// 解析"元"为 cents（性能脚本/导入用）。
     pub fn from_yuan_i64(yuan: i64, currency: Currency) -> Self {
-        Money { cents: yuan * 100, currency }
+        Money {
+            cents: yuan * 100,
+            currency,
+        }
     }
 
     pub fn to_decimal_string(&self) -> String {
@@ -182,18 +202,27 @@ impl Money {
         if self.currency != other.currency {
             return Err(AppError::validation("币种不同不能直接相加"));
         }
-        Ok(Money { cents: self.cents + other.cents, currency: self.currency })
+        Ok(Money {
+            cents: self.cents + other.cents,
+            currency: self.currency,
+        })
     }
 
     pub fn sub(&self, other: &Money) -> Result<Money> {
         if self.currency != other.currency {
             return Err(AppError::validation("币种不同不能直接相减"));
         }
-        Ok(Money { cents: self.cents - other.cents, currency: self.currency })
+        Ok(Money {
+            cents: self.cents - other.cents,
+            currency: self.currency,
+        })
     }
 
     pub fn abs(&self) -> Money {
-        Money { cents: self.cents.abs(), currency: self.currency }
+        Money {
+            cents: self.cents.abs(),
+            currency: self.currency,
+        }
     }
 }
 
@@ -256,7 +285,9 @@ pub struct FixedClock {
 
 impl FixedClock {
     pub fn new(at: DateTime<Utc>) -> Self {
-        FixedClock { inner: RwLock::new(at) }
+        FixedClock {
+            inner: RwLock::new(at),
+        }
     }
 
     pub fn set(&self, at: DateTime<Utc>) {
@@ -290,7 +321,8 @@ pub fn parse_iso(raw: &str) -> Result<DateTime<Utc>> {
 }
 
 pub fn parse_date(raw: &str) -> Result<NaiveDate> {
-    NaiveDate::parse_from_str(raw, "%Y-%m-%d").map_err(|_| AppError::validation(format!("日期必须是 ISO-8601 date：{raw}")))
+    NaiveDate::parse_from_str(raw, "%Y-%m-%d")
+        .map_err(|_| AppError::validation(format!("日期必须是 ISO-8601 date：{raw}")))
 }
 
 /// 日期展示：存储恒为 ISO-8601，展示按 locale（R-017）。
@@ -368,7 +400,11 @@ pub struct AppError {
 
 impl AppError {
     pub fn new(code: ErrorCode, message: impl Into<String>) -> Self {
-        AppError { code, message: message.into(), details: None }
+        AppError {
+            code,
+            message: message.into(),
+            details: None,
+        }
     }
 
     pub fn validation(message: impl Into<String>) -> Self {
@@ -460,7 +496,12 @@ mod tests {
     fn money_roundtrip_two_decimals() {
         let m = Money::parse("1234567890123456.78", Currency::CNY).unwrap();
         assert_eq!(m.to_decimal_string(), "1234567890123456.78");
-        assert_eq!(Money::parse("0.5", Currency::CNY).unwrap().to_decimal_string(), "0.50");
+        assert_eq!(
+            Money::parse("0.5", Currency::CNY)
+                .unwrap()
+                .to_decimal_string(),
+            "0.50"
+        );
         assert!(Money::parse("1.234", Currency::CNY).is_err());
         assert!(Money::parse("1e3", Currency::CNY).is_err());
     }

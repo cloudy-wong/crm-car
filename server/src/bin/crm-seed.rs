@@ -26,7 +26,8 @@ fn main() {
             std::process::exit(2);
         }
     };
-    let password = std::env::var("CRM_ADMIN_PASSWORD").unwrap_or_else(|_| "AdminPassw0rd!".to_string());
+    let password =
+        std::env::var("CRM_ADMIN_PASSWORD").unwrap_or_else(|_| "AdminPassw0rd!".to_string());
     bootstrap::ensure_admin(&mut db, &password).unwrap();
     let accounts = arg("--accounts", 10_000);
     let contacts = arg("--contacts", 30_000);
@@ -45,8 +46,16 @@ fn main() {
     );
 }
 
-fn seed(db: &mut Db, accounts: i64, contacts: i64, opps: i64, activities: i64) -> crm_core::foundation::Result<()> {
-    let existing: i64 = db.conn().query_row("SELECT COUNT(*) FROM account", [], |r| r.get(0))?;
+fn seed(
+    db: &mut Db,
+    accounts: i64,
+    contacts: i64,
+    opps: i64,
+    activities: i64,
+) -> crm_core::foundation::Result<()> {
+    let existing: i64 = db
+        .conn()
+        .query_row("SELECT COUNT(*) FROM account", [], |r| r.get(0))?;
     if existing > 0 {
         eprintln!("库中已有 {existing} 个客户，跳过造数（换 CRM_DB 路径可重建）");
         return Ok(());

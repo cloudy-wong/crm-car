@@ -7,7 +7,9 @@ use rusqlite::params;
 
 /// 空库初始化：3 团队 + 5 角色 + admin 用户（首登强制改密）。
 pub fn ensure_admin(db: &mut Db, password: &str) -> ApiResult<String> {
-    let count: i64 = db.conn().query_row("SELECT COUNT(*) FROM user", [], |r| r.get(0))?;
+    let count: i64 = db
+        .conn()
+        .query_row("SELECT COUNT(*) FROM user", [], |r| r.get(0))?;
     if count > 0 {
         return Ok("exists".into());
     }
@@ -25,10 +27,21 @@ pub fn ensure_admin(db: &mut Db, password: &str) -> ApiResult<String> {
             params![id.as_str(), name, parent, path, now],
         )?;
     }
-    let roles = [("admin", "系统管理员", "all"), ("director", "销售总监", "all"), ("manager", "销售经理", "team_tree"), ("rep", "销售代表", "self"), ("viewer", "只读", "all")];
+    let roles = [
+        ("admin", "系统管理员", "all"),
+        ("director", "销售总监", "all"),
+        ("manager", "销售经理", "team_tree"),
+        ("rep", "销售代表", "self"),
+        ("viewer", "只读", "all"),
+    ];
     let mut role_id = Id::new();
     for (code, name, scope) in roles {
-        let id = if code == "admin" { role_id = role_id.clone(); role_id.clone() } else { Id::new() };
+        let id = if code == "admin" {
+            role_id = role_id.clone();
+            role_id.clone()
+        } else {
+            Id::new()
+        };
         db.conn().execute(
             "INSERT INTO role (id,code,name,scope,permissions_json,is_system,created_at,created_by,updated_at,updated_by,row_version,origin_device_id) VALUES (?1,?2,?3,?4,'{}',1,?5,'system',?5,'system',1,'system')",
             params![id.as_str(), code, name, scope, now],
@@ -70,14 +83,24 @@ pub fn key_hex_from_env() -> Result<String, String> {
     )
 }
 
-pub fn key_from_sources(hex: Option<String>, key_file: Option<String>, credentials_dir: Option<String>) -> Result<String, String> {
+pub fn key_from_sources(
+    hex: Option<String>,
+    key_file: Option<String>,
+    credentials_dir: Option<String>,
+) -> Result<String, String> {
     if let Some(hex) = hex.map(|s| s.trim().to_string()).filter(|s| !s.is_empty()) {
         return Ok(hex);
     }
-    if let Some(path) = key_file.map(|s| s.trim().to_string()).filter(|s| !s.is_empty()) {
+    if let Some(path) = key_file
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty())
+    {
         return read_key_file(std::path::Path::new(&path), "CRM_KEY_FILE");
     }
-    if let Some(dir) = credentials_dir.map(|s| s.trim().to_string()).filter(|s| !s.is_empty()) {
+    if let Some(dir) = credentials_dir
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty())
+    {
         let path = std::path::Path::new(&dir).join("crm_key");
         if path.exists() {
             return read_key_file(&path, "systemd 凭据");
@@ -88,7 +111,8 @@ pub fn key_from_sources(hex: Option<String>, key_file: Option<String>, credentia
 
 /// 读取密钥文件：拒绝组/其他用户可读，拒绝空文件；内容为 64 位 hex（由 `MasterKey::from_hex` 再校验）。
 pub fn read_key_file(path: &std::path::Path, source: &str) -> Result<String, String> {
-    let meta = std::fs::metadata(path).map_err(|e| format!("{source} 读取失败（{}）：{e}", path.display()))?;
+    let meta = std::fs::metadata(path)
+        .map_err(|e| format!("{source} 读取失败（{}）：{e}", path.display()))?;
     if !meta.is_file() {
         return Err(format!("{source} 不是普通文件：{}", path.display()));
     }
@@ -104,7 +128,8 @@ pub fn read_key_file(path: &std::path::Path, source: &str) -> Result<String, Str
             ));
         }
     }
-    let text = std::fs::read_to_string(path).map_err(|e| format!("{source} 读取失败（{}）：{e}", path.display()))?;
+    let text = std::fs::read_to_string(path)
+        .map_err(|e| format!("{source} 读取失败（{}）：{e}", path.display()))?;
     let hex = text.trim();
     if hex.is_empty() {
         return Err(format!("{source} 为空：{}", path.display()));
@@ -127,7 +152,10 @@ mod tests {
         let dir = tempfile::TempDir::new().unwrap();
         let path = dir.path().join("crm.key");
         write_secret(&path, 0o600);
-        assert_eq!(key_from_sources(Some("aa".into()), Some(path.display().to_string()), None).unwrap(), "aa");
+        assert_eq!(
+            key_from_sources(Some("aa".into()), Some(path.display().to_string()), None).unwrap(),
+            "aa"
+        );
         assert_eq!(
             key_from_sources(None, Some(path.display().to_string()), None).unwrap(),
             "00112233445566778899aabbccddeeff"
@@ -145,7 +173,9 @@ mod tests {
         let empty = dir.path().join("empty.key");
         std::fs::write(&empty, "\n").unwrap();
         std::fs::set_permissions(&empty, std::fs::Permissions::from_mode(0o600)).unwrap();
-        assert!(read_key_file(&empty, "CRM_KEY_FILE").unwrap_err().contains("为空"));
+        assert!(read_key_file(&empty, "CRM_KEY_FILE")
+            .unwrap_err()
+            .contains("为空"));
     }
 
     #[test]
@@ -158,7 +188,8 @@ mod tests {
             "00112233445566778899aabbccddeeff"
         );
         let empty_dir = tempfile::TempDir::new().unwrap();
-        let err = key_from_sources(None, None, Some(empty_dir.path().display().to_string())).unwrap_err();
+        let err =
+            key_from_sources(None, None, Some(empty_dir.path().display().to_string())).unwrap_err();
         assert!(err.contains("缺少主密钥"), "{err}");
     }
 }

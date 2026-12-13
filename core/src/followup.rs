@@ -78,8 +78,15 @@ pub fn is_quiet_hours(now: &str, policy: &ReminderPolicy) -> Result<bool> {
 pub fn next_work_start(now: &str, policy: &ReminderPolicy) -> Result<String> {
     let utc = parse_iso(now)?;
     let local = utc.with_timezone(&shanghai());
-    let start_hour = if policy.quiet_start_hour == policy.quiet_end_hour { 0 } else { policy.quiet_end_hour };
-    let mut cursor = local.date_naive().and_hms_opt(start_hour, 0, 0).ok_or_else(|| AppError::validation("非法的免打扰结束小时"))?;
+    let start_hour = if policy.quiet_start_hour == policy.quiet_end_hour {
+        0
+    } else {
+        policy.quiet_end_hour
+    };
+    let mut cursor = local
+        .date_naive()
+        .and_hms_opt(start_hour, 0, 0)
+        .ok_or_else(|| AppError::validation("非法的免打扰结束小时"))?;
     if local.time() >= cursor.time() {
         cursor += Duration::days(1);
     }
@@ -172,9 +179,16 @@ pub fn run_due_reminders(
             run.suppressed += 1;
             continue;
         }
-        let key = task.rule_key.as_deref().map(|k| k.to_string()).unwrap_or_else(|| format!("task:{}", task.id));
+        let key = task
+            .rule_key
+            .as_deref()
+            .map(|k| k.to_string())
+            .unwrap_or_else(|| format!("task:{}", task.id));
         let title = format!("任务提醒：{}", task.title);
-        let body = format!("任务「{}」将于 {} 到期，请及时跟进。", task.title, task.due_at);
+        let body = format!(
+            "任务「{}」将于 {} 到期，请及时跟进。",
+            task.title, task.due_at
+        );
         notifier.notify(&task.owner_id, &title, &body, task.rule_key.as_deref())?;
         audit_notify(db, actor, &task, now, &key)?;
         run.notified += 1;
@@ -247,7 +261,9 @@ pub fn mark_stale_opportunities(
 
     let mut run = StaleRun::default();
     for opp in candidates {
-        let Some(days) = thresholds.days_for(opp.stage) else { continue };
+        let Some(days) = thresholds.days_for(opp.stage) else {
+            continue;
+        };
         let entered = parse_iso(&opp.stage_entered_at)?;
         if now_dt - entered <= Duration::days(days) {
             continue;

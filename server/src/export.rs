@@ -8,20 +8,32 @@ use serde_json::{json, Value};
 /// BR-13 / R-008：viewer 不可导出；>5 万行要 admin 二次确认；服务层裁剪掩码。
 pub fn check_export_guard(actor: &Actor, row_count: usize, confirmed: bool) -> ApiResult<()> {
     if !rules::role_can(actor.role, "M9", 'X') {
-        return Err(ApiError::new(crm_core::ErrorCode::Denied, "当前角色不可导出"));
+        return Err(ApiError::new(
+            crm_core::ErrorCode::Denied,
+            "当前角色不可导出",
+        ));
     }
     if row_count > 50_000 {
         if !actor.is_admin() {
-            return Err(ApiError::new(crm_core::ErrorCode::Denied, "超过 5 万行仅 admin 可导出"));
+            return Err(ApiError::new(
+                crm_core::ErrorCode::Denied,
+                "超过 5 万行仅 admin 可导出",
+            ));
         }
         if !confirmed {
-            return Err(ApiError::new(crm_core::ErrorCode::Validation, "超过 5 万行需 admin 二次确认并写审计"));
+            return Err(ApiError::new(
+                crm_core::ErrorCode::Validation,
+                "超过 5 万行需 admin 二次确认并写审计",
+            ));
         }
     }
     Ok(())
 }
 
-fn filter_conditions(conn: &rusqlite::Connection, view: &SavedView) -> ApiResult<(String, Vec<rusqlite::types::Value>)> {
+fn filter_conditions(
+    conn: &rusqlite::Connection,
+    view: &SavedView,
+) -> ApiResult<(String, Vec<rusqlite::types::Value>)> {
     let mut clauses = vec!["deleted_at IS NULL".to_string()];
     let mut values: Vec<rusqlite::types::Value> = Vec::new();
     if let Some(conditions) = view.filter.get("conditions").and_then(|v| v.as_array()) {
@@ -29,7 +41,9 @@ fn filter_conditions(conn: &rusqlite::Connection, view: &SavedView) -> ApiResult
             let field = cond.get("field").and_then(|v| v.as_str()).unwrap_or("");
             let op = cond.get("op").and_then(|v| v.as_str()).unwrap_or("eq");
             let value = cond.get("value").cloned().unwrap_or(Value::Null);
-            let allowed = ["status", "level", "industry", "source", "owner_id", "name", "team_id"];
+            let allowed = [
+                "status", "level", "industry", "source", "owner_id", "name", "team_id",
+            ];
             if !allowed.contains(&field) {
                 continue;
             }
@@ -40,9 +54,17 @@ fn filter_conditions(conn: &rusqlite::Connection, view: &SavedView) -> ApiResult
                 }
                 "contains" => {
                     clauses.push(format!("{field} LIKE ?"));
-                    values.push(rusqlite::types::Value::Text(format!("%{}%", value.as_str().unwrap_or(""))));
+                    values.push(rusqlite::types::Value::Text(format!(
+                        "%{}%",
+                        value.as_str().unwrap_or("")
+                    )));
                 }
-                _ => return Err(ApiError::new(crm_core::ErrorCode::Validation, format!("不支持的过滤 op：{op}"))),
+                _ => {
+                    return Err(ApiError::new(
+                        crm_core::ErrorCode::Validation,
+                        format!("不支持的过滤 op：{op}"),
+                    ))
+                }
             }
         }
     }
@@ -59,14 +81,29 @@ fn filter_conditions(conn: &rusqlite::Connection, view: &SavedView) -> ApiResult
     Ok((clauses.join(" AND "), values))
 }
 
-fn custom_filter_clause(conn: &rusqlite::Connection, key: &str, op: &str, value: &Value) -> ApiResult<(String, Vec<rusqlite::types::Value>)> {
+fn custom_filter_clause(
+    conn: &rusqlite::Connection,
+    key: &str,
+    op: &str,
+    value: &Value,
+) -> ApiResult<(String, Vec<rusqlite::types::Value>)> {
     let def = store::list_custom_fields(conn, "account")
         .map_err(ApiError::from)?
         .into_iter()
         .find(|d| d.field_key == key)
-        .ok_or_else(|| ApiError::new(crm_core::ErrorCode::Validation, format!("自定义字段 {key} 不存在")))?;
+        .ok_or_else(|| {
+            ApiError::new(
+                crm_core::ErrorCode::Validation,
+                format!("自定义字段 {key} 不存在"),
+            )
+        })?;
     let column = match def.data_type {
-        CustomDataType::Text | CustomDataType::Multiline | CustomDataType::Enum | CustomDataType::Url | CustomDataType::RefUser | CustomDataType::RefAccount => "value_text",
+        CustomDataType::Text
+        | CustomDataType::Multiline
+        | CustomDataType::Enum
+        | CustomDataType::Url
+        | CustomDataType::RefUser
+        | CustomDataType::RefAccount => "value_text",
         CustomDataType::Number | CustomDataType::Decimal | CustomDataType::Percent => "value_num",
         CustomDataType::Date | CustomDataType::Datetime => "value_date",
         CustomDataType::Bool => "value_bool",
@@ -76,7 +113,12 @@ fn custom_filter_clause(conn: &rusqlite::Connection, key: &str, op: &str, value:
         "contains" if column == "value_text" => "LIKE",
         "gte" => ">=",
         "lte" => "<=",
-        other => return Err(ApiError::new(crm_core::ErrorCode::Validation, format!("不支持的过滤 op：{other}"))),
+        other => {
+            return Err(ApiError::new(
+                crm_core::ErrorCode::Validation,
+                format!("不支持的过滤 op：{other}"),
+            ))
+        }
     };
     let bound = if op == "contains" {
         rusqlite::types::Value::Text(format!("%{}%", value.as_str().unwrap_or("")))
@@ -86,7 +128,11 @@ fn custom_filter_clause(conn: &rusqlite::Connection, key: &str, op: &str, value:
         } else if let Some(f) = value.as_f64() {
             (f * 100.0).round() as i64
         } else {
-            value.as_str().and_then(|s| s.parse::<f64>().ok()).map(|f| (f * 100.0).round() as i64).unwrap_or(0)
+            value
+                .as_str()
+                .and_then(|s| s.parse::<f64>().ok())
+                .map(|f| (f * 100.0).round() as i64)
+                .unwrap_or(0)
         };
         rusqlite::types::Value::Integer(n)
     } else {
@@ -127,21 +173,39 @@ fn build_export_data(
 ) -> ApiResult<ExportData> {
     let view = store::get_saved_view(db.conn(), view_id)?;
     if view.is_invalid {
-        return Err(ApiError::new(crm_core::ErrorCode::Validation, "视图已失效，请重建后再导出"));
+        return Err(ApiError::new(
+            crm_core::ErrorCode::Validation,
+            "视图已失效，请重建后再导出",
+        ));
     }
     if view.entity_type != "account" {
-        return Err(ApiError::new(crm_core::ErrorCode::Validation, "当前只支持客户视图导出"));
+        return Err(ApiError::new(
+            crm_core::ErrorCode::Validation,
+            "当前只支持客户视图导出",
+        ));
     }
     if view.scope == ViewScope::Private && view.owner_id != actor.user_id {
-        return Err(ApiError::new(crm_core::ErrorCode::Denied, "私有视图仅本人可导出"));
+        return Err(ApiError::new(
+            crm_core::ErrorCode::Denied,
+            "私有视图仅本人可导出",
+        ));
     }
-    if view.scope != ViewScope::Private && !matches!(actor.role, RoleCode::Admin | RoleCode::Director | RoleCode::Manager) {
-        return Err(ApiError::new(crm_core::ErrorCode::Denied, "共享视图仅 manager 及以上可导出"));
+    if view.scope != ViewScope::Private
+        && !matches!(
+            actor.role,
+            RoleCode::Admin | RoleCode::Director | RoleCode::Manager
+        )
+    {
+        return Err(ApiError::new(
+            crm_core::ErrorCode::Denied,
+            "共享视图仅 manager 及以上可导出",
+        ));
     }
     let (where_sql, values) = filter_conditions(db.conn(), &view)?;
     let count: i64 = {
         let sql = format!("SELECT COUNT(*) FROM account WHERE {where_sql}");
-        let refs: Vec<&dyn rusqlite::ToSql> = values.iter().map(|v| v as &dyn rusqlite::ToSql).collect();
+        let refs: Vec<&dyn rusqlite::ToSql> =
+            values.iter().map(|v| v as &dyn rusqlite::ToSql).collect();
         db.conn().query_row(&sql, refs.as_slice(), |r| r.get(0))?
     };
     check_export_guard(actor, count as usize, confirmed)?;
@@ -149,7 +213,11 @@ fn build_export_data(
     let columns: Vec<String> = view
         .columns
         .as_array()
-        .map(|arr| arr.iter().filter_map(|v| v.as_str().map(|s| s.to_string())).collect())
+        .map(|arr| {
+            arr.iter()
+                .filter_map(|v| v.as_str().map(|s| s.to_string()))
+                .collect()
+        })
         .filter(|v: &Vec<String>| !v.is_empty())
         .unwrap_or_else(|| vec!["name".into(), "status".into(), "owner_id".into()]);
     let mut header = columns.clone();
@@ -158,7 +226,8 @@ fn build_export_data(
     }
 
     let sql = format!("SELECT id FROM account WHERE {where_sql} ORDER BY updated_at DESC");
-    let refs: Vec<&dyn rusqlite::ToSql> = values.iter().map(|v| v as &dyn rusqlite::ToSql).collect();
+    let refs: Vec<&dyn rusqlite::ToSql> =
+        values.iter().map(|v| v as &dyn rusqlite::ToSql).collect();
     let account_ids: Vec<String> = {
         let mut stmt = db.conn().prepare(&sql)?;
         let mut rows = stmt.query(refs.as_slice())?;
@@ -172,8 +241,15 @@ fn build_export_data(
     for account_id in account_ids {
         let account = store::get_account(db.conn(), &crm_core::Id::from_str_checked(&account_id)?)?;
         let path = store::team_path(db.conn(), &account.team_id).unwrap_or_else(|_| "/".into());
-        let masked = rules::mask_entity_json("account", serde_json::to_value(&account).unwrap_or(json!({})), actor, &account.owner_id, &path);
-        let custom = store::custom_values_for(db.conn(), actor, "account", &account.id).unwrap_or_default();
+        let masked = rules::mask_entity_json(
+            "account",
+            serde_json::to_value(&account).unwrap_or(json!({})),
+            actor,
+            &account.owner_id,
+            &path,
+        );
+        let custom =
+            store::custom_values_for(db.conn(), actor, "account", &account.id).unwrap_or_default();
         let mut record = Vec::new();
         for col in columns.iter() {
             if col == "primary_contact_mobile" {
@@ -183,14 +259,20 @@ fn build_export_data(
                     .ok();
                 let masked_mobile = match mobile {
                     Some(m) if actor.role == RoleCode::Viewer => "********".to_string(),
-                    Some(m) if actor.role == RoleCode::Rep && account.owner_id != actor.user_id => rules::mask_tail4(&m),
+                    Some(m) if actor.role == RoleCode::Rep && account.owner_id != actor.user_id => {
+                        rules::mask_tail4(&m)
+                    }
                     Some(m) => m,
                     None => String::new(),
                 };
                 record.push(masked_mobile);
                 continue;
             }
-            let value = custom.get(col).cloned().or_else(|| masked.get(col).cloned()).unwrap_or(Value::Null);
+            let value = custom
+                .get(col)
+                .cloned()
+                .or_else(|| masked.get(col).cloned())
+                .unwrap_or(Value::Null);
             record.push(match value {
                 Value::Null => String::new(),
                 Value::String(s) => s,
@@ -199,16 +281,32 @@ fn build_export_data(
         }
         if include_attachments {
             let mut stmt2 = db.conn().prepare("SELECT storage_key FROM attachment WHERE entity_type='account' AND entity_id=?1 AND deleted_at IS NULL ORDER BY created_at")?;
-            let keys: Vec<String> = stmt2.query_map([account_id.as_str()], |r| r.get(0))?.collect::<std::result::Result<Vec<_>, _>>()?;
+            let keys: Vec<String> = stmt2
+                .query_map([account_id.as_str()], |r| r.get(0))?
+                .collect::<std::result::Result<Vec<_>, _>>()?;
             record.push(keys.join(";"));
         }
         out_rows.push(record);
     }
-    Ok(ExportData { view, header, rows: out_rows })
+    Ok(ExportData {
+        view,
+        header,
+        rows: out_rows,
+    })
 }
 
-fn audit_export(db: &mut Db, actor: &Actor, data: &ExportData, include_attachments: bool, reason: &str) -> ApiResult<()> {
-    let keep = if include_attachments { data.header.len().saturating_sub(1) } else { data.header.len() };
+fn audit_export(
+    db: &mut Db,
+    actor: &Actor,
+    data: &ExportData,
+    include_attachments: bool,
+    reason: &str,
+) -> ApiResult<()> {
+    let keep = if include_attachments {
+        data.header.len().saturating_sub(1)
+    } else {
+        data.header.len()
+    };
     let columns = data.header.iter().take(keep).cloned().collect::<Vec<_>>();
     store::audit_event(
         db.conn_mut(),
@@ -235,11 +333,17 @@ pub fn export_accounts_csv(
     buf.extend_from_slice("\u{feff}".as_bytes());
     {
         let mut writer = csv::Writer::from_writer(&mut buf);
-        writer.write_record(&data.header).map_err(|e| ApiError::new(crm_core::ErrorCode::Internal, e.to_string()))?;
+        writer
+            .write_record(&data.header)
+            .map_err(|e| ApiError::new(crm_core::ErrorCode::Internal, e.to_string()))?;
         for record in &data.rows {
-            writer.write_record(record).map_err(|e| ApiError::new(crm_core::ErrorCode::Internal, e.to_string()))?;
+            writer
+                .write_record(record)
+                .map_err(|e| ApiError::new(crm_core::ErrorCode::Internal, e.to_string()))?;
         }
-        writer.flush().map_err(|e| ApiError::new(crm_core::ErrorCode::Internal, e.to_string()))?;
+        writer
+            .flush()
+            .map_err(|e| ApiError::new(crm_core::ErrorCode::Internal, e.to_string()))?;
     }
     audit_export(db, actor, &data, include_attachments, "export accounts csv")?;
     String::from_utf8(buf).map_err(|e| ApiError::new(crm_core::ErrorCode::Internal, e.to_string()))
@@ -257,20 +361,34 @@ pub fn export_accounts_xlsx(
     let mut workbook = rust_xlsxwriter::Workbook::new();
     let sheet = workbook.add_worksheet();
     for (col, title) in data.header.iter().enumerate() {
-        sheet
-            .write_string(0, col as u16, title)
-            .map_err(|e| ApiError::new(crm_core::ErrorCode::Internal, format!("XLSX 表头写入失败：{e}")))?;
+        sheet.write_string(0, col as u16, title).map_err(|e| {
+            ApiError::new(
+                crm_core::ErrorCode::Internal,
+                format!("XLSX 表头写入失败：{e}"),
+            )
+        })?;
     }
     for (row_idx, row) in data.rows.iter().enumerate() {
         for (col, value) in row.iter().enumerate() {
             sheet
                 .write_string((row_idx + 1) as u32, col as u16, value)
-                .map_err(|e| ApiError::new(crm_core::ErrorCode::Internal, format!("XLSX 单元格写入失败：{e}")))?;
+                .map_err(|e| {
+                    ApiError::new(
+                        crm_core::ErrorCode::Internal,
+                        format!("XLSX 单元格写入失败：{e}"),
+                    )
+                })?;
         }
     }
     let buf = workbook
         .save_to_buffer()
         .map_err(|e| ApiError::new(crm_core::ErrorCode::Internal, format!("XLSX 生成失败：{e}")))?;
-    audit_export(db, actor, &data, include_attachments, "export accounts xlsx")?;
+    audit_export(
+        db,
+        actor,
+        &data,
+        include_attachments,
+        "export accounts xlsx",
+    )?;
     Ok(buf)
 }

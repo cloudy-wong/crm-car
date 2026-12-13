@@ -16,12 +16,18 @@ fn spell(raw: &str) -> Locale {
 fn test_r017_date_storage_display() {
     let stored = "2026-12-13";
     let datetime = "2026-12-13T04:05:06Z";
-    assert_eq!(parse_iso(datetime).unwrap().to_rfc3339(), "2026-12-13T04:05:06+00:00");
+    assert_eq!(
+        parse_iso(datetime).unwrap().to_rfc3339(),
+        "2026-12-13T04:05:06+00:00"
+    );
     let zh = format_date(stored, Locale::ZhCn).unwrap();
     let en = format_date(stored, Locale::EnUs).unwrap();
     assert_eq!(zh, "2026年12月13日");
     assert_eq!(en, "Dec 13, 2026");
-    assert_ne!(format_datetime(datetime, Locale::ZhCn).unwrap(), format_datetime(datetime, Locale::EnUs).unwrap());
+    assert_ne!(
+        format_datetime(datetime, Locale::ZhCn).unwrap(),
+        format_datetime(datetime, Locale::EnUs).unwrap()
+    );
 }
 
 #[test]

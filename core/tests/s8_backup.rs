@@ -1,10 +1,10 @@
 //! S8 备份/恢复演练：VACUUM INTO 加密副本、清单一致、恢复后行数与审计序号一致、篡改拒绝。
+use chrono::{TimeZone, Utc};
 use crm_core::backup::{self, BackupManifest};
 use crm_core::crypto::MasterKey;
 use crm_core::models::*;
 use crm_core::store;
 use crm_core::testkit::*;
-use chrono::{TimeZone, Utc};
 use std::path::Path;
 use tempfile::TempDir;
 
@@ -31,11 +31,20 @@ fn test_s8_backup_encrypted_manifest_and_wrong_key() {
 
     let raw = std::fs::read(&dest).unwrap();
     let body = String::from_utf8_lossy(&raw);
-    assert!(!body.contains("绝密备份客户ABC"), "备份不应出现明文业务数据");
-    assert!(!body.contains(&fx.db.key().to_hex()), "备份不应出现明文主密钥");
+    assert!(
+        !body.contains("绝密备份客户ABC"),
+        "备份不应出现明文业务数据"
+    );
+    assert!(
+        !body.contains(&fx.db.key().to_hex()),
+        "备份不应出现明文主密钥"
+    );
 
     let wrong = MasterKey::generate();
-    assert!(backup::verify_backup(&dest, &wrong).is_err(), "错误密钥不能打开备份");
+    assert!(
+        backup::verify_backup(&dest, &wrong).is_err(),
+        "错误密钥不能打开备份"
+    );
     let verified = backup::verify_backup(&dest, fx.db.key()).unwrap();
     assert_eq!(verified, source);
 }
@@ -54,7 +63,10 @@ fn test_s8_restore_drill_row_counts_and_audit_seq() {
 
     let restored_path = dir.path().join("restored.db");
     let restored = backup::restore_to_path(&dest, &restored_path, fx.db.key()).unwrap();
-    assert_eq!(restored, snapshot, "恢复后行数/change_log seq/audit rowid 必须一致");
+    assert_eq!(
+        restored, snapshot,
+        "恢复后行数/change_log seq/audit rowid 必须一致"
+    );
 
     let reopened = store::Db::open(&restored_path, fx.db.key()).unwrap();
     let live = backup::manifest(reopened.conn()).unwrap();
@@ -70,7 +82,11 @@ fn test_s8_backup_refuses_overwrite_and_detects_tamper() {
     let dest = dir.path().join("backup.db");
     backup::backup_to(&fx.db, &dest).unwrap();
     let err = backup::backup_to(&fx.db, &dest).unwrap_err();
-    assert_eq!(err.code, crm_core::ErrorCode::Validation, "备份目标已存在必须拒绝");
+    assert_eq!(
+        err.code,
+        crm_core::ErrorCode::Validation,
+        "备份目标已存在必须拒绝"
+    );
 
     // 篡改副本：翻转后半段一个字节，SQLCipher 页校验应拒绝。
     let tampered = dir.path().join("tampered.db");
@@ -114,18 +130,47 @@ fn test_s8_2_scheduled_tick_daily_hourly_and_idempotent() {
     let root = dir.path().join("backups");
     let source = backup::manifest(fx.db.conn()).unwrap();
 
-    let daily = backup::scheduled_tick(&fx.db, &root, Utc.with_ymd_and_hms(2026, 6, 1, 0, 5, 0).unwrap(), 7, 48).unwrap();
+    let daily = backup::scheduled_tick(
+        &fx.db,
+        &root,
+        Utc.with_ymd_and_hms(2026, 6, 1, 0, 5, 0).unwrap(),
+        7,
+        48,
+    )
+    .unwrap();
     assert_eq!(daily.kind, "daily");
     assert!(!daily.skipped);
-    assert!(daily.path.ends_with("daily/crm-20260601.db"), "{}", daily.path);
+    assert!(
+        daily.path.ends_with("daily/crm-20260601.db"),
+        "{}",
+        daily.path
+    );
     assert_eq!(daily.manifest, source, "每日全量清单必须与源库一致");
 
-    let hourly = backup::scheduled_tick(&fx.db, &root, Utc.with_ymd_and_hms(2026, 6, 1, 1, 5, 0).unwrap(), 7, 48).unwrap();
+    let hourly = backup::scheduled_tick(
+        &fx.db,
+        &root,
+        Utc.with_ymd_and_hms(2026, 6, 1, 1, 5, 0).unwrap(),
+        7,
+        48,
+    )
+    .unwrap();
     assert_eq!(hourly.kind, "hourly");
     assert!(!hourly.skipped);
-    assert!(hourly.path.ends_with("hourly/crm-20260601T01.db"), "{}", hourly.path);
+    assert!(
+        hourly.path.ends_with("hourly/crm-20260601T01.db"),
+        "{}",
+        hourly.path
+    );
 
-    let again = backup::scheduled_tick(&fx.db, &root, Utc.with_ymd_and_hms(2026, 6, 1, 1, 25, 0).unwrap(), 7, 48).unwrap();
+    let again = backup::scheduled_tick(
+        &fx.db,
+        &root,
+        Utc.with_ymd_and_hms(2026, 6, 1, 1, 25, 0).unwrap(),
+        7,
+        48,
+    )
+    .unwrap();
     assert!(again.skipped, "同一小时重复触发必须幂等");
     assert_eq!(again.path, hourly.path);
     assert_eq!(again.manifest, hourly.manifest);
@@ -135,8 +180,19 @@ fn test_s8_2_scheduled_tick_daily_hourly_and_idempotent() {
     assert_eq!(daily_files, 1);
     assert_eq!(hourly_files, 1);
 
-    let err = backup::scheduled_tick(&fx.db, &root, Utc.with_ymd_and_hms(2026, 6, 1, 2, 5, 0).unwrap(), 0, 48).unwrap_err();
-    assert_eq!(err.code, crm_core::ErrorCode::Validation, "保留份数 0 必须拒绝");
+    let err = backup::scheduled_tick(
+        &fx.db,
+        &root,
+        Utc.with_ymd_and_hms(2026, 6, 1, 2, 5, 0).unwrap(),
+        0,
+        48,
+    )
+    .unwrap_err();
+    assert_eq!(
+        err.code,
+        crm_core::ErrorCode::Validation,
+        "保留份数 0 必须拒绝"
+    );
 }
 
 #[test]

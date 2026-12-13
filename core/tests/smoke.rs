@@ -12,6 +12,10 @@ fn smoke_fixture_migrate_and_read() {
     assert_eq!(loaded.name, "冒烟客户");
     assert_eq!(loaded.owner_id, fx.rep.user_id);
 
-    let audits: i64 = fx.db.conn().query_row("SELECT COUNT(*) FROM audit_log", [], |r| r.get(0)).unwrap();
+    let audits: i64 = fx
+        .db
+        .conn()
+        .query_row("SELECT COUNT(*) FROM audit_log", [], |r| r.get(0))
+        .unwrap();
     assert!(audits >= 1);
 }

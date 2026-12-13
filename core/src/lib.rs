@@ -15,8 +15,8 @@
 pub mod app;
 pub mod backup;
 pub mod crypto;
-pub mod foundation;
 pub mod followup;
+pub mod foundation;
 pub mod import;
 pub mod metrics;
 pub mod models;

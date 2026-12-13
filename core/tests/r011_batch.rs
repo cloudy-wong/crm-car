@@ -4,7 +4,18 @@ use crm_core::testkit::*;
 
 fn many(fx: &mut Fixture, n: usize) -> Vec<crm_core::Id> {
     let admin = fx.admin.clone();
-    (0..n).map(|i| insert_account(fx, &admin, &format!("批量客户{i:04}"), AccountStatus::Active).unwrap().id).collect()
+    (0..n)
+        .map(|i| {
+            insert_account(
+                fx,
+                &admin,
+                &format!("批量客户{i:04}"),
+                AccountStatus::Active,
+            )
+            .unwrap()
+            .id
+        })
+        .collect()
 }
 
 #[test]
@@ -18,14 +29,24 @@ fn test_r011_batch_200_sync() {
         &admin,
         &fx.now.clone(),
         &ids,
-        BatchAction::ChangeOwner { target_user: rep_b.user_id.clone() },
+        BatchAction::ChangeOwner {
+            target_user: rep_b.user_id.clone(),
+        },
     )
     .unwrap();
     assert!(out.sync, "N≤200 同步执行");
     assert_eq!(out.processed, 200);
     assert_eq!(out.failed, 0);
     assert_eq!(out.results.len(), 200);
-    let owned: i64 = fx.db.conn().query_row("SELECT COUNT(*) FROM account WHERE owner_id=?1", [rep_b.user_id.as_str()], |r| r.get(0)).unwrap();
+    let owned: i64 = fx
+        .db
+        .conn()
+        .query_row(
+            "SELECT COUNT(*) FROM account WHERE owner_id=?1",
+            [rep_b.user_id.as_str()],
+            |r| r.get(0),
+        )
+        .unwrap();
     assert_eq!(owned, 200);
 }
 
@@ -40,12 +61,18 @@ fn test_r011_batch_201_background() {
         &admin,
         &fx.now.clone(),
         &ids,
-        BatchAction::ChangeOwner { target_user: rep_b.user_id.clone() },
+        BatchAction::ChangeOwner {
+            target_user: rep_b.user_id.clone(),
+        },
     )
     .unwrap();
     assert!(!out.sync, "N>200 转后台作业");
     let job_id = out.job_id.expect("应创建后台作业");
-    let job = store::get_background_job(fx.db.conn(), &crm_core::Id::from_str_checked(&job_id).unwrap()).unwrap();
+    let job = store::get_background_job(
+        fx.db.conn(),
+        &crm_core::Id::from_str_checked(&job_id).unwrap(),
+    )
+    .unwrap();
     assert_eq!(job["status"], "done");
     assert_eq!(job["processed"], 201);
     assert_eq!(job["failed"], 0);
@@ -70,7 +97,15 @@ fn test_r011_batch_scope_rejected() {
     let details = err.details.expect("应列出越权 id");
     let ids = details["forbidden_ids"].as_array().unwrap();
     assert!(ids.iter().any(|v| v.as_str() == Some(foreign.id.as_str())));
-    let own_alive: i64 = fx.db.conn().query_row("SELECT COUNT(*) FROM account WHERE id=?1 AND deleted_at IS NULL", [own.id.as_str()], |r| r.get(0)).unwrap();
+    let own_alive: i64 = fx
+        .db
+        .conn()
+        .query_row(
+            "SELECT COUNT(*) FROM account WHERE id=?1 AND deleted_at IS NULL",
+            [own.id.as_str()],
+            |r| r.get(0),
+        )
+        .unwrap();
     assert_eq!(own_alive, 1, "整批拒绝，不执行任何一条");
 }
 
@@ -90,9 +125,28 @@ fn test_r011_batch_soft_delete_skipped() {
     )
     .unwrap();
     assert_eq!(out.failed, 1);
-    assert!(out.results.iter().any(|r| !r.ok && r.message.contains("引用")));
-    let referenced_deleted: Option<String> = fx.db.conn().query_row("SELECT deleted_at FROM account WHERE id=?1", [referenced.id.as_str()], |r| r.get(0)).unwrap();
+    assert!(out
+        .results
+        .iter()
+        .any(|r| !r.ok && r.message.contains("引用")));
+    let referenced_deleted: Option<String> = fx
+        .db
+        .conn()
+        .query_row(
+            "SELECT deleted_at FROM account WHERE id=?1",
+            [referenced.id.as_str()],
+            |r| r.get(0),
+        )
+        .unwrap();
     assert!(referenced_deleted.is_none());
-    let free_deleted: Option<String> = fx.db.conn().query_row("SELECT deleted_at FROM account WHERE id=?1", [free.id.as_str()], |r| r.get(0)).unwrap();
+    let free_deleted: Option<String> = fx
+        .db
+        .conn()
+        .query_row(
+            "SELECT deleted_at FROM account WHERE id=?1",
+            [free.id.as_str()],
+            |r| r.get(0),
+        )
+        .unwrap();
     assert!(free_deleted.is_some());
 }

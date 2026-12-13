@@ -47,7 +47,11 @@ pub struct MemoryNotifier {
 
 impl Notifier for MemoryNotifier {
     fn notify(&self, user_id: &Id, title: &str, body: &str, _rule_key: Option<&str>) -> Result<()> {
-        self.sent.lock().expect("notifier lock").push((user_id.clone(), title.to_string(), body.to_string()));
+        self.sent.lock().expect("notifier lock").push((
+            user_id.clone(),
+            title.to_string(),
+            body.to_string(),
+        ));
         Ok(())
     }
 }
@@ -67,12 +71,18 @@ impl Files for MemoryFiles {
     fn put_blob(&self, bytes: &[u8]) -> Result<String> {
         let hash = crate::foundation::sha256_hex(bytes);
         let key = format!("blob/{}/{}/{}", &hash[0..2], &hash[2..4], hash);
-        self.blobs.lock().expect("files lock").insert(key.clone(), bytes.to_vec());
+        self.blobs
+            .lock()
+            .expect("files lock")
+            .insert(key.clone(), bytes.to_vec());
         Ok(key)
     }
 
     fn put_blob_at(&self, storage_key: &str, bytes: &[u8]) -> Result<()> {
-        self.blobs.lock().expect("files lock").insert(storage_key.to_string(), bytes.to_vec());
+        self.blobs
+            .lock()
+            .expect("files lock")
+            .insert(storage_key.to_string(), bytes.to_vec());
         Ok(())
     }
 
@@ -86,11 +96,19 @@ impl Files for MemoryFiles {
     }
 
     fn exists(&self, storage_key: &str) -> bool {
-        self.blobs.lock().expect("files lock").contains_key(storage_key)
+        self.blobs
+            .lock()
+            .expect("files lock")
+            .contains_key(storage_key)
     }
 
     fn total_bytes(&self) -> u64 {
-        self.blobs.lock().expect("files lock").values().map(|v| v.len() as u64).sum()
+        self.blobs
+            .lock()
+            .expect("files lock")
+            .values()
+            .map(|v| v.len() as u64)
+            .sum()
     }
 
     fn remove_blob(&self, storage_key: &str) -> Result<()> {
@@ -114,7 +132,8 @@ pub struct StaticFx {
 
 impl StaticFx {
     pub fn with(mut self, base: &str, quote: &str, micro: i64) -> Self {
-        self.rates.insert((base.to_string(), quote.to_string()), micro);
+        self.rates
+            .insert((base.to_string(), quote.to_string()), micro);
         self
     }
 }
@@ -124,7 +143,10 @@ impl Fx for StaticFx {
         if base == quote {
             return Ok(Some(1_000_000));
         }
-        Ok(self.rates.get(&(base.to_string(), quote.to_string())).copied())
+        Ok(self
+            .rates
+            .get(&(base.to_string(), quote.to_string()))
+            .copied())
     }
 }
 
@@ -136,7 +158,12 @@ pub struct MemoryRepository {
 
 impl Repository for MemoryRepository {
     fn account_exists(&self, id: &Id) -> Result<bool> {
-        Ok(self.accounts.lock().expect("repo lock").iter().any(|a| a == id))
+        Ok(self
+            .accounts
+            .lock()
+            .expect("repo lock")
+            .iter()
+            .any(|a| a == id))
     }
 }
 
@@ -157,7 +184,11 @@ impl Ports {
             files: Arc::new(MemoryFiles::new()),
             clock: Arc::new(crate::foundation::SystemClock),
             identity: Arc::new(FixedIdentity(actor)),
-            fx: Arc::new(StaticFx::default().with("USD", "CNY", 7_100_000).with("EUR", "CNY", 7_800_000)),
+            fx: Arc::new(
+                StaticFx::default()
+                    .with("USD", "CNY", 7_100_000)
+                    .with("EUR", "CNY", 7_800_000),
+            ),
             repository: Arc::new(MemoryRepository::default()),
         }
     }

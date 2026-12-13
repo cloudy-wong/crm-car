@@ -19,14 +19,18 @@ pub fn role_can(role: RoleCode, module: &str, op: char) -> bool {
         (RoleCode::Manager, "M3") => "CRUX",
         (RoleCode::Rep, "M3") => "CRUX",
         (RoleCode::Viewer, "M3") => "R",
-        (RoleCode::Admin, "M4") | (RoleCode::Director, "M4") | (RoleCode::Manager, "M4") => "CRUDXB",
+        (RoleCode::Admin, "M4") | (RoleCode::Director, "M4") | (RoleCode::Manager, "M4") => {
+            "CRUDXB"
+        }
         (RoleCode::Rep, "M4") => "CRUD",
         (RoleCode::Viewer, "M4") => "R",
         (RoleCode::Admin, "M5") | (RoleCode::Director, "M5") => "CRUDXB",
         (RoleCode::Manager, "M5") => "CRUDB",
         (RoleCode::Rep, "M5") => "CRU",
         (RoleCode::Viewer, "M5") => "R",
-        (RoleCode::Admin, "M6") | (RoleCode::Director, "M6") | (RoleCode::Manager, "M6") => "CRUDXB",
+        (RoleCode::Admin, "M6") | (RoleCode::Director, "M6") | (RoleCode::Manager, "M6") => {
+            "CRUDXB"
+        }
         (RoleCode::Rep, "M6") => "CRU",
         (RoleCode::Viewer, "M6") => "R",
         (RoleCode::Admin, "M7") => "CRUDF",
@@ -83,7 +87,9 @@ pub fn validate_transfer(actor: &Actor, target_active: bool, target_team_path: &
     if actor.scope == Scope::TeamTree && target_team_path.starts_with(&actor.team_path) {
         return Ok(());
     }
-    Err(AppError::denied("跨团队转交仅 director/admin，或目标在本人 team_tree 内"))
+    Err(AppError::denied(
+        "跨团队转交仅 director/admin，或目标在本人 team_tree 内",
+    ))
 }
 
 /// 转交连带：客户存在未终结商机时，需显式决定是否连带。
@@ -127,7 +133,13 @@ pub fn mask_tail4(raw: &str) -> String {
 
 /// 服务端裁剪：返回给客户端之前把不可见字段移除，把部分可见字段掩码。
 /// `record_team_path` 用于判断 rep 是否本人负责（手机号全码条件）。
-pub fn mask_entity_json(entity: &str, mut value: Value, actor: &Actor, owner_id: &Id, record_team_path: &str) -> Value {
+pub fn mask_entity_json(
+    entity: &str,
+    mut value: Value,
+    actor: &Actor,
+    owner_id: &Id,
+    record_team_path: &str,
+) -> Value {
     let is_owner = owner_id == &actor.user_id;
     let in_scope = scope_allows(actor, owner_id, record_team_path);
     let obj = match value.as_object_mut() {
@@ -155,7 +167,9 @@ pub fn mask_entity_json(entity: &str, mut value: Value, actor: &Actor, owner_id:
         }
         "contact" => {
             if let Some(mobile) = obj.get("mobile").and_then(|v| v.as_str()) {
-                if actor.role == RoleCode::Viewer || (actor.role == RoleCode::Rep && !(is_owner && in_scope)) {
+                if actor.role == RoleCode::Viewer
+                    || (actor.role == RoleCode::Rep && !(is_owner && in_scope))
+                {
                     obj.insert("mobile".into(), json!(mask_tail4(mobile)));
                     masked.push("mobile".into());
                 }
@@ -196,10 +210,15 @@ pub fn mask_entity_json(entity: &str, mut value: Value, actor: &Actor, owner_id:
 pub fn hidden_write_fields(entity: &str, actor: &Actor, owner_id: &Id) -> &'static [&'static str] {
     match entity {
         "account" if !can_view_field(actor, Field::AccountInternalNote) => &["internal_note"],
-        "opportunity" if !can_view_field(actor, Field::OpportunityAmount) || (actor.role == RoleCode::Rep && owner_id != &actor.user_id) => {
+        "opportunity"
+            if !can_view_field(actor, Field::OpportunityAmount)
+                || (actor.role == RoleCode::Rep && owner_id != &actor.user_id) =>
+        {
             &["amount_cents", "currency"]
         }
-        "contract" if !can_view_field(actor, Field::ContractAmount) => &["amount_cents", "currency"],
+        "contract" if !can_view_field(actor, Field::ContractAmount) => {
+            &["amount_cents", "currency"]
+        }
         _ => &[],
     }
 }
@@ -211,8 +230,24 @@ pub fn hidden_write_fields(entity: &str, actor: &Actor, owner_id: &Id) -> &'stat
 pub fn normalize_name(raw: &str) -> String {
     use unicode_normalization::UnicodeNormalization;
     let mut s: String = raw.nfkc().collect::<String>().to_lowercase();
-    s = s.chars().filter(|c| !c.is_whitespace() && !matches!(c, '（' | '）' | '(' | ')' | '·' | '-' | '_' | '.' | ',' | '，' | '。')).collect();
-    for suffix in ["股份有限公司", "有限责任公司", "有限公司", "集团有限公司", "集团", "公司"] {
+    s = s
+        .chars()
+        .filter(|c| {
+            !c.is_whitespace()
+                && !matches!(
+                    c,
+                    '（' | '）' | '(' | ')' | '·' | '-' | '_' | '.' | ',' | '，' | '。'
+                )
+        })
+        .collect();
+    for suffix in [
+        "股份有限公司",
+        "有限责任公司",
+        "有限公司",
+        "集团有限公司",
+        "集团",
+        "公司",
+    ] {
         if s.len() > suffix.len() && s.ends_with(suffix) {
             s.truncate(s.len() - suffix.len());
             break;
@@ -235,7 +270,10 @@ pub fn normalize_domain(raw: &str) -> String {
 }
 
 pub fn normalize_tax_no(raw: &str) -> String {
-    raw.chars().filter(|c| c.is_ascii_alphanumeric()).collect::<String>().to_uppercase()
+    raw.chars()
+        .filter(|c| c.is_ascii_alphanumeric())
+        .collect::<String>()
+        .to_uppercase()
 }
 
 pub fn normalize_phone(raw: &str) -> String {
@@ -286,7 +324,12 @@ pub struct DedupeInput {
     pub name: String,
 }
 
-pub fn dedupe_input(name: &str, domain: Option<&str>, tax_no: Option<&str>, phone: Option<&str>) -> DedupeInput {
+pub fn dedupe_input(
+    name: &str,
+    domain: Option<&str>,
+    tax_no: Option<&str>,
+    phone: Option<&str>,
+) -> DedupeInput {
     DedupeInput {
         norm_name: normalize_name(name),
         domain: domain.map(normalize_domain).filter(|s| !s.is_empty()),
@@ -297,7 +340,14 @@ pub fn dedupe_input(name: &str, domain: Option<&str>, tax_no: Option<&str>, phon
 }
 
 /// 对一个已存在客户计算命中键；返回命中键列表（空表示不重复）。
-pub fn dedupe_hit_keys(input: &DedupeInput, existing_name: &str, existing_norm: &str, existing_domain: Option<&str>, existing_tax: Option<&str>, existing_phone: Option<&str>) -> Vec<String> {
+pub fn dedupe_hit_keys(
+    input: &DedupeInput,
+    existing_name: &str,
+    existing_norm: &str,
+    existing_domain: Option<&str>,
+    existing_tax: Option<&str>,
+    existing_phone: Option<&str>,
+) -> Vec<String> {
     let mut hits = Vec::new();
     if !input.norm_name.is_empty() && input.norm_name == existing_norm {
         hits.push("norm_name".to_string());
@@ -313,7 +363,10 @@ pub fn dedupe_hit_keys(input: &DedupeInput, existing_name: &str, existing_norm: 
         }
     }
     if let (Some(a), Some(b)) = (&input.phone, existing_phone) {
-        if !a.is_empty() && normalize_phone(b) == *a && name_similarity(&input.name, existing_name) >= 0.85 {
+        if !a.is_empty()
+            && normalize_phone(b) == *a
+            && name_similarity(&input.name, existing_name) >= 0.85
+        {
             hits.push("phone+similarity".to_string());
         }
     }
@@ -336,8 +389,14 @@ pub fn validate_parent_depth(parent_depth: i32) -> Result<i32> {
 ///
 /// `current_node_depth` 是移动前节点自身的 depth，`deepest_descendant_depth`
 /// 是移动前子树（含自身）中最深的 depth；两者之差即子树高度。
-pub fn validate_subtree_depth(new_node_depth: i32, current_node_depth: i32, deepest_descendant_depth: i32) -> Result<()> {
-    let height = deepest_descendant_depth.saturating_sub(current_node_depth).max(0);
+pub fn validate_subtree_depth(
+    new_node_depth: i32,
+    current_node_depth: i32,
+    deepest_descendant_depth: i32,
+) -> Result<()> {
+    let height = deepest_descendant_depth
+        .saturating_sub(current_node_depth)
+        .max(0);
     let new_deepest = new_node_depth + height;
     if new_deepest > 5 {
         return Err(AppError::validation(format!(
@@ -350,7 +409,9 @@ pub fn validate_subtree_depth(new_node_depth: i32, current_node_depth: i32, deep
 /// 环检测：把 parent 链拉平成 id 列表（从 parent 往根），若包含 child 即环。
 pub fn ensure_no_cycle(child: &Id, ancestor_chain: &[String]) -> Result<()> {
     if ancestor_chain.iter().any(|id| id == child.as_str()) {
-        return Err(AppError::validation("父级不能指向自身或自己的后代（禁止环）"));
+        return Err(AppError::validation(
+            "父级不能指向自身或自己的后代（禁止环）",
+        ));
     }
     Ok(())
 }
@@ -369,12 +430,18 @@ pub struct AccountGuard {
     pub has_revive_task: bool,
 }
 
-pub fn validate_account_transition(from: AccountStatus, to: AccountStatus, guard: &AccountGuard) -> Result<()> {
+pub fn validate_account_transition(
+    from: AccountStatus,
+    to: AccountStatus,
+    guard: &AccountGuard,
+) -> Result<()> {
     if from == to {
         return Err(AppError::validation("客户状态未变化"));
     }
     if to == AccountStatus::Merged {
-        return Err(AppError::validation("merged 只能由合并操作产生，不允许直接迁移"));
+        return Err(AppError::validation(
+            "merged 只能由合并操作产生，不允许直接迁移",
+        ));
     }
     match from {
         AccountStatus::Merged => return Err(AppError::denied("merged 客户只读，不可再迁移")),
@@ -385,19 +452,31 @@ pub fn validate_account_transition(from: AccountStatus, to: AccountStatus, guard
                     return Err(AppError::validation("线索转流失必须填写 loss_reason"));
                 }
             }
-            AccountStatus::Customer => return Err(AppError::validation("线索不能直接转为成交客户（须先 active 且有 effective 合同）")),
+            AccountStatus::Customer => {
+                return Err(AppError::validation(
+                    "线索不能直接转为成交客户（须先 active 且有 effective 合同）",
+                ))
+            }
             AccountStatus::Dormant => return Err(AppError::validation("线索不能直接转沉睡")),
             _ => return Err(AppError::validation("非法客户状态迁移")),
         },
         AccountStatus::Active => match to {
             AccountStatus::Customer => {
                 if !guard.has_effective_contract {
-                    return Err(AppError::validation("转为成交客户需要存在 effective 及以上合同（BR-05）"));
+                    return Err(AppError::validation(
+                        "转为成交客户需要存在 effective 及以上合同（BR-05）",
+                    ));
                 }
             }
             AccountStatus::Dormant => {}
             AccountStatus::Churned => {
-                if guard.churn_reason.as_deref().unwrap_or("").trim().is_empty() {
+                if guard
+                    .churn_reason
+                    .as_deref()
+                    .unwrap_or("")
+                    .trim()
+                    .is_empty()
+                {
                     return Err(AppError::validation("转为流失必须填写 churn_reason"));
                 }
             }
@@ -407,7 +486,13 @@ pub fn validate_account_transition(from: AccountStatus, to: AccountStatus, guard
         AccountStatus::Customer => match to {
             AccountStatus::Dormant | AccountStatus::Active => {}
             AccountStatus::Churned => {
-                if guard.churn_reason.as_deref().unwrap_or("").trim().is_empty() {
+                if guard
+                    .churn_reason
+                    .as_deref()
+                    .unwrap_or("")
+                    .trim()
+                    .is_empty()
+                {
                     return Err(AppError::validation("成交客户转流失必须填写 churn_reason"));
                 }
             }
@@ -421,7 +506,13 @@ pub fn validate_account_transition(from: AccountStatus, to: AccountStatus, guard
                 }
             }
             AccountStatus::Churned => {
-                if guard.churn_reason.as_deref().unwrap_or("").trim().is_empty() {
+                if guard
+                    .churn_reason
+                    .as_deref()
+                    .unwrap_or("")
+                    .trim()
+                    .is_empty()
+                {
                     return Err(AppError::validation("转为流失必须填写 churn_reason"));
                 }
             }
@@ -434,7 +525,9 @@ pub fn validate_account_transition(from: AccountStatus, to: AccountStatus, guard
                     return Err(AppError::validation("流失客户复活必须填写 reason"));
                 }
                 if !guard.has_revive_task {
-                    return Err(AppError::validation("流失客户复活必须先生成「复活确认」任务"));
+                    return Err(AppError::validation(
+                        "流失客户复活必须先生成「复活确认」任务",
+                    ));
                 }
             }
             _ => return Err(AppError::validation("流失客户只能复活为 active")),
@@ -483,20 +576,34 @@ pub struct OppGuard {
     pub admin_waive_amount: bool,
 }
 
-pub fn validate_opportunity_transition(from: OppStage, to: OppStage, guard: &OppGuard) -> Result<()> {
+pub fn validate_opportunity_transition(
+    from: OppStage,
+    to: OppStage,
+    guard: &OppGuard,
+) -> Result<()> {
     if from == to {
         return Err(AppError::validation("商机阶段未变化"));
     }
     let allowed = match (from, to) {
         (OppStage::S0, OppStage::S1 | OppStage::S2 | OppStage::S3 | OppStage::L) => true,
-        (OppStage::S1, OppStage::S0 | OppStage::S2 | OppStage::S3 | OppStage::W | OppStage::L) => true,
-        (OppStage::S2, OppStage::S0 | OppStage::S1 | OppStage::S3 | OppStage::W | OppStage::L) => true,
-        (OppStage::S3, OppStage::S0 | OppStage::S1 | OppStage::S2 | OppStage::W | OppStage::L) => true,
+        (OppStage::S1, OppStage::S0 | OppStage::S2 | OppStage::S3 | OppStage::W | OppStage::L) => {
+            true
+        }
+        (OppStage::S2, OppStage::S0 | OppStage::S1 | OppStage::S3 | OppStage::W | OppStage::L) => {
+            true
+        }
+        (OppStage::S3, OppStage::S0 | OppStage::S1 | OppStage::S2 | OppStage::W | OppStage::L) => {
+            true
+        }
         // W/L 的撤销由单独的 undo_win 用例处理（管理员 + 24h）
         _ => false,
     };
     if !allowed {
-        return Err(AppError::validation(format!("非法商机阶段迁移：{} → {}", from.as_str(), to.as_str())));
+        return Err(AppError::validation(format!(
+            "非法商机阶段迁移：{} → {}",
+            from.as_str(),
+            to.as_str()
+        )));
     }
 
     // 跨级后退 / 跨级前进需要 reason
@@ -517,14 +624,28 @@ pub fn validate_opportunity_transition(from: OppStage, to: OppStage, guard: &Opp
     match to {
         OppStage::W => {
             if guard.amount_cents <= 0 && !guard.admin_waive_amount {
-                return Err(AppError::validation("赢单要求 amount>0（管理员豁免需 reason）"));
+                return Err(AppError::validation(
+                    "赢单要求 amount>0（管理员豁免需 reason）",
+                ));
             }
-            if guard.expected_close_date.as_deref().unwrap_or("").trim().is_empty() {
+            if guard
+                .expected_close_date
+                .as_deref()
+                .unwrap_or("")
+                .trim()
+                .is_empty()
+            {
                 return Err(AppError::validation("赢单要求 expected_close_date 非空"));
             }
         }
         OppStage::L => {
-            if guard.win_loss_reason.as_deref().unwrap_or("").trim().is_empty() {
+            if guard
+                .win_loss_reason
+                .as_deref()
+                .unwrap_or("")
+                .trim()
+                .is_empty()
+            {
                 return Err(AppError::validation("输单必须填写 win_loss_reason"));
             }
         }
@@ -547,16 +668,29 @@ pub fn validate_win_undo(actor_is_admin: bool, within_24h: bool) -> Result<()> {
 // 状态机 C：合同 / D：任务
 // ---------------------------------------------------------------------------
 
-pub fn validate_contract_transition(from: ContractStatus, to: ContractStatus, terminate_reason: Option<&str>) -> Result<()> {
+pub fn validate_contract_transition(
+    from: ContractStatus,
+    to: ContractStatus,
+    terminate_reason: Option<&str>,
+) -> Result<()> {
     if from == to {
         return Err(AppError::validation("合同状态未变化"));
     }
     let allowed = matches!(
         (from, to),
         (ContractStatus::Draft, ContractStatus::PendingApproval)
-            | (ContractStatus::PendingApproval, ContractStatus::Draft | ContractStatus::Effective)
-            | (ContractStatus::Effective, ContractStatus::Performing | ContractStatus::Completed | ContractStatus::Terminated)
-            | (ContractStatus::Performing, ContractStatus::Completed | ContractStatus::Terminated)
+            | (
+                ContractStatus::PendingApproval,
+                ContractStatus::Draft | ContractStatus::Effective
+            )
+            | (
+                ContractStatus::Effective,
+                ContractStatus::Performing | ContractStatus::Completed | ContractStatus::Terminated
+            )
+            | (
+                ContractStatus::Performing,
+                ContractStatus::Completed | ContractStatus::Terminated
+            )
     );
     if !allowed {
         return Err(AppError::validation(format!(
@@ -570,18 +704,27 @@ pub fn validate_contract_transition(from: ContractStatus, to: ContractStatus, te
             return Err(AppError::validation("终止合同必须填写 terminate_reason"));
         }
         if !matches!(from, ContractStatus::Effective | ContractStatus::Performing) {
-            return Err(AppError::validation("terminated 仅可自 effective/performing 进入"));
+            return Err(AppError::validation(
+                "terminated 仅可自 effective/performing 进入",
+            ));
         }
     }
     Ok(())
 }
 
-pub fn validate_task_transition(from: TaskStatus, to: TaskStatus, actor_is_owner: bool, within_24h: bool) -> Result<()> {
+pub fn validate_task_transition(
+    from: TaskStatus,
+    to: TaskStatus,
+    actor_is_owner: bool,
+    within_24h: bool,
+) -> Result<()> {
     if from == to {
         return Err(AppError::validation("任务状态未变化"));
     }
     match (from, to) {
-        (TaskStatus::Open, TaskStatus::Done | TaskStatus::Cancelled | TaskStatus::Expired) => Ok(()),
+        (TaskStatus::Open, TaskStatus::Done | TaskStatus::Cancelled | TaskStatus::Expired) => {
+            Ok(())
+        }
         (TaskStatus::Done, TaskStatus::Open) => {
             if !actor_is_owner {
                 return Err(AppError::denied("done 撤销回 open 仅限本人"));
@@ -591,7 +734,11 @@ pub fn validate_task_transition(from: TaskStatus, to: TaskStatus, actor_is_owner
             }
             Ok(())
         }
-        _ => Err(AppError::validation(format!("非法任务状态迁移：{} → {}", from.as_str(), to.as_str()))),
+        _ => Err(AppError::validation(format!(
+            "非法任务状态迁移：{} → {}",
+            from.as_str(),
+            to.as_str()
+        ))),
     }
 }
 
@@ -607,7 +754,8 @@ pub fn validate_account_fields(name: &str, tax_no: Option<&str>) -> Result<()> {
     if let Some(t) = tax_no {
         let t = t.trim();
         if !t.is_empty() {
-            let ok = (15..=20).contains(&t.chars().count()) && t.chars().all(|c| c.is_ascii_alphanumeric());
+            let ok = (15..=20).contains(&t.chars().count())
+                && t.chars().all(|c| c.is_ascii_alphanumeric());
             if !ok {
                 return Err(AppError::validation("税号必须 15–20 位字母数字"));
             }
@@ -616,7 +764,11 @@ pub fn validate_account_fields(name: &str, tax_no: Option<&str>) -> Result<()> {
     Ok(())
 }
 
-pub fn validate_opportunity_fields(amount_cents: i64, probability: Option<i32>, expected_close_date: Option<&str>) -> Result<()> {
+pub fn validate_opportunity_fields(
+    amount_cents: i64,
+    probability: Option<i32>,
+    expected_close_date: Option<&str>,
+) -> Result<()> {
     if amount_cents < 0 {
         return Err(AppError::validation("商机金额不得为负"));
     }
@@ -659,16 +811,24 @@ pub fn validate_contract_total(amount_cents: i64, lines: &[ContractLineInput]) -
 pub fn validate_custom_value(def: &CustomFieldDef, raw: &Value) -> Result<CustomValue> {
     if raw.is_null() {
         if def.required {
-            return Err(AppError::validation(format!("自定义字段 {} 必填", def.field_key)));
+            return Err(AppError::validation(format!(
+                "自定义字段 {} 必填",
+                def.field_key
+            )));
         }
         return Ok(CustomValue::Empty);
     }
     match def.data_type {
         CustomDataType::Text | CustomDataType::Multiline => {
-            let s = raw.as_str().ok_or_else(|| AppError::validation("自定义文本字段需要字符串"))?;
+            let s = raw
+                .as_str()
+                .ok_or_else(|| AppError::validation("自定义文本字段需要字符串"))?;
             if let Some(max) = def.max_len {
                 if s.chars().count() > max as usize {
-                    return Err(AppError::validation(format!("自定义字段 {} 超过长度 {}", def.field_key, max)));
+                    return Err(AppError::validation(format!(
+                        "自定义字段 {} 超过长度 {}",
+                        def.field_key, max
+                    )));
                 }
             }
             if def.data_type == CustomDataType::Text && s.contains('\n') {
@@ -677,14 +837,24 @@ pub fn validate_custom_value(def: &CustomFieldDef, raw: &Value) -> Result<Custom
             Ok(CustomValue::Text(s.to_string()))
         }
         CustomDataType::Number => {
-            let s = raw.as_str().map(|s| s.to_string()).or_else(|| raw.as_i64().map(|v| v.to_string())).ok_or_else(|| AppError::validation("number 类型需要整数"))?;
-            let n: i64 = s.parse().map_err(|_| AppError::validation("number 类型需要整数"))?;
+            let s = raw
+                .as_str()
+                .map(|s| s.to_string())
+                .or_else(|| raw.as_i64().map(|v| v.to_string()))
+                .ok_or_else(|| AppError::validation("number 类型需要整数"))?;
+            let n: i64 = s
+                .parse()
+                .map_err(|_| AppError::validation("number 类型需要整数"))?;
             Ok(CustomValue::Num(n))
         }
         CustomDataType::Url => {
-            let s = raw.as_str().ok_or_else(|| AppError::validation("url 类型需要字符串"))?;
+            let s = raw
+                .as_str()
+                .ok_or_else(|| AppError::validation("url 类型需要字符串"))?;
             if !(s.starts_with("https://") || s.starts_with("http://")) {
-                return Err(AppError::validation("url 类型必须以 http:// 或 https:// 开头"));
+                return Err(AppError::validation(
+                    "url 类型必须以 http:// 或 https:// 开头",
+                ));
             }
             Ok(CustomValue::Text(s.to_string()))
         }
@@ -701,12 +871,18 @@ pub fn validate_custom_value(def: &CustomFieldDef, raw: &Value) -> Result<Custom
             Ok(CustomValue::Num(money.cents))
         }
         CustomDataType::Decimal => {
-            let s = raw.as_str().map(|s| s.to_string()).or_else(|| raw.as_f64().map(|v| format!("{v:.2}"))).ok_or_else(|| AppError::validation("decimal 类型需要数字"))?;
+            let s = raw
+                .as_str()
+                .map(|s| s.to_string())
+                .or_else(|| raw.as_f64().map(|v| format!("{v:.2}")))
+                .ok_or_else(|| AppError::validation("decimal 类型需要数字"))?;
             let money = crate::foundation::Money::parse(&s, crate::foundation::Currency::CNY)?;
             Ok(CustomValue::Num(money.cents))
         }
         CustomDataType::Date | CustomDataType::Datetime => {
-            let s = raw.as_str().ok_or_else(|| AppError::validation("日期类型需要字符串"))?;
+            let s = raw
+                .as_str()
+                .ok_or_else(|| AppError::validation("日期类型需要字符串"))?;
             if def.data_type == CustomDataType::Date {
                 crate::foundation::parse_date(s)?;
             } else {
@@ -715,11 +891,15 @@ pub fn validate_custom_value(def: &CustomFieldDef, raw: &Value) -> Result<Custom
             Ok(CustomValue::Date(s.to_string()))
         }
         CustomDataType::Bool => {
-            let b = raw.as_bool().ok_or_else(|| AppError::validation("bool 类型需要布尔值"))?;
+            let b = raw
+                .as_bool()
+                .ok_or_else(|| AppError::validation("bool 类型需要布尔值"))?;
             Ok(CustomValue::Bool(b))
         }
         CustomDataType::Enum => {
-            let s = raw.as_str().ok_or_else(|| AppError::validation("enum 类型需要字符串"))?;
+            let s = raw
+                .as_str()
+                .ok_or_else(|| AppError::validation("enum 类型需要字符串"))?;
             let options = def.enum_options.as_deref().unwrap_or(&[]);
             if !options.iter().any(|o| o == s) {
                 return Err(AppError::validation(format!("枚举值 {s} 不在可选范围内")));
@@ -727,7 +907,9 @@ pub fn validate_custom_value(def: &CustomFieldDef, raw: &Value) -> Result<Custom
             Ok(CustomValue::Text(s.to_string()))
         }
         CustomDataType::RefUser | CustomDataType::RefAccount => {
-            let s = raw.as_str().ok_or_else(|| AppError::validation("引用类型需要 ULID 字符串"))?;
+            let s = raw
+                .as_str()
+                .ok_or_else(|| AppError::validation("引用类型需要 ULID 字符串"))?;
             Id::from_str_checked(s)?;
             Ok(CustomValue::Text(s.to_string()))
         }
@@ -746,13 +928,17 @@ pub enum CustomValue {
 pub fn validate_custom_filters(fields: &[(bool, String)], available: &[String]) -> Result<usize> {
     let count = fields.len();
     if count > 3 {
-        return Err(AppError::validation("请减少自定义字段条件：单次最多 3 个自定义字段过滤")
-            .with_details(json!({"available_fields": available, "max": 3, "used": count})));
+        return Err(
+            AppError::validation("请减少自定义字段条件：单次最多 3 个自定义字段过滤")
+                .with_details(json!({"available_fields": available, "max": 3, "used": count})),
+        );
     }
     for (indexed, key) in fields {
         if !indexed {
-            return Err(AppError::validation(format!("自定义字段 {key} 未建索引，不能作为过滤条件"))
-                .with_details(json!({"available_fields": available, "field": key})));
+            return Err(AppError::validation(format!(
+                "自定义字段 {key} 未建索引，不能作为过滤条件"
+            ))
+            .with_details(json!({"available_fields": available, "field": key})));
         }
     }
     Ok(count)
@@ -781,9 +967,20 @@ pub fn all_custom_data_types() -> &'static [CustomDataType] {
 
 pub fn custom_value_column(def: &CustomFieldDef, value: &CustomValue) -> Result<&'static str> {
     let col = match (&def.data_type, value) {
-        (CustomDataType::Text | CustomDataType::Multiline | CustomDataType::Enum | CustomDataType::Url, CustomValue::Text(_)) => "value_text",
-        (CustomDataType::RefUser | CustomDataType::RefAccount, CustomValue::Text(_)) => "value_text",
-        (CustomDataType::Number | CustomDataType::Decimal | CustomDataType::Percent, CustomValue::Num(_)) => "value_num",
+        (
+            CustomDataType::Text
+            | CustomDataType::Multiline
+            | CustomDataType::Enum
+            | CustomDataType::Url,
+            CustomValue::Text(_),
+        ) => "value_text",
+        (CustomDataType::RefUser | CustomDataType::RefAccount, CustomValue::Text(_)) => {
+            "value_text"
+        }
+        (
+            CustomDataType::Number | CustomDataType::Decimal | CustomDataType::Percent,
+            CustomValue::Num(_),
+        ) => "value_num",
         (CustomDataType::Date | CustomDataType::Datetime, CustomValue::Date(_)) => "value_date",
         (CustomDataType::Bool, CustomValue::Bool(_)) => "value_bool",
         (_, CustomValue::Empty) => "value_text",
@@ -817,7 +1014,10 @@ pub fn win_loss_reason_or_default(reason: Option<String>) -> String {
 // 合并
 // ---------------------------------------------------------------------------
 
-pub fn merge_field_decision(target: &Map<String, Value>, source: &Map<String, Value>) -> (Map<String, Value>, Vec<Value>) {
+pub fn merge_field_decision(
+    target: &Map<String, Value>,
+    source: &Map<String, Value>,
+) -> (Map<String, Value>, Vec<Value>) {
     let mut merged = target.clone();
     let mut decisions = Vec::new();
     for (key, sv) in source {
@@ -825,7 +1025,9 @@ pub fn merge_field_decision(target: &Map<String, Value>, source: &Map<String, Va
             continue;
         }
         let tv = target.get(key);
-        let target_empty = tv.map(|v| v.is_null() || v.as_str() == Some("")).unwrap_or(true);
+        let target_empty = tv
+            .map(|v| v.is_null() || v.as_str() == Some(""))
+            .unwrap_or(true);
         if target_empty && !sv.is_null() {
             merged.insert(key.clone(), sv.clone());
             decisions.push(json!({"field": key, "kept_from": "source", "discarded": null}));
@@ -850,7 +1052,12 @@ pub fn merge_undo_allowed(now_iso: &str, undo_deadline: &str) -> Result<()> {
 // ---------------------------------------------------------------------------
 
 pub fn validate_view_scope(actor: &Actor, scope: ViewScope) -> Result<()> {
-    if scope != ViewScope::Private && !matches!(actor.role, RoleCode::Admin | RoleCode::Director | RoleCode::Manager) {
+    if scope != ViewScope::Private
+        && !matches!(
+            actor.role,
+            RoleCode::Admin | RoleCode::Director | RoleCode::Manager
+        )
+    {
         return Err(AppError::denied("共享视图仅 manager 及以上可建"));
     }
     Ok(())

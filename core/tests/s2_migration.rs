@@ -68,7 +68,10 @@ fn object_names(db: &Db, kind: &str) -> Vec<String> {
         other => panic!("未知对象类型 {other}"),
     };
     let mut stmt = db.conn().prepare(sql).unwrap();
-    stmt.query_map([], |r| r.get::<_, String>(0)).unwrap().map(|r| r.unwrap()).collect()
+    stmt.query_map([], |r| r.get::<_, String>(0))
+        .unwrap()
+        .map(|r| r.unwrap())
+        .collect()
 }
 
 fn scalar_i64(db: &Db, sql: &str) -> i64 {
@@ -137,17 +140,39 @@ fn test_s2_migration_roundtrip() {
     // up：0 → 2
     db.migrate().unwrap();
     assert_eq!(db.user_version().unwrap(), 2);
-    assert_eq!(MIGRATIONS.len(), 2, "S2 应有 0001_init + 0002_triggers 两个迁移");
+    assert_eq!(
+        MIGRATIONS.len(),
+        2,
+        "S2 应有 0001_init + 0002_triggers 两个迁移"
+    );
     let up_tables = object_names(&db, "table");
-    assert_eq!(up_tables.len(), 35, "22 张业务表 + 13 张支撑表，实际 {}", up_tables.len());
+    assert_eq!(
+        up_tables.len(),
+        35,
+        "22 张业务表 + 13 张支撑表，实际 {}",
+        up_tables.len()
+    );
     for table in BUSINESS_TABLES {
-        assert!(up_tables.iter().any(|name| name == table), "缺业务表 {table}");
+        assert!(
+            up_tables.iter().any(|name| name == table),
+            "缺业务表 {table}"
+        );
     }
     for table in SUPPORT_TABLES {
-        assert!(up_tables.iter().any(|name| name == table), "缺支撑表 {table}");
+        assert!(
+            up_tables.iter().any(|name| name == table),
+            "缺支撑表 {table}"
+        );
     }
-    assert_eq!(object_names(&db, "trigger").len(), 11, "只追加/单值列触发器应为 11 个");
-    let integrity: String = db.conn().query_row("PRAGMA integrity_check", [], |r| r.get(0)).unwrap();
+    assert_eq!(
+        object_names(&db, "trigger").len(),
+        11,
+        "只追加/单值列触发器应为 11 个"
+    );
+    let integrity: String = db
+        .conn()
+        .query_row("PRAGMA integrity_check", [], |r| r.get(0))
+        .unwrap();
     assert_eq!(integrity, "ok");
 
     // 迁移幂等：重复 up 不报错、版本不漂移
@@ -157,14 +182,24 @@ fn test_s2_migration_roundtrip() {
 
     // 置入跨外键数据，验证回滚不会因 DROP 顺序失败（attachment 被 contract 引用）
     seed_minimal(&db);
-    assert_eq!(scalar_i64(&db, "SELECT count(*) FROM pragma_foreign_key_check"), 0);
+    assert_eq!(
+        scalar_i64(&db, "SELECT count(*) FROM pragma_foreign_key_check"),
+        0
+    );
 
     // down：2 → 0
     db.migrate_down_all().unwrap();
     assert_eq!(db.user_version().unwrap(), 0);
     assert!(object_names(&db, "table").is_empty(), "回滚后不应有用户表");
-    assert!(object_names(&db, "trigger").is_empty(), "回滚后不应有触发器");
-    assert_eq!(scalar_i64(&db, "PRAGMA foreign_keys"), 1, "回滚后应恢复外键校验");
+    assert!(
+        object_names(&db, "trigger").is_empty(),
+        "回滚后不应有触发器"
+    );
+    assert_eq!(
+        scalar_i64(&db, "PRAGMA foreign_keys"),
+        1,
+        "回滚后应恢复外键校验"
+    );
 
     // 空库再回滚是 no-op
     db.migrate_down_all().unwrap();
@@ -188,14 +223,24 @@ fn test_s2_conditional_unique_and_append_only_boundary() {
 
     // 条件唯一索引的谓词必须写进 DDL
     for (index, predicate) in [
-        ("ux_contact_primary", "WHERE is_primary = 1 AND deleted_at IS NULL"),
-        ("ux_account_domain", "WHERE deleted_at IS NULL AND domain IS NOT NULL"),
+        (
+            "ux_contact_primary",
+            "WHERE is_primary = 1 AND deleted_at IS NULL",
+        ),
+        (
+            "ux_account_domain",
+            "WHERE deleted_at IS NULL AND domain IS NOT NULL",
+        ),
         ("ux_contract_line_seq", "WHERE deleted_at IS NULL"),
         ("ux_custom_value", "WHERE deleted_at IS NULL"),
     ] {
         let sql: String = db
             .conn()
-            .query_row("SELECT sql FROM sqlite_master WHERE type='index' AND name=?1", [index], |r| r.get(0))
+            .query_row(
+                "SELECT sql FROM sqlite_master WHERE type='index' AND name=?1",
+                [index],
+                |r| r.get(0),
+            )
             .unwrap_or_else(|e| panic!("缺条件唯一索引 {index}：{e}"));
         assert!(sql.contains(predicate), "{index} 谓词不符：{sql}");
         assert!(sql.contains("WHERE"), "{index} 不是条件唯一索引：{sql}");
@@ -216,7 +261,10 @@ fn test_s2_conditional_unique_and_append_only_boundary() {
     );
     assert!(dup.is_err(), "同域名且均未软删时应被条件唯一索引拒绝");
     db.conn()
-        .execute("UPDATE account SET deleted_at='2026-07-01T00:00:00Z' WHERE id='A2'", [])
+        .execute(
+            "UPDATE account SET deleted_at='2026-07-01T00:00:00Z' WHERE id='A2'",
+            [],
+        )
         .unwrap();
     db.conn()
         .execute(
@@ -239,9 +287,15 @@ fn test_s2_conditional_unique_and_append_only_boundary() {
          VALUES ('CT2', 'A', '主联系人二', '13800000002', 1, ?1, 'U', ?1, 'U', 'dev-s2')",
         [now],
     );
-    assert!(second_primary.is_err(), "同一客户第二个 is_primary=true 应被拒绝");
+    assert!(
+        second_primary.is_err(),
+        "同一客户第二个 is_primary=true 应被拒绝"
+    );
     db.conn()
-        .execute("UPDATE contact SET deleted_at='2026-07-01T00:00:00Z' WHERE id='CT1'", [])
+        .execute(
+            "UPDATE contact SET deleted_at='2026-07-01T00:00:00Z' WHERE id='CT1'",
+            [],
+        )
         .unwrap();
     db.conn()
         .execute(
@@ -253,12 +307,25 @@ fn test_s2_conditional_unique_and_append_only_boundary() {
 
     // 只追加表：change_log 无行级 row_version/deleted_at，只有实体变更元数据列
     let mut stmt = db.conn().prepare("PRAGMA table_info(change_log)").unwrap();
-    let change_log_cols: Vec<String> = stmt.query_map([], |r| r.get::<_, String>(1)).unwrap().map(|r| r.unwrap()).collect();
+    let change_log_cols: Vec<String> = stmt
+        .query_map([], |r| r.get::<_, String>(1))
+        .unwrap()
+        .map(|r| r.unwrap())
+        .collect();
     for forbidden in ["row_version", "deleted_at"] {
-        assert!(!change_log_cols.iter().any(|c| c == forbidden), "change_log 不应有 {forbidden}");
+        assert!(
+            !change_log_cols.iter().any(|c| c == forbidden),
+            "change_log 不应有 {forbidden}"
+        );
     }
-    assert!(change_log_cols.iter().any(|c| c == "entity_row_version"), "change_log 应记录实体变更后的版本");
-    assert!(change_log_cols.iter().any(|c| c == "entity_deleted_at"), "change_log 应记录实体墓碑时间");
+    assert!(
+        change_log_cols.iter().any(|c| c == "entity_row_version"),
+        "change_log 应记录实体变更后的版本"
+    );
+    assert!(
+        change_log_cols.iter().any(|c| c == "entity_deleted_at"),
+        "change_log 应记录实体墓碑时间"
+    );
     db.conn()
         .execute(
             "INSERT INTO change_log (entity, entity_id, op, entity_row_version, payload, payload_hash, device_id, at)
@@ -266,8 +333,16 @@ fn test_s2_conditional_unique_and_append_only_boundary() {
             [now],
         )
         .unwrap();
-    assert!(db.conn().execute("UPDATE change_log SET op='delete'", []).is_err(), "change_log 禁 UPDATE");
-    assert!(db.conn().execute("DELETE FROM change_log", []).is_err(), "change_log 禁 DELETE");
+    assert!(
+        db.conn()
+            .execute("UPDATE change_log SET op='delete'", [])
+            .is_err(),
+        "change_log 禁 UPDATE"
+    );
+    assert!(
+        db.conn().execute("DELETE FROM change_log", []).is_err(),
+        "change_log 禁 DELETE"
+    );
 }
 
 #[test]
@@ -278,11 +353,24 @@ fn test_s2_sqlcipher_file_ciphertext_and_reopen() {
     let mut db = Db::open(&path, &key).unwrap();
     db.migrate().unwrap();
 
-    let cipher_version: String = db.conn().query_row("PRAGMA cipher_version", [], |r| r.get(0)).unwrap_or_default();
+    let cipher_version: String = db
+        .conn()
+        .query_row("PRAGMA cipher_version", [], |r| r.get(0))
+        .unwrap_or_default();
     // 普通 SQLite 没有 cipher_version；返回 4.x.y 版本号即证明链接的是 SQLCipher。
-    assert!(!cipher_version.trim().is_empty(), "PRAGMA cipher_version 为空：不是 SQLCipher");
-    let major = cipher_version.split('.').next().and_then(|s| s.parse::<u32>().ok()).unwrap_or(0);
-    assert!(major >= 3, "cipher_version 不是预期格式：{cipher_version:?}");
+    assert!(
+        !cipher_version.trim().is_empty(),
+        "PRAGMA cipher_version 为空：不是 SQLCipher"
+    );
+    let major = cipher_version
+        .split('.')
+        .next()
+        .and_then(|s| s.parse::<u32>().ok())
+        .unwrap_or(0);
+    assert!(
+        major >= 3,
+        "cipher_version 不是预期格式：{cipher_version:?}"
+    );
 
     for (idx, probe) in ASCII_PROBES.iter().enumerate() {
         db.conn()
@@ -304,24 +392,48 @@ fn test_s2_sqlcipher_file_ciphertext_and_reopen() {
             [ASCII_PROBES[1]],
         )
         .unwrap();
-    db.conn().execute_batch("PRAGMA wal_checkpoint(TRUNCATE);").unwrap();
+    db.conn()
+        .execute_batch("PRAGMA wal_checkpoint(TRUNCATE);")
+        .unwrap();
     drop(db);
 
     let raw = std::fs::read(&path).unwrap();
-    assert!(!raw.starts_with(b"SQLite format 3\0"), "SQLCipher 库文件不应有 SQLite 明文头");
+    assert!(
+        !raw.starts_with(b"SQLite format 3\0"),
+        "SQLCipher 库文件不应有 SQLite 明文头"
+    );
     for probe in ASCII_PROBES {
-        assert!(!contains_bytes(&raw, probe.as_bytes()), "库文件出现明文探针：{probe}");
+        assert!(
+            !contains_bytes(&raw, probe.as_bytes()),
+            "库文件出现明文探针：{probe}"
+        );
     }
-    assert!(!contains_bytes(&raw, CN_PROBE.as_bytes()), "库文件出现中文明文探针");
-    assert!(!contains_bytes(&raw, TEST_KEY_HEX.as_bytes()), "库文件出现明文测试密钥");
+    assert!(
+        !contains_bytes(&raw, CN_PROBE.as_bytes()),
+        "库文件出现中文明文探针"
+    );
+    assert!(
+        !contains_bytes(&raw, TEST_KEY_HEX.as_bytes()),
+        "库文件出现明文测试密钥"
+    );
 
     // 错误密钥打不开；正确密钥重开后可读回探针
-    assert!(Db::open(&path, &MasterKey::generate()).is_err(), "错误密钥应无法打开 SQLCipher 库");
+    assert!(
+        Db::open(&path, &MasterKey::generate()).is_err(),
+        "错误密钥应无法打开 SQLCipher 库"
+    );
     let reopened = Db::open(&path, &key).unwrap();
     let name: String = reopened
         .conn()
-        .query_row("SELECT name FROM product WHERE code='S2-PROBE-CODE-0'", [], |r| r.get(0))
+        .query_row(
+            "SELECT name FROM product WHERE code='S2-PROBE-CODE-0'",
+            [],
+            |r| r.get(0),
+        )
         .unwrap();
     assert_eq!(name, ASCII_PROBES[0]);
-    assert_eq!(scalar_i64(&reopened, "SELECT count(*) FROM product"), ASCII_PROBES.len() as i64);
+    assert_eq!(
+        scalar_i64(&reopened, "SELECT count(*) FROM product"),
+        ASCII_PROBES.len() as i64
+    );
 }

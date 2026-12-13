@@ -29,12 +29,14 @@
 | `CONTEXT-POLICY.md` | 上下文与 token 纪律：读什么、写多少、何时交接 |
 | `STATE.md` | S9 唯一进度源；每次会话结束更新 |
 | `TASKS.md` | 任务清单与验收口径（可按单元勾选） |
+| `CHAIN.md` | 顺序会话链：A 完成后用一次性 `schedule target=new` 开 B；含防重复/停链 |
 | `prompts/orchestrator.md` | 主会话编排提示词 |
 | `prompts/phase-worker.md` | 阶段实现子代理提示词模板 |
 | `prompts/verifier.md` | 独立验收子代理提示词模板 |
 | `design/README.md` | S9 设计文档索引与章节模板（设计阶段填充） |
 | `handoff/TEMPLATE.md` | 会话交接模板 |
 | `scripts/full-gate.sh` | 全量门禁：测试/静态/verify，日志落盘，只回摘要 |
+| `scripts/headless-chain.sh` | 备选：`dsh headless` 串行跑单元（独立进程，非 GUI） |
 | `evidence/` | 每个单元的证据摘要（日志不提交） |
 | `worktrees/` | 可选受控并行代码的 worktree（git 忽略） |
 

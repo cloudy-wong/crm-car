@@ -3,6 +3,7 @@ worktrees/
 evidence/**/*.log
 evidence/**/target/
 state/
+queue/
 *.db
 *.db-wal
 *.db-shm

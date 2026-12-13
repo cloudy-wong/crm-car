@@ -1176,9 +1176,11 @@ fn validate_migrated(
         )));
     }
     let version = db.user_version()?;
-    if version != 4 {
+    // 跟随迁移数组当前版本（0006 注册后为 5），B2 再加迁移不会断。
+    let expected_version = crate::store::MIGRATIONS.len() as i64;
+    if version != expected_version {
         return Err(AppError::validation(format!(
-            "迁移后 user_version 应为 4，实际 {version}"
+            "迁移后 user_version 应为 {expected_version}，实际 {version}"
         )));
     }
     read_legacy_admin(db)?;

@@ -209,6 +209,127 @@ fn which(bin: &str) -> Option<std::path::PathBuf> {
     None
 }
 
+/// 桌面多 profile：Secret Service 项 `service=crm-car, account=profile:<ulid>` /
+/// `account=device:<ulid>`。与单用户 `LibSecretProvider` 的区别只在 account 属性，
+/// 因此不同 profile 的密钥/token 互不覆盖。
+pub struct ProfileSecretProvider {
+    pub account: String,
+}
+
+impl ProfileSecretProvider {
+    pub fn new(account: impl Into<String>) -> Self {
+        ProfileSecretProvider {
+            account: account.into(),
+        }
+    }
+
+    pub fn available() -> bool {
+        LibSecretProvider::available()
+    }
+
+    pub fn load_secret(&self) -> Result<Option<String>> {
+        if !Self::available() {
+            return Ok(None);
+        }
+        let out = Command::new("secret-tool")
+            .args([
+                "search",
+                "--all",
+                SECRET_ATTR_SERVICE,
+                SECRET_ATTR_SERVICE_VALUE,
+                "account",
+                &self.account,
+            ])
+            .output()
+            .map_err(|e| AppError::internal(format!("secret-tool 调用失败：{e}")))?;
+        if !out.status.success() {
+            return Ok(None);
+        }
+        let text = String::from_utf8_lossy(&out.stdout);
+        for line in text.lines() {
+            if let Some(secret) = line.trim().strip_prefix("secret = ") {
+                if !secret.trim().is_empty() {
+                    return Ok(Some(secret.trim().to_string()));
+                }
+            }
+        }
+        Ok(None)
+    }
+
+    pub fn store_secret(&self, secret: &str) -> Result<()> {
+        if !Self::available() {
+            return Err(AppError::internal("secret-tool 不可用"));
+        }
+        let mut child = Command::new("secret-tool")
+            .args([
+                "store",
+                "--label",
+                "CRM-Car profile secret",
+                SECRET_ATTR_SERVICE,
+                SECRET_ATTR_SERVICE_VALUE,
+                "account",
+                &self.account,
+            ])
+            .stdin(Stdio::piped())
+            .stdout(Stdio::null())
+            .stderr(Stdio::piped())
+            .spawn()
+            .map_err(|e| AppError::internal(format!("secret-tool 启动失败：{e}")))?;
+        use std::io::Write;
+        child
+            .stdin
+            .as_mut()
+            .ok_or_else(|| AppError::internal("secret-tool stdin 不可用"))?
+            .write_all(secret.as_bytes())
+            .map_err(|e| AppError::internal(format!("写入 profile 密钥失败：{e}")))?;
+        let out = child
+            .wait_with_output()
+            .map_err(|e| AppError::internal(format!("secret-tool 等待失败：{e}")))?;
+        if !out.status.success() {
+            return Err(AppError::internal(format!(
+                "secret-tool store 失败：{}",
+                String::from_utf8_lossy(&out.stderr)
+            )));
+        }
+        Ok(())
+    }
+
+    pub fn delete_secret(&self) -> Result<()> {
+        if !Self::available() {
+            return Ok(());
+        }
+        let _ = Command::new("secret-tool")
+            .args([
+                "clear",
+                SECRET_ATTR_SERVICE,
+                SECRET_ATTR_SERVICE_VALUE,
+                "account",
+                &self.account,
+            ])
+            .output();
+        Ok(())
+    }
+}
+
+impl KeyProvider for ProfileSecretProvider {
+    fn kind(&self) -> &'static str {
+        "secret-service-profile"
+    }
+
+    fn load(&self) -> Result<MasterKey> {
+        match self.load_secret()? {
+            Some(hex) => MasterKey::from_hex(&hex),
+            None => Err(AppError::not_found(
+                "Secret Service 中没有该 profile 的主密钥（account 不匹配）",
+            )),
+        }
+    }
+
+    fn store(&self, key: &MasterKey) -> Result<()> {
+        self.store_secret(&key.to_hex())
+    }
+}
+
 /// 生成恢复码：32 字节随机，base32 大写，每 4 位一组。
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct RecoveryBlob {

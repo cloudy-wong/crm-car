@@ -12,8 +12,9 @@
 
 use crm_core::crypto::{
     generate_recovery_code, unwrap_key_with_recovery, wrap_key_with_recovery, KeyProvider,
-    MasterKey, RecoveryBlob,
+    MasterKey, ProfileSecretProvider, RecoveryBlob,
 };
+use crm_core::profile::{device_token_account, profile_key_account, FileVault, SecretVault};
 use std::fs;
 use std::io::Write;
 use std::path::{Path, PathBuf};
@@ -47,6 +48,85 @@ impl EnvSources {
             .into_iter()
             .any(|v| v.as_deref().map(str::trim).is_some_and(|s| !s.is_empty()))
     }
+}
+
+// ---------------------------------------------------------------------------
+// 多 profile：Secret Service（service=crm-car, account=...）→ 0600 文件回退
+// ---------------------------------------------------------------------------
+
+/// Secret Service 实现：account 为 `profile:<ulid>` / `device:<ulid>`。
+pub struct SecretToolVault;
+
+impl SecretVault for SecretToolVault {
+    fn kind(&self) -> &'static str {
+        "secret-service"
+    }
+    fn put(&self, account: &str, secret: &str) -> crm_core::foundation::Result<()> {
+        ProfileSecretProvider::new(account).store_secret(secret)
+    }
+    fn get(&self, account: &str) -> crm_core::foundation::Result<Option<String>> {
+        ProfileSecretProvider::new(account).load_secret()
+    }
+    fn remove(&self, account: &str) -> crm_core::foundation::Result<()> {
+        ProfileSecretProvider::new(account).delete_secret()
+    }
+}
+
+/// 优先 Secret Service，不可用时回退 `secrets/<account>.secret`（0600）。
+pub struct FallbackVault {
+    pub primary: SecretToolVault,
+    pub fallback: FileVault,
+}
+
+impl SecretVault for FallbackVault {
+    fn kind(&self) -> &'static str {
+        "secret-service-or-file"
+    }
+    fn put(&self, account: &str, secret: &str) -> crm_core::foundation::Result<()> {
+        match self.primary.put(account, secret) {
+            Ok(()) => Ok(()),
+            Err(_) => self.fallback.put(account, secret),
+        }
+    }
+    fn get(&self, account: &str) -> crm_core::foundation::Result<Option<String>> {
+        match self.primary.get(account) {
+            Ok(Some(v)) => Ok(Some(v)),
+            _ => self.fallback.get(account),
+        }
+    }
+    fn remove(&self, account: &str) -> crm_core::foundation::Result<()> {
+        let _ = self.primary.remove(account);
+        self.fallback.remove(account)
+    }
+}
+
+/// 桌面 profile 的密钥/token 保管（Secret Service 优先，回退 0600 文件）。
+pub fn profile_vault(data_root: &Path) -> Result<FallbackVault, String> {
+    let fallback = FileVault::new(data_root.join("secrets")).map_err(|e| e.message)?;
+    Ok(FallbackVault {
+        primary: SecretToolVault,
+        fallback,
+    })
+}
+
+/// profile 分级密钥：env/恢复码 → `service=crm-car, account=profile:<ulid>` →
+/// `profiles/<ulid>/master.key`（0600）。
+pub fn resolve_profile_key(
+    env: &EnvSources,
+    profile_dir: &Path,
+    profile_id: &str,
+    db_exists: bool,
+) -> Result<BootKey, String> {
+    let disable_secret = std::env::var("CRM_DISABLE_SECRET_SERVICE")
+        .map(|v| v == "1")
+        .unwrap_or(false);
+    let provider = ProfileSecretProvider::new(profile_key_account(profile_id));
+    let provider_ref: Option<&dyn KeyProvider> = if disable_secret {
+        None
+    } else {
+        Some(&provider as &dyn KeyProvider)
+    };
+    resolve_key(env, profile_dir, provider_ref, db_exists)
 }
 
 /// 第一次启动时由宿主展示一次的信息（恢复码不写日志）。

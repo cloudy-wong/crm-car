@@ -47,5 +47,12 @@ bash s9/scripts/full-gate.sh a4
 
 ## 计量
 
-- 本 worker 约 30 次工具调用、~35k tokens（略超 25 次/40k 预算；原因：基线全量门禁与 SQLCipher 全量编译 ~6min，另加 1 次失败格式化后重跑）。
+- worker（首版）约 30 次工具调用、~35k tokens（略超 25 次/40k 预算；原因：基线全量门禁与 SQLCipher 全量编译 ~6min，另加 1 次失败格式化后重跑）。
+- fixer（退回修复）1 轮：`core/src/profile.rs`、`desktop/src-tauri/src/lib.rs` 等 5 文件、+959/−185；core 8→9、desktop 7→8。
+- 验收：verifier 2 轮（FAIL→PASS）；主会话独立复跑 full-gate 1 次。
 - 提交前复跑：定向测试 + desktop + full-gate 均 PASS。
+
+## 上下文结论
+
+- top_tool_calls≈34（含读 STATE/契约、状态核对、门禁、交接）；top_context_pct=unknown；worker_attempts=2；verifier_rounds=2；files_read≈14。
+- 结论：A4 属偏大单元（core+desktop 两模块、1200+ 行新增），触发“跨 2 模块”拆分条件；本轮以一次退回修复收口，后续 A5/A6 仍按单 worker 串行，若 A5 再触发拆分则拆 A5a/A5b。

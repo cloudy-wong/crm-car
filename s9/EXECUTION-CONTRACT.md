@@ -35,7 +35,7 @@
 
 - S9 编排文件只放 `s9/`；业务代码按阶段分支修改。
 - **默认串行**：一个代码单元同一时间只有一个 worker；同一会话不跨两个代码单元。
-- 分支命名：`s9/<unit>`，如 `s9/a1-user-admin`；从 `s8.4d` 开。
+- 分支命名：代码单元 `s9/<unit>`，如 `s9/a1-user-admin`，从当前 master 开；设计单元（0A/0B/0C）只改 `s9/` 文档，可直接在 master 提交，避免为纯文档制造合并。
 - 可选受控并行：只有两个单元互不共享文件、且都通过主会话批准时才用 `git worktree`；worktree 放 `s9/worktrees/<unit>`（已 git 忽略），禁止在 worktree 内再起 worktree。
 - 共享 `core/src/store/`、`migrations/`、`core/src/sync*.rs`、`server/src/http.rs` 的改动必须串行。
 - 每个代码单元结束必须：跑门禁 → 证据落盘 → 更新 `STATE.md` → 合并/提交 → 打 `s9.<unit>` tag。未收口不得进下一单元。

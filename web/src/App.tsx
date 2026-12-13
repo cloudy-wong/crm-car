@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { ApiClient, ApiError, type Account, type AttachmentMeta, type Conflict, type CustomFieldDef, type Opportunity, type SavedView as ApiSavedView, type SyncStatus } from "./api";
+import { AdminUsers } from "./AdminUsers";
 import { detectLocale, formatDate, t, type Locale } from "./i18n";
 import { renderAccountCell, sanitizeAccount } from "./mask";
 import { CUSTOM_FIELD_TYPES, applyView, type SavedView } from "./views";
@@ -811,6 +812,7 @@ function ConflictsPage({ api, locale }: { api: ApiClient; locale: Locale }) {
 }
 
 function SettingsPage({ api, locale }: { api: ApiClient; locale: Locale }) {
+  const [tab, setTab] = useState<"custom" | "users">("custom");
   const [fields, setFields] = useState<CustomFieldDef[]>([]);
   const [fieldKey, setFieldKey] = useState("");
   const [label, setLabel] = useState("");
@@ -848,50 +850,64 @@ function SettingsPage({ api, locale }: { api: ApiClient; locale: Locale }) {
   return (
     <section>
       <h2>{t(locale, "nav.settings")}</h2>
-      <h3>{t(locale, "custom.title")}</h3>
-      {!isAdmin && <p>{t(locale, "common.noPermission")}</p>}
-      <div className="toolbar">
-        <input placeholder="field_key" value={fieldKey} onChange={(e) => setFieldKey(e.target.value)} />
-        <input placeholder={t(locale, "custom.label")} value={label} onChange={(e) => setLabel(e.target.value)} />
-        <select value={dataType} onChange={(e) => setDataType(e.target.value)} aria-label={t(locale, "custom.type")}>
-          {CUSTOM_FIELD_TYPES.map((type) => (
-            <option key={type} value={type}>{t(locale, `customType.${type}`)}</option>
-          ))}
-        </select>
-        {dataType === "enum" && <input placeholder="A,B" value={enumOptions} onChange={(e) => setEnumOptions(e.target.value)} />}
-        <label>
-          <input type="checkbox" checked={indexed} onChange={(e) => setIndexed(e.target.checked)} /> {t(locale, "custom.indexed")}
-        </label>
-        <select value={visibility} onChange={(e) => setVisibility(e.target.value)} aria-label="visible_roles">
-          <option value="admin">admin</option>
-          <option value="admin,rep">admin,rep</option>
-          <option value="admin,rep,manager">admin,rep,manager</option>
-        </select>
-        <button disabled={!isAdmin || !fieldKey} onClick={() => void create()}>{t(locale, "custom.add")}</button>
+      <div className="admin-tabs" role="tablist">
+        <button role="tab" aria-selected={tab === "custom"} className={tab === "custom" ? "active" : ""} onClick={() => setTab("custom")}>
+          {t(locale, "admin.tabCustomFields")}
+        </button>
+        <button role="tab" aria-selected={tab === "users"} className={tab === "users" ? "active" : ""} onClick={() => setTab("users")}>
+          {t(locale, "admin.tabUsers")}
+        </button>
       </div>
-      {error && <p role="alert">{error}</p>}
-      <table>
-        <thead>
-          <tr><th>{t(locale, "custom.key")}</th><th>{t(locale, "custom.label")}</th><th>{t(locale, "custom.type")}</th><th>{t(locale, "custom.indexed")}</th><th /></tr>
-        </thead>
-        <tbody>
-          {fields.map((field) => (
-            <tr key={field.id}>
-              <td>{field.field_key}</td>
-              <td>{field.label}</td>
-              <td>{t(locale, `customType.${field.data_type}`)}</td>
-              <td>{field.indexed ? "✓" : "—"}</td>
-              <td>
-                {isAdmin && (
-                  <button onClick={() => void api.deleteCustomField(field.id).then(load)}>{t(locale, "custom.delete")}</button>
-                )}
-              </td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
-      <p>{t(locale, "custom.filterLimit")} ≤ 3；{t(locale, "custom.indexed")} ≤ 8；{t(locale, "custom.perEntity")} ≤ 50</p>
-      <button onClick={() => void api.reloadProfile()}>{t(locale, "dashboard.refresh")}</button>
+      {tab === "custom" ? (
+        <>
+          <h3>{t(locale, "custom.title")}</h3>
+          {!isAdmin && <p>{t(locale, "common.noPermission")}</p>}
+          <div className="toolbar">
+            <input placeholder="field_key" value={fieldKey} onChange={(e) => setFieldKey(e.target.value)} />
+            <input placeholder={t(locale, "custom.label")} value={label} onChange={(e) => setLabel(e.target.value)} />
+            <select value={dataType} onChange={(e) => setDataType(e.target.value)} aria-label={t(locale, "custom.type")}>
+              {CUSTOM_FIELD_TYPES.map((type) => (
+                <option key={type} value={type}>{t(locale, `customType.${type}`)}</option>
+              ))}
+            </select>
+            {dataType === "enum" && <input placeholder="A,B" value={enumOptions} onChange={(e) => setEnumOptions(e.target.value)} />}
+            <label>
+              <input type="checkbox" checked={indexed} onChange={(e) => setIndexed(e.target.checked)} /> {t(locale, "custom.indexed")}
+            </label>
+            <select value={visibility} onChange={(e) => setVisibility(e.target.value)} aria-label="visible_roles">
+              <option value="admin">admin</option>
+              <option value="admin,rep">admin,rep</option>
+              <option value="admin,rep,manager">admin,rep,manager</option>
+            </select>
+            <button disabled={!isAdmin || !fieldKey} onClick={() => void create()}>{t(locale, "custom.add")}</button>
+          </div>
+          {error && <p role="alert">{error}</p>}
+          <table>
+            <thead>
+              <tr><th>{t(locale, "custom.key")}</th><th>{t(locale, "custom.label")}</th><th>{t(locale, "custom.type")}</th><th>{t(locale, "custom.indexed")}</th><th /></tr>
+            </thead>
+            <tbody>
+              {fields.map((field) => (
+                <tr key={field.id}>
+                  <td>{field.field_key}</td>
+                  <td>{field.label}</td>
+                  <td>{t(locale, `customType.${field.data_type}`)}</td>
+                  <td>{field.indexed ? "✓" : "—"}</td>
+                  <td>
+                    {isAdmin && (
+                      <button onClick={() => void api.deleteCustomField(field.id).then(load)}>{t(locale, "custom.delete")}</button>
+                    )}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+          <p>{t(locale, "custom.filterLimit")} ≤ 3；{t(locale, "custom.indexed")} ≤ 8；{t(locale, "custom.perEntity")} ≤ 50</p>
+          <button onClick={() => void api.reloadProfile()}>{t(locale, "dashboard.refresh")}</button>
+        </>
+      ) : (
+        <AdminUsers api={api} locale={locale} />
+      )}
     </section>
   );
 }

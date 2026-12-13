@@ -1584,7 +1584,7 @@ async fn s9_a1_validation_no_400() {
 fn s9_a1_migration_reversible() {
     let mut db = Db::open_memory(&test_key()).expect("open memory");
     db.migrate().expect("migrate");
-    assert_eq!(db.user_version().expect("version"), 5);
+    assert_eq!(db.user_version().expect("version"), 6);
     for index in [
         "ix_user_status",
         "ix_user_role",
@@ -1614,5 +1614,5 @@ fn s9_a1_migration_reversible() {
         .expect("table count");
     assert_eq!(tables, 0, "回滚到空库");
     db.migrate().expect("re-migrate");
-    assert_eq!(db.user_version().expect("version"), 5);
+    assert_eq!(db.user_version().expect("version"), 6);
 }

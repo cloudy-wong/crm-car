@@ -45,24 +45,7 @@ impl DiskFiles {
     }
 
     fn path_for(&self, storage_key: &str) -> Result<PathBuf> {
-        let key = storage_key.trim();
-        if key.is_empty() {
-            return Err(AppError::validation("附件存储键为空"));
-        }
-        if key.contains('\\') || key.contains('\0') {
-            return Err(AppError::validation("附件存储键含非法字符"));
-        }
-        if key.starts_with('/') {
-            return Err(AppError::validation("附件存储键禁止绝对路径（K1）"));
-        }
-        let mut path = self.root.clone();
-        for part in key.split('/') {
-            if part.is_empty() || part == "." || part == ".." {
-                return Err(AppError::validation("附件存储键含非法路径段"));
-            }
-            path.push(part);
-        }
-        Ok(path)
+        resolve_storage_path(&self.root, storage_key)
     }
 
     fn write_atomic(&self, path: &Path, bytes: &[u8]) -> Result<()> {
@@ -212,6 +195,60 @@ pub fn default_blob_root() -> PathBuf {
         std::env::var("XDG_DATA_HOME").ok().as_deref(),
         std::env::var("HOME").ok().as_deref(),
     )
+}
+
+// ---------------------------------------------------------------------------
+// S9.B2 blob 布局助手（K1 逻辑键；不把绝对路径写入业务表）
+// ---------------------------------------------------------------------------
+
+/// 校验逻辑存储键：拒绝空、绝对路径、反斜杠、`..`/`.`/空段（与 `DiskFiles` 同口径）。
+pub fn validate_storage_key(storage_key: &str) -> Result<()> {
+    let key = storage_key.trim();
+    if key.is_empty() {
+        return Err(AppError::validation("附件存储键为空"));
+    }
+    if key.contains('\\') || key.contains('\0') {
+        return Err(AppError::validation("附件存储键含非法字符"));
+    }
+    if key.starts_with('/') || Path::new(key).is_absolute() {
+        return Err(AppError::validation("附件存储键禁止绝对路径（K1）"));
+    }
+    for part in key.split('/') {
+        if part.is_empty() || part == "." || part == ".." {
+            return Err(AppError::validation("附件存储键含非法路径段"));
+        }
+    }
+    Ok(())
+}
+
+/// 把逻辑键解析为 `<root>/<key>`；仅做路径拼接，不做 I/O。
+pub fn resolve_storage_path(root: &Path, storage_key: &str) -> Result<PathBuf> {
+    validate_storage_key(storage_key)?;
+    let mut path = root.to_path_buf();
+    for part in storage_key.trim().split('/') {
+        path.push(part);
+    }
+    Ok(path)
+}
+
+/// 内容寻址 blob 键：`blob/<ab>/<cd>/<hash>`；内部附件加 `.internal`（D5 不互认去重域）。
+pub fn blob_storage_key(content_hash: &str, internal: bool) -> String {
+    let hash = content_hash.trim().to_lowercase();
+    if hash.len() < 4 {
+        return String::new();
+    }
+    let suffix = if internal { ".internal" } else { "" };
+    format!("blob/{}/{}/{}{}", &hash[0..2], &hash[2..4], hash, suffix)
+}
+
+/// 上传会话分块密文键：`sessions/<upload_id>/<idx>.part`。
+pub fn session_part_key(upload_id: &str, idx: u32) -> String {
+    format!("sessions/{upload_id}/{idx}.part")
+}
+
+/// 上传会话目录键：`sessions/<upload_id>`。
+pub fn session_dir_key(upload_id: &str) -> String {
+    format!("sessions/{upload_id}")
 }
 
 #[cfg(test)]

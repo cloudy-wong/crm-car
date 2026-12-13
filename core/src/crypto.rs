@@ -495,6 +495,364 @@ pub fn attachment_content_hash(bytes: &[u8]) -> String {
     sha256_hex(bytes)
 }
 
+// ---------------------------------------------------------------------------
+// S9.B2 附件分块加密（CEK/KEK + 分块 AES-256-GCM v1）
+// ---------------------------------------------------------------------------
+
+/// v1 blob 文件 magic（8B）。
+pub const BLOB_MAGIC: [u8; 8] = *b"CRMBLOB1";
+/// v1 header 固定长度：8 magic + 1 version + 1 visibility + 4 chunk_size +
+/// 4 chunk_count + 8 total_size + 16 blob_id + 16 key_id + 8 nonce_prefix + 32 content_hash。
+pub const BLOB_HEADER_LEN: usize = 98;
+/// 分块默认 4 MiB（D3）。
+pub const BLOB_CHUNK_SIZE: u32 = 4 * 1024 * 1024;
+/// 单文件上限 200 MB（D10 / 需求）。
+pub const BLOB_MAX_BYTES: u64 = 200 * 1024 * 1024;
+/// 分块格式版本号。
+pub const BLOB_FORMAT_VERSION: u8 = 1;
+const BLOB_VIS_NORMAL: u8 = 1;
+const BLOB_VIS_INTERNAL: u8 = 2;
+
+/// 生成 32B 随机 CEK。
+pub fn generate_cek() -> [u8; 32] {
+    let mut key = [0u8; 32];
+    rand::thread_rng().fill_bytes(&mut key);
+    key
+}
+
+/// 生成 32B 随机 KEK。
+pub fn generate_kek() -> [u8; 32] {
+    generate_cek()
+}
+
+/// 生成 16B 随机 key_id（返回原始字节与 hex 形态；hex 落库，原始字节进 header）。
+pub fn generate_key_id() -> ([u8; 16], String) {
+    let mut raw = [0u8; 16];
+    rand::thread_rng().fill_bytes(&mut raw);
+    (raw, hex::encode(raw))
+}
+
+/// 用 KEK/主密钥包裹 32B 密钥（AES-256-GCM，AAD 由调用方按 design §4.3 给定）。
+/// 返回 `(ciphertext||tag, nonce)`；nonce 12B 随机。
+pub fn seal_key(
+    wrapping_key: &[u8; 32],
+    key: &[u8; 32],
+    aad: &[u8],
+) -> Result<(Vec<u8>, [u8; 12])> {
+    let cipher = Aes256Gcm::new_from_slice(wrapping_key)
+        .map_err(|_| AppError::internal("AES 初始化失败"))?;
+    let mut nonce_bytes = [0u8; 12];
+    rand::thread_rng().fill_bytes(&mut nonce_bytes);
+    let nonce = Nonce::from_slice(&nonce_bytes);
+    let ciphertext = cipher
+        .encrypt(nonce, Payload { msg: key, aad })
+        .map_err(|_| AppError::internal("密钥包裹失败"))?;
+    Ok((ciphertext, nonce_bytes))
+}
+
+/// 解包 32B 密钥；失败统一 `E_KEY_UNAVAILABLE`（不伪装成功）。
+pub fn open_key(
+    wrapping_key: &[u8; 32],
+    nonce: &[u8],
+    wrapped: &[u8],
+    aad: &[u8],
+) -> Result<[u8; 32]> {
+    if nonce.len() != 12 || wrapped.len() != 48 {
+        return Err(AppError::internal("E_KEY_UNAVAILABLE：包裹密钥长度错误"));
+    }
+    let cipher = Aes256Gcm::new_from_slice(wrapping_key)
+        .map_err(|_| AppError::internal("AES 初始化失败"))?;
+    let plain = cipher
+        .decrypt(Nonce::from_slice(nonce), Payload { msg: wrapped, aad })
+        .map_err(|_| AppError::internal("E_KEY_UNAVAILABLE：密钥解包失败"))?;
+    if plain.len() != 32 {
+        return Err(AppError::internal("E_KEY_UNAVAILABLE：密钥长度错误"));
+    }
+    let mut key = [0u8; 32];
+    key.copy_from_slice(&plain);
+    Ok(key)
+}
+
+/// `blob_kek` 主密钥包裹 AAD：`kek|<id>`。
+pub fn kek_wrap_aad(kek_id: &str) -> Vec<u8> {
+    format!("kek|{kek_id}").into_bytes()
+}
+
+/// CEK 包裹 AAD：`wrap|<blob_id>|<tenant>|<visibility>|<content_hash>`。
+pub fn cek_wrap_aad(
+    blob_id: &str,
+    tenant_id: &str,
+    visibility: &str,
+    content_hash: &str,
+) -> Vec<u8> {
+    format!("wrap|{blob_id}|{tenant_id}|{visibility}|{content_hash}").into_bytes()
+}
+
+pub fn wrap_cek(
+    kek: &[u8; 32],
+    cek: &[u8; 32],
+    blob_id: &str,
+    tenant_id: &str,
+    visibility: &str,
+    content_hash: &str,
+) -> Result<(Vec<u8>, [u8; 12])> {
+    seal_key(
+        kek,
+        cek,
+        &cek_wrap_aad(blob_id, tenant_id, visibility, content_hash),
+    )
+}
+
+pub fn unwrap_cek(
+    kek: &[u8; 32],
+    wrapped: &[u8],
+    nonce: &[u8],
+    blob_id: &str,
+    tenant_id: &str,
+    visibility: &str,
+    content_hash: &str,
+) -> Result<[u8; 32]> {
+    open_key(
+        kek,
+        nonce,
+        wrapped,
+        &cek_wrap_aad(blob_id, tenant_id, visibility, content_hash),
+    )
+}
+
+/// 由 64 hex content_hash 解出 32B 原始哈希；格式错返回 `E_HASH_FORMAT`。
+pub fn content_hash_bytes(raw: &str) -> Result<[u8; 32]> {
+    let raw = raw.trim();
+    if raw.len() != 64 || !raw.bytes().all(|b| b.is_ascii_hexdigit()) {
+        return Err(AppError::validation(
+            "E_HASH_FORMAT：content_hash 必须是 64 位 hex",
+        ));
+    }
+    let bytes = hex::decode(raw).map_err(|_| AppError::validation("E_HASH_FORMAT"))?;
+    let mut out = [0u8; 32];
+    out.copy_from_slice(&bytes);
+    Ok(out)
+}
+
+/// 26 位 ULID → 128-bit 原始字节（header 只放 16B）。
+pub fn blob_id_bytes(id: &str) -> Result<[u8; 16]> {
+    let ulid = ulid::Ulid::from_string(id)
+        .map_err(|_| AppError::validation("blob/upload id 必须是 26 位 ULID"))?;
+    Ok(ulid.0.to_be_bytes())
+}
+
+/// 12B key_id hex → 16B 原始字节。
+pub fn key_id_bytes(key_id_hex: &str) -> Result<[u8; 16]> {
+    let raw = hex::decode(key_id_hex).map_err(|_| AppError::internal("key_id 不是合法 hex"))?;
+    if raw.len() != 16 {
+        return Err(AppError::internal("key_id 长度不是 16B"));
+    }
+    let mut out = [0u8; 16];
+    out.copy_from_slice(&raw);
+    Ok(out)
+}
+
+/// 分块 nonce 前缀：同一 CEK（每上传会话独立）下由会话 id 确定性派生，无需额外落库。
+pub fn nonce_prefix_for(upload_id: &str) -> [u8; 8] {
+    let hash = sha256_hex(format!("crm-blob-nonce-v1|{upload_id}").as_bytes());
+    let raw = hex::decode(&hash[..16]).expect("sha256 hex prefix");
+    let mut out = [0u8; 8];
+    out.copy_from_slice(&raw);
+    out
+}
+
+/// v1 header：不加密；除 magic 外全部字段参与分块 AAD。
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct BlobHeader {
+    pub version: u8,
+    pub visibility: u8,
+    pub chunk_size: u32,
+    pub chunk_count: u32,
+    pub total_size: u64,
+    pub blob_id: [u8; 16],
+    pub key_id: [u8; 16],
+    pub nonce_prefix: [u8; 8],
+    pub content_hash: [u8; 32],
+}
+
+impl BlobHeader {
+    #[allow(clippy::too_many_arguments)]
+    pub fn new(
+        visibility: &str,
+        chunk_size: u32,
+        chunk_count: u32,
+        total_size: u64,
+        blob_id: [u8; 16],
+        key_id: [u8; 16],
+        nonce_prefix: [u8; 8],
+        content_hash: [u8; 32],
+    ) -> Result<Self> {
+        let visibility = match visibility {
+            "normal" => BLOB_VIS_NORMAL,
+            "internal" => BLOB_VIS_INTERNAL,
+            other => return Err(AppError::validation(format!("未知附件可见性：{other}"))),
+        };
+        Ok(BlobHeader {
+            version: BLOB_FORMAT_VERSION,
+            visibility,
+            chunk_size,
+            chunk_count,
+            total_size,
+            blob_id,
+            key_id,
+            nonce_prefix,
+            content_hash,
+        })
+    }
+
+    pub fn encode(&self) -> Vec<u8> {
+        let mut out = Vec::with_capacity(BLOB_HEADER_LEN);
+        out.extend_from_slice(&BLOB_MAGIC);
+        out.push(self.version);
+        out.push(self.visibility);
+        out.extend_from_slice(&self.chunk_size.to_be_bytes());
+        out.extend_from_slice(&self.chunk_count.to_be_bytes());
+        out.extend_from_slice(&self.total_size.to_be_bytes());
+        out.extend_from_slice(&self.blob_id);
+        out.extend_from_slice(&self.key_id);
+        out.extend_from_slice(&self.nonce_prefix);
+        out.extend_from_slice(&self.content_hash);
+        debug_assert_eq!(out.len(), BLOB_HEADER_LEN);
+        out
+    }
+
+    pub fn decode(raw: &[u8]) -> Result<Self> {
+        if raw.len() < BLOB_HEADER_LEN || &raw[..8] != BLOB_MAGIC {
+            return Err(AppError::internal("E_BLOB_CORRUPT：blob header 无效"));
+        }
+        let mut off = 8;
+        let version = raw[off];
+        off += 1;
+        let visibility = raw[off];
+        off += 1;
+        let mut buf4 = [0u8; 4];
+        buf4.copy_from_slice(&raw[off..off + 4]);
+        let chunk_size = u32::from_be_bytes(buf4);
+        off += 4;
+        buf4.copy_from_slice(&raw[off..off + 4]);
+        let chunk_count = u32::from_be_bytes(buf4);
+        off += 4;
+        let mut buf8 = [0u8; 8];
+        buf8.copy_from_slice(&raw[off..off + 8]);
+        let total_size = u64::from_be_bytes(buf8);
+        off += 8;
+        let mut blob_id = [0u8; 16];
+        blob_id.copy_from_slice(&raw[off..off + 16]);
+        off += 16;
+        let mut key_id = [0u8; 16];
+        key_id.copy_from_slice(&raw[off..off + 16]);
+        off += 16;
+        let mut nonce_prefix = [0u8; 8];
+        nonce_prefix.copy_from_slice(&raw[off..off + 8]);
+        off += 8;
+        let mut content_hash = [0u8; 32];
+        content_hash.copy_from_slice(&raw[off..off + 32]);
+        off += 32;
+        debug_assert_eq!(off, BLOB_HEADER_LEN);
+        if version != BLOB_FORMAT_VERSION {
+            return Err(AppError::internal(format!(
+                "E_BLOB_CORRUPT：不支持的 blob 版本 {version}"
+            )));
+        }
+        Ok(BlobHeader {
+            version,
+            visibility,
+            chunk_size,
+            chunk_count,
+            total_size,
+            blob_id,
+            key_id,
+            nonce_prefix,
+            content_hash,
+        })
+    }
+
+    /// 参与 AAD 的 header 主体（除 magic 外 90B）。
+    pub fn core(&self) -> Vec<u8> {
+        self.encode()[8..].to_vec()
+    }
+
+    /// 分块 AAD：`header_core || blob_id || idx u32 BE || offset u64 BE`。
+    pub fn chunk_aad(&self, idx: u32, offset: u64) -> Vec<u8> {
+        let mut aad = self.core();
+        aad.extend_from_slice(&self.blob_id);
+        aad.extend_from_slice(&idx.to_be_bytes());
+        aad.extend_from_slice(&offset.to_be_bytes());
+        aad
+    }
+
+    /// 分块 nonce：`nonce_prefix || idx u32 BE`。
+    pub fn chunk_nonce(&self, idx: u32) -> [u8; 12] {
+        let mut nonce = [0u8; 12];
+        nonce[..8].copy_from_slice(&self.nonce_prefix);
+        nonce[8..].copy_from_slice(&idx.to_be_bytes());
+        nonce
+    }
+
+    /// 第 idx 块的明文长度；越界返回 None。0 字节文件按 chunk_count=1 空块。
+    pub fn chunk_plain_len(&self, idx: u32) -> Option<u64> {
+        if idx >= self.chunk_count {
+            return None;
+        }
+        let offset = idx as u64 * self.chunk_size as u64;
+        if offset > self.total_size {
+            return None;
+        }
+        Some((self.total_size - offset).min(self.chunk_size as u64))
+    }
+}
+
+/// 加密单块，输出 `ciphertext || tag(16B)`。
+pub fn seal_chunk(
+    cek: &[u8; 32],
+    header: &BlobHeader,
+    idx: u32,
+    offset: u64,
+    plaintext: &[u8],
+) -> Result<Vec<u8>> {
+    let cipher =
+        Aes256Gcm::new_from_slice(cek).map_err(|_| AppError::internal("AES 初始化失败"))?;
+    let nonce = header.chunk_nonce(idx);
+    let aad = header.chunk_aad(idx, offset);
+    cipher
+        .encrypt(
+            Nonce::from_slice(&nonce),
+            Payload {
+                msg: plaintext,
+                aad: &aad,
+            },
+        )
+        .map_err(|_| AppError::internal("分块加密失败"))
+}
+
+/// 解密单块；失败返回 `E_BLOB_CORRUPT`（不伪装成功）。
+pub fn open_chunk(
+    cek: &[u8; 32],
+    header: &BlobHeader,
+    idx: u32,
+    offset: u64,
+    ciphertext: &[u8],
+) -> Result<Vec<u8>> {
+    let cipher =
+        Aes256Gcm::new_from_slice(cek).map_err(|_| AppError::internal("AES 初始化失败"))?;
+    let nonce = header.chunk_nonce(idx);
+    let aad = header.chunk_aad(idx, offset);
+    cipher
+        .decrypt(
+            Nonce::from_slice(&nonce),
+            Payload {
+                msg: ciphertext,
+                aad: &aad,
+            },
+        )
+        .map_err(|_| AppError::internal("E_BLOB_CORRUPT：分块解密失败"))
+}
+
 /// R-013(3)：扫描目录内文件，确认没有明文主密钥（hex / base32）与绝对路径配置。
 pub fn scan_no_plaintext_key(dir: &Path, key: &MasterKey) -> Result<Vec<String>> {
     let hex = key.to_hex();

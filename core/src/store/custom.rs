@@ -772,6 +772,46 @@ pub struct AttachmentMeta {
 
 pub const ATTACHMENT_MAX_BYTES: usize = 200 * 1024 * 1024;
 
+// S9.B2：E15 引用计数/墓碑只能经 store 写入（R-002 静态检查：跨模块禁 raw UPDATE）。
+pub fn attachment_incref(conn: &Connection, id: &str, now: &str, by: &str) -> Result<usize> {
+    Ok(conn.execute(
+        "UPDATE attachment SET ref_count=ref_count+1, updated_at=?2, updated_by=?3
+         WHERE id=?1 AND deleted_at IS NULL",
+        params![id, now, by],
+    )?)
+}
+
+/// 减引用并返回剩余 live ref 数；计数异常返回 conflict（调用方事务回滚）。
+pub fn attachment_decref(conn: &Connection, id: &str, now: &str, by: &str) -> Result<i64> {
+    let changed = conn.execute(
+        "UPDATE attachment SET ref_count=ref_count-1, updated_at=?2, updated_by=?3
+         WHERE id=?1 AND ref_count>0",
+        params![id, now, by],
+    )?;
+    if changed != 1 {
+        return Err(AppError::conflict("附件引用计数异常"));
+    }
+    Ok(
+        conn.query_row("SELECT ref_count FROM attachment WHERE id=?1", [id], |r| {
+            r.get(0)
+        })?,
+    )
+}
+
+/// 最后一条 live ref 删除后墓碑 E15（内容元数据保留、审计不删）。
+pub fn attachment_tombstone_if_zero(
+    conn: &Connection,
+    id: &str,
+    now: &str,
+    by: &str,
+) -> Result<usize> {
+    Ok(conn.execute(
+        "UPDATE attachment SET deleted_at=?2, updated_at=?2, updated_by=?3
+         WHERE id=?1 AND deleted_at IS NULL AND ref_count<=0",
+        params![id, now, by],
+    )?)
+}
+
 pub fn check_attachment_size(size: usize) -> Result<()> {
     if size > ATTACHMENT_MAX_BYTES {
         return Err(AppError::validation("附件单文件上限 200 MB"));

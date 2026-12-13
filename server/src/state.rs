@@ -6,6 +6,7 @@ use crm_core::store::Db;
 use crm_core::Clock;
 use rusqlite::Connection;
 use std::ops::Deref;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, TryLockError};
 use std::time::Duration;
@@ -35,6 +36,9 @@ pub struct ServerState {
     pub clock: Arc<dyn Clock>,
     /// 分析面板 5 分钟缓存；`cache_epoch('metrics')` 变化即失效。
     pub metrics_cache: Arc<Mutex<MetricsCache>>,
+    /// S9.B2 附件 blob 根：`CRM_BLOB_DIR` → 库文件同目录 `blobs/` → 临时唯一目录。
+    /// 业务表只存逻辑键；本字段不落库，仅服务端文件 I/O 使用。
+    pub blob_root: PathBuf,
     read_pool: Arc<Vec<AsyncMutex<Db>>>,
     read_next: Arc<AtomicUsize>,
     pub wal_autocheckpoint: u64,
@@ -85,12 +89,15 @@ impl ServerState {
         let wal_autocheckpoint = env_u64("CRM_WAL_AUTOCHECKPOINT", DEFAULT_WAL_AUTOCHECKPOINT);
         apply_connection_pragmas(db.conn(), busy_timeout_ms, Some(wal_autocheckpoint));
         let read_pool = open_read_pool(&db, &key, busy_timeout_ms);
+        let blob_root = default_blob_root_for(db.path());
+        let _ = std::fs::create_dir_all(&blob_root);
         ServerState {
             db: Arc::new(Mutex::new(db)),
             files,
             key,
             clock,
             metrics_cache: Arc::new(Mutex::new(MetricsCache::default())),
+            blob_root,
             read_pool: Arc::new(read_pool),
             read_next: Arc::new(AtomicUsize::new(0)),
             wal_autocheckpoint,
@@ -158,6 +165,31 @@ impl ServerState {
     pub fn now(&self) -> String {
         crm_core::foundation::iso(self.clock.now())
     }
+
+    /// 测试/嵌入方覆盖附件 blob 根（S9.B2）；调用方保证目录可写。
+    pub fn with_blob_root(mut self, root: impl Into<PathBuf>) -> Self {
+        self.blob_root = root.into();
+        let _ = std::fs::create_dir_all(&self.blob_root);
+        self
+    }
+}
+
+/// 附件 blob 根优先级：`CRM_BLOB_DIR` → 库文件同目录 `blobs/` → 进程临时唯一目录。
+/// 测试夹具的库在 TempDir 内，因此天然获得隔离目录。
+fn default_blob_root_for(db_path: Option<&Path>) -> PathBuf {
+    if let Ok(dir) = std::env::var("CRM_BLOB_DIR") {
+        if !dir.trim().is_empty() {
+            return PathBuf::from(dir);
+        }
+    }
+    if let Some(parent) = db_path.and_then(|p| p.parent()) {
+        return parent.join("blobs");
+    }
+    let nanos = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_nanos())
+        .unwrap_or(0);
+    std::env::temp_dir().join(format!("crm-car-blobs-{}-{nanos}", std::process::id()))
 }
 
 fn env_u64(name: &str, default: u64) -> u64 {

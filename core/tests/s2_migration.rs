@@ -140,19 +140,19 @@ fn test_s2_migration_roundtrip() {
     assert_eq!(db.user_version().unwrap(), 0, "新库 user_version 应为 0");
     assert!(object_names(&db, "table").is_empty(), "迁移前不应有用户表");
 
-    // up：0 → 5（0006 作为第 5 项注册；0005 号段预留给 B2 附件）
+    // up：0 → 6（0006 作为第 5 项；B2 的 0005 号段注册在 0006 之后，作为第 6 项）
     db.migrate().unwrap();
-    assert_eq!(db.user_version().unwrap(), 5);
+    assert_eq!(db.user_version().unwrap(), 6);
     assert_eq!(
         MIGRATIONS.len(),
-        5,
-        "应有 0001_init + 0002_triggers + 0003_sync_client + 0004_identity_admin + 0006_perf_indexes 五个迁移"
+        6,
+        "应有 0001_init + 0002_triggers + 0003_sync_client + 0004_identity_admin + 0006_perf_indexes + 0005_attachments_blob 六个迁移"
     );
     let up_tables = object_names(&db, "table");
     assert_eq!(
         up_tables.len(),
-        38,
-        "22 张业务表 + 13 张支撑表 + 3 张同步驱动表，实际 {}",
+        44,
+        "22 张业务表 + 13 张支撑表 + 3 张同步驱动表 + 6 张附件 blob/引用表，实际 {}",
         up_tables.len()
     );
     for table in BUSINESS_TABLES {
@@ -180,8 +180,8 @@ fn test_s2_migration_roundtrip() {
 
     // 迁移幂等：重复 up 不报错、版本不漂移
     db.migrate().unwrap();
-    assert_eq!(db.user_version().unwrap(), 5);
-    assert_eq!(object_names(&db, "table").len(), 38);
+    assert_eq!(db.user_version().unwrap(), 6);
+    assert_eq!(object_names(&db, "table").len(), 44);
 
     // 置入跨外键数据，验证回滚不会因 DROP 顺序失败（attachment 被 contract 引用）
     seed_minimal(&db);
@@ -211,8 +211,8 @@ fn test_s2_migration_roundtrip() {
 
     // 再次 up：结构完整、旧数据已随回滚清空
     db.migrate().unwrap();
-    assert_eq!(db.user_version().unwrap(), 5);
-    assert_eq!(object_names(&db, "table").len(), 38);
+    assert_eq!(db.user_version().unwrap(), 6);
+    assert_eq!(object_names(&db, "table").len(), 44);
     assert_eq!(scalar_i64(&db, "SELECT count(*) FROM account"), 0);
 }
 

@@ -4,6 +4,7 @@ pub mod bootstrap;
 pub mod error;
 pub mod export;
 pub mod http;
+pub mod identity;
 pub mod state;
 
 pub use http::router;

@@ -1,10 +1,10 @@
 # S9 状态（唯一进度源）
 
-> 最后更新：2026-12-13（S9.A2 完成并合并；A3 已排期；链 `enabled=1,next=S9.A3`）
-> 基线：tag `s9.a2` / `92d9dca`；0A/0B/0C 设计 + A1/A2 代码已收口。
-> 当前单元：**S9.A3（身份同步）已排期**；A2→A6 链内每单元 PASS 后自动排下一单元，A6 后停，B1 等用户确认。
-> 下一步：等待 A3 会话按 `a3.md` + `chain-a2-a6.md` 启动；之后 A4→A5→A6 由链自动推进。
-> 链状态：`s9/queue/CHAIN` = `enabled=1, next=S9.A3`；A6 PASS 后置 `enabled=0, next=S9.B1`。
+> 最后更新：2026-12-13（S9.A3 完成并合并；A4 已排期；链 `enabled=1,next=S9.A4`）
+> 基线：tag `s9.a3`；0A/0B/0C 设计 + A1/A2/A3 代码已收口。
+> 当前单元：**S9.A4（桌面 profile/多用户）已排期**；A2→A6 链内每单元 PASS 后自动排下一单元，A6 后停，B1 等用户确认。
+> 下一步：等待 A4 会话按 `a4.md` + `chain-a2-a6.md` 启动；之后 A5→A6 由链自动推进。
+> 链状态：`s9/queue/CHAIN` = `enabled=1, next=S9.A4`；A6 PASS 后置 `enabled=0, next=S9.B1`。
 
 ## 1. 已确认决策
 
@@ -29,8 +29,8 @@
 | 0C 容灾设计 | 完成 | `design/dr.md`（356 行，矩阵 50=20 正/30 反）、`evidence/0c/{SUMMARY,REVIEW,REVIEW-round2,REVIEW-round2-delta,CONTEXT}.md`；评审 2 轮 FAIL→PASS + 收口润色；tag `s9.0c` |
 | A1 用户管理 API | 完成 | 21 用例；full-gate PASS；verifier 2 轮 PASS；`evidence/a1/`；tag `s9.a1` |
 | A2 用户管理 UI | 完成 | `web/src/AdminUsers.tsx` 等 6 文件；10 个 A2 用例（web 30/0）；full-gate PASS；verifier PASS；tag `s9.a2`；证据 `evidence/a2/` |
-| A3 身份同步 | 已排期 | 依赖 0A/A1；一次性 schedule target=new；启动读 `prompts/units/a3.md`；A3 后停 |
-| A4 桌面 profile | 未开始 | 依赖 A3；A2-A6 链内 |
+| A3 身份同步 | 完成 | `GET /sync/identity` + 独立 identity_apply + push 拒绝 + epoch；core 7/7、server 1/1；verifier 2 轮 FAIL→PASS；`evidence/a3/`；tag `s9.a3` |
+| A4 桌面 profile | 已排期 | 依赖 A3；一次性 schedule target=new；启动读 `prompts/units/a4.md`；按 CHAIN 可拆 A4a/A4b |
 | A5 权限/掩码对齐 | 未开始 | 依赖 A4；A2-A6 链内 |
 | A6 归属/转交/离线拒绝 | 未开始 | 依赖 A5；A2-A6 链内 |
 | B1 30 人并发 | 未开始 | 依赖 A5；B2 不阻塞 |
@@ -62,6 +62,9 @@
 | S9.A2 定向测试 | `pnpm --dir web test` 30 passed / 0 failed（其中 A2 10 个用例，见 `web/src/s9_user_admin.test.tsx`） |
 | S9.A2 全量门禁 | `bash s9/scripts/full-gate.sh a2 --skip-desktop` PASS：workspace 216、web 30、tsc 0、static ok=true、verify hard=[] warnings=[] |
 | S9.A2 评审 | PASS（1 轮；5 条非阻塞 finding 记录在 `evidence/a2/REVIEW.md`） |
+| S9.A3 定向测试 | core `s9_identity_sync` 7 passed、server `s9_identity_sync` 1 passed、A1 回归 21/21 |
+| S9.A3 全量门禁 | `bash s9/scripts/full-gate.sh a3 --skip-desktop` PASS：workspace 224、web 30、static ok=true、verify exit=0；主会话复跑同结果 |
+| S9.A3 评审 | 第 1 轮 FAIL（F1 严重：子树 path 未进 change_log）→ 修复 → 第 2 轮 PASS；见 `evidence/a3/REVIEW.md` |
 
 ## 4. 会话日志
 
@@ -77,6 +80,7 @@
 | 2026-12-13 | S9.A2 排期 | 已调度（一次性新会话） | 读 `s9/prompts/units/a2.md`；只做 A2；不要调度 A3 |
 | 2026-12-13 | A2→A6 链编排 | 用户授权自动链；已建 `chain-a2-a6.md` + A3/A4/A5/A6 单元包 | A2 会话按链规则排 A3；A6 后停 |
 | 2026-12-13 | S9.A2 用户管理 UI | 完成（web 30/0；full-gate PASS；verifier 1 轮 PASS；tag `s9.a2`） | 等待 A3 会话；启动读 `s9/prompts/units/a3.md`，开分支 `s9/a3-identity-sync` |
+| 2026-12-13 | S9.A3 身份同步 | 完成（core 7/7 + server 1/1；workspace 224/0；verifier 2 轮 FAIL→PASS；tag `s9.a3`） | 等待 A4 会话；启动读 `s9/prompts/units/a4.md`，开分支 `s9/a4-desktop-profile` |
 
 ## 5. 已知小尾巴
 
@@ -91,6 +95,7 @@
 - A1 幂等 `sync_applied.result_json` 明文保留临时密码 24h（design §3.1 重放契约）；S9.12 安全复核时再决定是否改为一次性令牌。
 - A1 已知小尾巴：`revoke-all` 审计 entity_type=session 但 entity_id 用 user_id；自降权只靠 last-admin 兜底；缺“禁用即吊销 session+device / 团队移动子树 path / down 4→3 / 设备重注册撞主键”测试。均记录在 `evidence/a1/REVIEW.md`。
 - A2 已知小尾巴：last-admin 统计依赖 `listUsers(status=active,limit=200)`，>200 时偏保守禁用且次级请求失败整页不渲染；编辑弹窗角色下拉可绕过行内 last-admin 禁用（server 409 兜底）；列表设备数为逐行 `getUser` 的 N+1；审计弹层只取最新 50 条再客户端过滤；团队 CRUD 面板未做。见 `evidence/a2/REVIEW.md`。
+- A3 已知边界：`/auth/me` 的 `permissions_epoch` 取 max(permission, identity:global)（A1 用例证明必要，与设计“identity:user ?? global”略偏）；`identity_apply` 删除为整行墓碑 upsert（依赖整行 payload）；role 无管理写路径（测试用 append_change 补 role 行）；A1 无团队 DELETE（停用仅 active=0）；身份 >500 人分页与真实 TCP 双端联调未做（属 A5/A6）。见 `evidence/a3/REVIEW.md`。
 
 ## 6. 开工前检查
 
@@ -99,4 +104,4 @@
 - 不在 `crm-car-design/` 下读写。
 - 代码单元从当前 master 开分支 `s9/<unit>`；不直接改 master。
 - 设计单元（0A/0B/0C）只改 `s9/` 文档，可直接在 master 提交。
-- 链状态在 `s9/queue/CHAIN`（git 忽略）：`enabled=1, next=S9.A3`（一次性新会话）；A3–A5 每单元 PASS 后自动置下一单元；A6 完成后置 `enabled=0, next=S9.B1`，等待用户确认。
+- 链状态在 `s9/queue/CHAIN`（git 忽略）：`enabled=1, next=S9.A4`（一次性新会话）；A4–A5 每单元 PASS 后自动置下一单元；A6 完成后置 `enabled=0, next=S9.B1`，等待用户确认。

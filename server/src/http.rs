@@ -128,6 +128,7 @@ pub fn router(state: ServerState) -> Router {
         .route("/sync/devices", post(register_device))
         .route("/sync/changes", get(pull_changes).post(push_changes))
         .route("/sync/status", get(sync_status))
+        .route("/sync/identity", get(sync_identity))
         .route("/conflicts", get(list_conflicts))
         .route("/conflicts/:id/resolve", post(resolve_conflict))
         .route("/blob", post(upload_blob))
@@ -214,7 +215,20 @@ async fn change_password(
 
 async fn me(State(state): State<ServerState>, headers: HeaderMap) -> ApiResult<Json<Value>> {
     let ctx = auth(&state, &headers)?;
-    Ok(Json(auth::me(&state, &ctx)?))
+    let mut body = auth::me(&state, &ctx)?;
+    // S9.A3：权限 epoch 同时以 permissions_epoch（既有字段）与 identity_epoch（同值别名）返回；
+    // 取 `identity:user:<actor>` ?? `identity:global`，并与既有 permission epoch 取较新值，
+    // 保证任一维度变更（角色/团队/状态/manager/字段可见性）后客户端都刷新。
+    let epoch = {
+        let db = lock(&state);
+        crate::identity::identity_epoch_for(db.conn(), &ctx.actor.user_id)?
+            .max(crm_core::store::cache_epoch(db.conn(), "permission")?)
+    };
+    if let Some(obj) = body.as_object_mut() {
+        obj.insert("permissions_epoch".into(), json!(epoch));
+        obj.insert("identity_epoch".into(), json!(epoch));
+    }
+    Ok(Json(body))
 }
 
 // ---------------------------------------------------------------------------
@@ -1329,6 +1343,18 @@ async fn sync_status(
     let db = lock(&state);
     let now = state.now();
     Ok(Json(sync::sync_status(&db, &ctx.actor, &now)?))
+}
+
+/// S9.A3：身份下行拉取（任何已登录用户可拉，只读）。
+async fn sync_identity(
+    State(state): State<ServerState>,
+    headers: HeaderMap,
+    Query(q): Query<HashMap<String, String>>,
+) -> ApiResult<Json<Value>> {
+    let _ctx = auth(&state, &headers)?;
+    let since: i64 = q.get("since").and_then(|s| s.parse().ok()).unwrap_or(0);
+    let db = lock(&state);
+    Ok(Json(crate::identity::identity_page(&db, since)?))
 }
 
 async fn list_conflicts(

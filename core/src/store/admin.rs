@@ -15,7 +15,7 @@ use rusqlite::{params, params_from_iter, Connection, OptionalExtension, Transact
 use serde::{Deserialize, Deserializer};
 use serde_json::{json, Value};
 
-use super::{audit_denied, cache_epoch, get_i64, insert_audit, Db, WriteCtx};
+use super::{append_change, audit_denied, cache_epoch, get_i64, insert_audit, Db, WriteCtx};
 
 // ---------------------------------------------------------------------------
 // 通用错误/投影助手
@@ -113,6 +113,35 @@ fn bump_identity(tx: &Transaction<'_>, user_id: &Id, now: &str) -> Result<()> {
 
 fn bump_permission(tx: &Transaction<'_>, now: &str) -> Result<()> {
     bump_key(tx, "permission", now)
+}
+
+/// S9.A3：身份实体写入与业务写**同事务**追加 `change_log`（只追加，不回填历史）。
+/// payload 用身份白名单投影，绝不包含口令/令牌/锁定字段。
+fn append_identity_change(
+    tx: &Transaction<'_>,
+    entity: &str,
+    id: &Id,
+    op: ChangeOp,
+    deleted_at: Option<&str>,
+    actor: &Actor,
+    now: &str,
+) -> Result<()> {
+    let payload = crate::sync::identity_snapshot(tx, entity, id.as_str())?;
+    let row_version = payload
+        .get("row_version")
+        .and_then(Value::as_i64)
+        .unwrap_or(1);
+    append_change(
+        tx,
+        entity,
+        id.as_str(),
+        op,
+        row_version,
+        &payload,
+        deleted_at,
+        &actor.device_id,
+        now,
+    )
 }
 
 // ---------------------------------------------------------------------------
@@ -703,6 +732,7 @@ pub fn create_user(
         )?;
         insert_audit(&tx, &ctx, AuditResult::Success)?;
         bump_identity(&tx, &id, now)?;
+        append_identity_change(&tx, "user", &id, ChangeOp::Upsert, None, actor, now)?;
         tx.commit()?;
     }
     let user = user_json(db.conn(), &id)?.ok_or_else(|| user_not_found(&id))?;
@@ -959,12 +989,13 @@ pub fn update_user(
             bump_permission(&tx, now)?;
         }
         bump_identity(&tx, target, now)?;
+        append_identity_change(&tx, "user", target, ChangeOp::Upsert, None, actor, now)?;
         tx.commit()?;
     }
     let user = user_json(db.conn(), target)?.ok_or_else(|| user_not_found(target))?;
     Ok(json!({
         "user": user,
-        "permissions_epoch": cache_epoch(db.conn(), "permission")?,
+        "permissions_epoch": cache_epoch(db.conn(), "permission")?.max(cache_epoch(db.conn(), "identity:global")?),
     }))
 }
 
@@ -1029,11 +1060,12 @@ pub fn delete_user(db: &mut Db, actor: &Actor, now: &str, target: &Id) -> Result
         )?;
         insert_audit(&tx, &ctx, AuditResult::Success)?;
         bump_identity(&tx, target, now)?;
+        append_identity_change(&tx, "user", target, ChangeOp::Delete, Some(now), actor, now)?;
         tx.commit()?;
     }
     Ok(json!({
         "deleted": true,
-        "permissions_epoch": cache_epoch(db.conn(), "permission")?,
+        "permissions_epoch": cache_epoch(db.conn(), "permission")?.max(cache_epoch(db.conn(), "identity:global")?),
     }))
 }
 
@@ -1088,6 +1120,7 @@ pub fn reset_password(db: &mut Db, actor: &Actor, now: &str, target: &Id) -> Res
         )?;
         insert_audit(&tx, &ctx, AuditResult::Success)?;
         bump_identity(&tx, target, now)?;
+        append_identity_change(&tx, "user", target, ChangeOp::Upsert, None, actor, now)?;
         tx.commit()?;
     }
     Ok(json!({
@@ -1138,12 +1171,13 @@ pub fn unlock_user(db: &mut Db, actor: &Actor, now: &str, target: &Id) -> Result
             bump_permission(&tx, now)?;
         }
         bump_identity(&tx, target, now)?;
+        append_identity_change(&tx, "user", target, ChangeOp::Upsert, None, actor, now)?;
         tx.commit()?;
     }
     let user = user_json(db.conn(), target)?.ok_or_else(|| user_not_found(target))?;
     Ok(json!({
         "user": user,
-        "permissions_epoch": cache_epoch(db.conn(), "permission")?,
+        "permissions_epoch": cache_epoch(db.conn(), "permission")?.max(cache_epoch(db.conn(), "identity:global")?),
     }))
 }
 
@@ -1404,6 +1438,7 @@ pub fn create_team(db: &mut Db, actor: &Actor, now: &str, input: CreateTeamInput
         )?;
         insert_audit(&tx, &ctx, AuditResult::Success)?;
         bump_key(&tx, "identity:global", now)?;
+        append_identity_change(&tx, "team", &id, ChangeOp::Upsert, None, actor, now)?;
         tx.commit()?;
     }
     let team = team_json(db.conn(), &id)?;
@@ -1587,6 +1622,18 @@ pub fn update_team(
                     "UPDATE team SET path=?2, updated_at=?3, updated_by=?4, row_version=row_version+1 WHERE id=?1",
                     params![child_id, updated, now, actor.user_id.as_str()],
                 )?;
+                // S9.A3 F1：子树 path 实际变化时同事务补 change_log，否则下行永远修不回来。
+                if updated != child_old_path {
+                    append_identity_change(
+                        &tx,
+                        "team",
+                        &Id::from_str_checked(&child_id)?,
+                        ChangeOp::Upsert,
+                        None,
+                        actor,
+                        now,
+                    )?;
+                }
             }
         }
         tx.execute(
@@ -1605,6 +1652,19 @@ pub fn update_team(
         )?;
         insert_audit(&tx, &ctx, AuditResult::Success)?;
         bump_key(&tx, "identity:global", now)?;
+        append_identity_change(&tx, "team", target, ChangeOp::Upsert, None, actor, now)?;
+        // team 树移动：子树内用户的权限快照（identity:user:<id>）同步失效。
+        let mut stmt = tx.prepare(
+            "SELECT u.id FROM user u JOIN team t ON t.id=u.team_id
+             WHERE t.path LIKE ?1 || '%' AND u.deleted_at IS NULL",
+        )?;
+        let subtree_users = stmt
+            .query_map([new_path.as_str()], |r| r.get::<_, String>(0))?
+            .collect::<std::result::Result<Vec<_>, _>>()?;
+        drop(stmt);
+        for uid in subtree_users {
+            bump_key(&tx, &format!("identity:user:{uid}"), now)?;
+        }
         tx.commit()?;
     }
     let team = team_json(db.conn(), target)?;

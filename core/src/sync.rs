@@ -180,6 +180,17 @@ pub fn push(
 }
 
 fn push_one(db: &mut Db, actor: &Actor, now: &str, change: &PushChange) -> Result<PushResult> {
+    // S9.A3：身份实体（user/team/role）只允许 server 权威写入。桌面 push 一律拒绝，
+    // 不建 conflict、不落业务表；push 入口已按 change_id 缓存结果，重复推送仍幂等。
+    if is_identity_entity(&change.entity) {
+        return Ok(PushResult {
+            change_id: change.change_id.clone(),
+            status: PushStatus::Rejected,
+            row_version: 0,
+            conflict_fields: vec![],
+            reason: Some(IDENTITY_SERVER_AUTHORITY.to_string()),
+        });
+    }
     let table = table_for(&change.entity).ok_or_else(|| {
         crate::foundation::AppError::validation(format!("不支持同步实体：{}", change.entity))
     })?;
@@ -893,6 +904,571 @@ pub fn pull_with_own(
         next_since,
         has_more,
     })
+}
+
+// ===========================================================================
+// S9.A3 身份同步（user/team/role）：独立下行通道
+//
+// 口径（见 s9/design/identity.md §3.3）：
+//   * 只下行：server 是身份唯一写入方，桌面 push 在 `push_one` 入口拒绝；
+//   * 下行数据源仍是 `change_log`，但投影走**显式白名单**，绝不含
+//     password_hash/failed_attempts/locked_until/access_hash/refresh_hash/token_hash；
+//   * 身份**不复用** `table_for` / `pull` / `push` / `apply` 的共享分支；
+//   * 客户端应用顺序 role → team（path 段数升序，父先子后）→ user，单事务；
+//     缺 FK 记录暂存 `sync_state('identity:stage:...')`，3 次仍失败写
+//     `sync_state('identity:error')` 并返回 warning（数据不丢）。
+// ===========================================================================
+
+/// 桌面 push 身份实体被拒绝的原因码。
+pub const IDENTITY_SERVER_AUTHORITY: &str = "E_IDENTITY_SERVER_AUTHORITY";
+
+pub fn is_identity_entity(entity: &str) -> bool {
+    matches!(entity, "role" | "team" | "user")
+}
+
+const ROLE_FIELDS: &[&str] = &[
+    "id",
+    "code",
+    "name",
+    "scope",
+    "is_system",
+    "created_at",
+    "updated_at",
+    "row_version",
+    "deleted_at",
+];
+const TEAM_FIELDS: &[&str] = &[
+    "id",
+    "name",
+    "parent_id",
+    "path",
+    "leader_id",
+    "active",
+    "created_at",
+    "updated_at",
+    "deleted_at",
+    "row_version",
+    "origin_device_id",
+];
+const USER_FIELDS: &[&str] = &[
+    "id",
+    "login",
+    "display_name",
+    "email",
+    "role_id",
+    "team_id",
+    "manager_id",
+    "status",
+    "locale",
+    "must_change_pwd",
+    "created_at",
+    "updated_at",
+    "deleted_at",
+    "row_version",
+    "origin_device_id",
+];
+
+fn identity_fields(entity: &str) -> &'static [&'static str] {
+    match entity {
+        "role" => ROLE_FIELDS,
+        "team" => TEAM_FIELDS,
+        "user" => USER_FIELDS,
+        _ => &[],
+    }
+}
+
+/// 显式白名单投影：只保留字段集里的列，其余（口令/令牌/锁定/权限 JSON）一律丢弃。
+pub fn identity_projection(entity: &str, row: &Value) -> Value {
+    let mut out = Map::new();
+    for key in identity_fields(entity) {
+        out.insert(
+            (*key).to_string(),
+            row.get(*key).cloned().unwrap_or(Value::Null),
+        );
+    }
+    Value::Object(out)
+}
+
+/// 当前行 → 身份白名单快照（`change_log.payload` 与下行投影共用）。
+pub fn identity_snapshot(conn: &rusqlite::Connection, entity: &str, id: &str) -> Result<Value> {
+    if !is_identity_entity(entity) {
+        return Ok(json!({ "id": id }));
+    }
+    let cols = identity_fields(entity);
+    let sql = format!("SELECT {} FROM {entity} WHERE id=?1", cols.join(","));
+    let mut stmt = conn.prepare(&sql)?;
+    let row = stmt
+        .query_row([id], |r| {
+            let mut out = Map::new();
+            for (i, key) in cols.iter().enumerate() {
+                let v = match r.get_ref(i)? {
+                    rusqlite::types::ValueRef::Null => Value::Null,
+                    rusqlite::types::ValueRef::Integer(n) => json!(n),
+                    rusqlite::types::ValueRef::Real(f) => json!(f),
+                    rusqlite::types::ValueRef::Text(t) => {
+                        json!(String::from_utf8_lossy(t))
+                    }
+                    rusqlite::types::ValueRef::Blob(_) => json!("<blob>"),
+                };
+                out.insert((*key).to_string(), v);
+            }
+            Ok(Value::Object(out))
+        })
+        .optional()?;
+    Ok(row.unwrap_or_else(|| json!({ "id": id })))
+}
+
+fn identity_depth(path: &str) -> usize {
+    path.matches('/').count()
+}
+
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
+pub struct IdentityChange {
+    pub seq: i64,
+    pub entity: String,
+    pub entity_id: String,
+    pub op: String,
+    pub row_version: i64,
+    pub fields: Value,
+    #[serde(default)]
+    pub deleted_at: Option<String>,
+    pub at: String,
+}
+
+#[derive(Debug, Clone, Default, serde::Serialize, serde::Deserialize)]
+pub struct IdentityPage {
+    pub seq: i64,
+    pub epoch: i64,
+    pub identity_epoch: i64,
+    #[serde(default)]
+    pub roles: Vec<IdentityChange>,
+    #[serde(default)]
+    pub teams: Vec<IdentityChange>,
+    #[serde(default)]
+    pub users: Vec<IdentityChange>,
+}
+
+#[derive(Debug, Default, Clone)]
+pub struct IdentityApplyReport {
+    pub applied: usize,
+    pub skipped: usize,
+    pub staged: usize,
+    pub warnings: Vec<String>,
+    /// 实际处理顺序（`entity:entity_id`），含命中本地同版本而跳过的记录。
+    pub order: Vec<String>,
+}
+
+/// 身份下行拉取：`change_log` 过滤 role/team/user，显式白名单投影。
+/// `seq` 严格递增：空结果返回当前最大 seq；相同 `since` 重复拉取幂等。
+pub fn identity_pull(conn: &rusqlite::Connection, since: i64) -> Result<IdentityPage> {
+    let mut stmt = conn.prepare(
+        "SELECT seq, entity, entity_id, op, entity_row_version, payload, entity_deleted_at, at
+         FROM change_log WHERE seq>?1 AND entity IN ('role','team','user') ORDER BY seq ASC",
+    )?;
+    let rows = stmt.query_map(params![since], |r| {
+        Ok((
+            r.get::<_, i64>(0)?,
+            r.get::<_, String>(1)?,
+            r.get::<_, String>(2)?,
+            r.get::<_, String>(3)?,
+            r.get::<_, i64>(4)?,
+            r.get::<_, Option<String>>(5)?,
+            r.get::<_, Option<String>>(6)?,
+            r.get::<_, String>(7)?,
+        ))
+    })?;
+    let raw: Vec<_> = rows.collect::<std::result::Result<Vec<_>, _>>()?;
+    let mut page = IdentityPage::default();
+    for (seq, entity, entity_id, op, row_version, payload, deleted_at, at) in raw {
+        let projected = match payload
+            .as_deref()
+            .and_then(|p| serde_json::from_str::<Value>(p).ok())
+        {
+            Some(v) if v.as_object().map(|o| !o.is_empty()).unwrap_or(false) => {
+                identity_projection(&entity, &v)
+            }
+            _ => identity_snapshot(conn, &entity, &entity_id)?,
+        };
+        let mut fields = projected;
+        if let Some(obj) = fields.as_object_mut() {
+            obj.insert("id".into(), json!(entity_id));
+            if let Some(d) = &deleted_at {
+                obj.insert("deleted_at".into(), json!(d));
+            }
+        }
+        page.seq = page.seq.max(seq);
+        let rec = IdentityChange {
+            seq,
+            entity: entity.clone(),
+            entity_id,
+            op,
+            row_version,
+            fields,
+            deleted_at,
+            at,
+        };
+        match entity.as_str() {
+            "role" => page.roles.push(rec),
+            "team" => page.teams.push(rec),
+            _ => page.users.push(rec),
+        }
+    }
+    // team 按 path 段数升序，父先子后；同深度保持 seq 顺序（稳定排序）。
+    page.teams.sort_by_key(|c| {
+        c.fields
+            .get("path")
+            .and_then(Value::as_str)
+            .map(identity_depth)
+            .unwrap_or(0)
+    });
+    let max_seq: i64 = conn.query_row("SELECT COALESCE(MAX(seq),0) FROM change_log", [], |r| {
+        r.get(0)
+    })?;
+    page.seq = page.seq.max(max_seq);
+    page.epoch = crate::store::cache_epoch(conn, "identity:global")?;
+    page.identity_epoch = page.epoch;
+    Ok(page)
+}
+
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
+struct StagedIdentity {
+    change: IdentityChange,
+    attempts: i64,
+}
+
+enum IdentityApplyOutcome {
+    Applied,
+    Unchanged,
+    MissingFk(String),
+}
+
+fn identity_state_set(
+    conn: &rusqlite::Connection,
+    key: &str,
+    value: &str,
+    now: &str,
+) -> Result<()> {
+    conn.execute(
+        "INSERT INTO sync_state (key, value, updated_at) VALUES (?1,?2,?3)
+         ON CONFLICT(key) DO UPDATE SET value=excluded.value, updated_at=excluded.updated_at",
+        params![key, value, now],
+    )?;
+    Ok(())
+}
+
+fn identity_stage_key(change: &IdentityChange) -> String {
+    format!("identity:stage:{}:{}", change.entity, change.entity_id)
+}
+
+fn identity_order_key(c: &IdentityChange) -> (u8, usize, i64) {
+    match c.entity.as_str() {
+        "role" => (0, 0, c.seq),
+        "team" => (
+            1,
+            c.fields
+                .get("path")
+                .and_then(Value::as_str)
+                .map(identity_depth)
+                .unwrap_or(0),
+            c.seq,
+        ),
+        _ => (2, 0, c.seq),
+    }
+}
+
+fn identity_exists(conn: &rusqlite::Connection, table: &str, id: &str) -> bool {
+    conn.query_row(&format!("SELECT 1 FROM {table} WHERE id=?1"), [id], |_| {
+        Ok(())
+    })
+    .optional()
+    .ok()
+    .flatten()
+    .is_some()
+}
+
+/// 缺失外键时返回原因（用于暂存）；删除墓碑不做 FK 校验。
+fn identity_missing_fk(conn: &rusqlite::Connection, c: &IdentityChange) -> Option<String> {
+    if c.op == "delete" {
+        return None;
+    }
+    match c.entity.as_str() {
+        "team" => {
+            let parent = c.fields.get("parent_id").and_then(Value::as_str)?;
+            if !identity_exists(conn, "team", parent) {
+                return Some(format!("team.parent_id={parent}"));
+            }
+            None
+        }
+        "user" => {
+            for (col, table) in [
+                ("role_id", "role"),
+                ("team_id", "team"),
+                ("manager_id", "user"),
+            ] {
+                if let Some(v) = c.fields.get(col).and_then(Value::as_str) {
+                    if !v.is_empty() && !identity_exists(conn, table, v) {
+                        return Some(format!("user.{col}={v}"));
+                    }
+                }
+            }
+            None
+        }
+        _ => None,
+    }
+}
+
+fn f_str(c: &IdentityChange, key: &str, default: &str) -> String {
+    c.fields
+        .get(key)
+        .and_then(Value::as_str)
+        .unwrap_or(default)
+        .to_string()
+}
+
+fn f_opt(c: &IdentityChange, key: &str) -> Option<String> {
+    c.fields
+        .get(key)
+        .and_then(Value::as_str)
+        .map(str::to_string)
+}
+
+fn f_i64(c: &IdentityChange, key: &str, default: i64) -> i64 {
+    c.fields.get(key).and_then(Value::as_i64).unwrap_or(default)
+}
+
+fn apply_role(
+    conn: &rusqlite::Connection,
+    now: &str,
+    c: &IdentityChange,
+) -> Result<IdentityApplyOutcome> {
+    // 删除同样走 upsert（墓碑整行投影 + deleted_at），避免在本模块写 UPDATE 语句。
+    if c.op == "delete" && !identity_exists(conn, "role", &c.entity_id) {
+        return Ok(IdentityApplyOutcome::Unchanged);
+    }
+    let n = conn.execute(
+        "INSERT INTO role (id,code,name,scope,permissions_json,is_system,created_at,updated_at,row_version,deleted_at)
+         VALUES (?1,?2,?3,?4,'{}',?5,?6,?7,?8,?9)
+         ON CONFLICT(id) DO UPDATE SET code=excluded.code, name=excluded.name, scope=excluded.scope,
+             is_system=excluded.is_system, updated_at=excluded.updated_at,
+             row_version=excluded.row_version, deleted_at=excluded.deleted_at
+         WHERE excluded.row_version > role.row_version",
+        params![
+            c.entity_id,
+            f_str(c, "code", "rep"),
+            f_str(c, "name", ""),
+            f_str(c, "scope", "self"),
+            f_i64(c, "is_system", 0),
+            f_str(c, "created_at", now),
+            f_str(c, "updated_at", now),
+            c.row_version,
+            c.deleted_at.clone(),
+        ],
+    )?;
+    Ok(if n > 0 {
+        IdentityApplyOutcome::Applied
+    } else {
+        IdentityApplyOutcome::Unchanged
+    })
+}
+
+fn apply_team(
+    conn: &rusqlite::Connection,
+    now: &str,
+    c: &IdentityChange,
+) -> Result<IdentityApplyOutcome> {
+    if c.op == "delete" && !identity_exists(conn, "team", &c.entity_id) {
+        return Ok(IdentityApplyOutcome::Unchanged);
+    }
+    let n = conn.execute(
+        "INSERT INTO team (id,name,parent_id,path,leader_id,active,created_at,updated_at,row_version,origin_device_id,deleted_at)
+         VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11)
+         ON CONFLICT(id) DO UPDATE SET name=excluded.name, parent_id=excluded.parent_id,
+             path=excluded.path, leader_id=excluded.leader_id, active=excluded.active,
+             updated_at=excluded.updated_at, row_version=excluded.row_version,
+             origin_device_id=excluded.origin_device_id, deleted_at=excluded.deleted_at
+         WHERE excluded.row_version > team.row_version",
+        params![
+            c.entity_id,
+            f_str(c, "name", ""),
+            f_opt(c, "parent_id"),
+            f_str(c, "path", "/"),
+            f_opt(c, "leader_id"),
+            f_i64(c, "active", 1),
+            f_str(c, "created_at", now),
+            f_str(c, "updated_at", now),
+            c.row_version,
+            f_str(c, "origin_device_id", "server"),
+            c.deleted_at.clone(),
+        ],
+    )?;
+    Ok(if n > 0 {
+        IdentityApplyOutcome::Applied
+    } else {
+        IdentityApplyOutcome::Unchanged
+    })
+}
+
+fn apply_user(
+    conn: &rusqlite::Connection,
+    now: &str,
+    c: &IdentityChange,
+) -> Result<IdentityApplyOutcome> {
+    if c.op == "delete" && !identity_exists(conn, "user", &c.entity_id) {
+        return Ok(IdentityApplyOutcome::Unchanged);
+    }
+    let n = conn.execute(
+        "INSERT INTO user (id,login,display_name,email,password_hash,pwd_changed_at,role_id,team_id,manager_id,status,locale,must_change_pwd,created_at,updated_at,row_version,origin_device_id,deleted_at)
+         VALUES (?1,?2,?3,?4,'!identity',?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15,?16)
+         ON CONFLICT(id) DO UPDATE SET login=excluded.login, display_name=excluded.display_name,
+             email=excluded.email, role_id=excluded.role_id, team_id=excluded.team_id,
+             manager_id=excluded.manager_id, status=excluded.status, locale=excluded.locale,
+             must_change_pwd=excluded.must_change_pwd, updated_at=excluded.updated_at,
+             row_version=excluded.row_version, origin_device_id=excluded.origin_device_id,
+             deleted_at=excluded.deleted_at
+         WHERE excluded.row_version > user.row_version",
+        params![
+            c.entity_id,
+            f_str(c, "login", ""),
+            f_str(c, "display_name", ""),
+            f_str(c, "email", ""),
+            f_str(c, "created_at", now),
+            f_str(c, "role_id", ""),
+            f_str(c, "team_id", ""),
+            f_opt(c, "manager_id"),
+            f_str(c, "status", "active"),
+            f_str(c, "locale", "zh-CN"),
+            f_i64(c, "must_change_pwd", 1),
+            f_str(c, "created_at", now),
+            f_str(c, "updated_at", now),
+            c.row_version,
+            f_str(c, "origin_device_id", "server"),
+            c.deleted_at.clone(),
+        ],
+    )?;
+    Ok(if n > 0 {
+        IdentityApplyOutcome::Applied
+    } else {
+        IdentityApplyOutcome::Unchanged
+    })
+}
+
+fn apply_identity_change(
+    conn: &rusqlite::Connection,
+    now: &str,
+    c: &IdentityChange,
+) -> Result<IdentityApplyOutcome> {
+    if let Some(missing) = identity_missing_fk(conn, c) {
+        return Ok(IdentityApplyOutcome::MissingFk(missing));
+    }
+    match c.entity.as_str() {
+        "role" => apply_role(conn, now, c),
+        "team" => apply_team(conn, now, c),
+        "user" => apply_user(conn, now, c),
+        _ => Ok(IdentityApplyOutcome::Unchanged),
+    }
+}
+
+/// 客户端身份应用：单事务、role → team（path 段数升序）→ user。
+/// 不写 `change_log`（避免下行回环），也不触碰 push/pull 共享分支。
+pub fn identity_apply(db: &mut Db, now: &str, page: &IdentityPage) -> Result<IdentityApplyReport> {
+    let mut report = IdentityApplyReport::default();
+    let mut merged: BTreeMap<String, StagedIdentity> = BTreeMap::new();
+    {
+        let conn = db.conn();
+        let mut stmt =
+            conn.prepare("SELECT key, value FROM sync_state WHERE key LIKE 'identity:stage:%'")?;
+        let rows = stmt.query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)))?;
+        for (key, value) in rows.collect::<std::result::Result<Vec<_>, _>>()? {
+            if let Ok(staged) = serde_json::from_str::<StagedIdentity>(&value) {
+                merged.insert(
+                    key.trim_start_matches("identity:stage:").to_string(),
+                    staged,
+                );
+            }
+        }
+    }
+    for rec in page
+        .roles
+        .iter()
+        .chain(page.teams.iter())
+        .chain(page.users.iter())
+    {
+        let logical = format!("{}:{}", rec.entity, rec.entity_id);
+        match merged.get_mut(&logical) {
+            Some(slot) => {
+                if rec.row_version >= slot.change.row_version {
+                    slot.change = rec.clone();
+                }
+            }
+            None => {
+                merged.insert(
+                    logical,
+                    StagedIdentity {
+                        change: rec.clone(),
+                        attempts: 0,
+                    },
+                );
+            }
+        }
+    }
+    let mut ordered: Vec<StagedIdentity> = merged.values().cloned().collect();
+    ordered.sort_by_key(|s| identity_order_key(&s.change));
+    let tx = db.conn_mut().transaction()?;
+    let mut remaining = merged;
+    for staged in ordered {
+        let rec = staged.change.clone();
+        let logical = format!("{}:{}", rec.entity, rec.entity_id);
+        let stage_key = identity_stage_key(&rec);
+        match apply_identity_change(&tx, now, &rec)? {
+            IdentityApplyOutcome::Applied => {
+                report.applied += 1;
+                report.order.push(logical.clone());
+                remaining.remove(&logical);
+                tx.execute("DELETE FROM sync_state WHERE key=?1", [stage_key.as_str()])?;
+            }
+            IdentityApplyOutcome::Unchanged => {
+                report.skipped += 1;
+                report.order.push(logical.clone());
+                remaining.remove(&logical);
+                tx.execute("DELETE FROM sync_state WHERE key=?1", [stage_key.as_str()])?;
+            }
+            IdentityApplyOutcome::MissingFk(reason) => {
+                report.staged += 1;
+                let attempts = remaining
+                    .get(&logical)
+                    .map(|s| s.attempts)
+                    .unwrap_or(staged.attempts)
+                    + 1;
+                if let Some(slot) = remaining.get_mut(&logical) {
+                    slot.attempts = attempts;
+                }
+                if attempts >= 3 {
+                    let err = json!({
+                        "entity": rec.entity,
+                        "entity_id": rec.entity_id,
+                        "attempts": attempts,
+                        "reason": reason,
+                        "at": now,
+                    });
+                    identity_state_set(&tx, "identity:error", &serde_json::to_string(&err)?, now)?;
+                    report.warnings.push(format!(
+                        "身份记录 {}:{} 连续 {attempts} 次缺少外键（{reason}），已暂存待下轮重试",
+                        rec.entity, rec.entity_id
+                    ));
+                }
+            }
+        }
+    }
+    for (logical, staged) in &remaining {
+        identity_state_set(
+            &tx,
+            &format!("identity:stage:{logical}"),
+            &serde_json::to_string(staged)?,
+            now,
+        )?;
+    }
+    tx.commit()?;
+    Ok(report)
 }
 
 pub fn sync_status(db: &Db, actor: &Actor, now: &str) -> Result<Value> {

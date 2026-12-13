@@ -1,8 +1,17 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ApiClient, ApiError, type Account, type AttachmentMeta, type Conflict, type CustomFieldDef, type Opportunity, type SavedView as ApiSavedView, type SyncStatus } from "./api";
 import { AdminUsers } from "./AdminUsers";
 import { detectLocale, formatDate, t, type Locale } from "./i18n";
-import { renderAccountCell, sanitizeAccount } from "./mask";
+import {
+  permissionAwareFetch,
+  permissionFieldsOf,
+  permissionSnapshotOf,
+  permissionsChanged,
+  renderAccountCell,
+  sanitizeAccount,
+  shouldRefreshPermissions,
+  type PermissionRefreshTrigger,
+} from "./mask";
 import { CUSTOM_FIELD_TYPES, applyView, type SavedView } from "./views";
 import { INDUSTRIES } from "./industry";
 import { downloadBlob, downloadText } from "./download";
@@ -12,13 +21,92 @@ type Page = "accounts" | "pipeline" | "dashboard" | "import" | "conflicts" | "se
 type Drill = { code: ChartCode; label?: string } | null;
 
 export default function App() {
-  const [api] = useState(() => new ApiClient());
+  const refreshRef = useRef<(trigger: PermissionRefreshTrigger) => void>(() => undefined);
+  const [api] = useState(
+    () =>
+      new ApiClient(
+        undefined,
+        permissionAwareFetch((trigger) => refreshRef.current(trigger)),
+      ),
+  );
   const [locale, setLocale] = useState<Locale>(detectLocale);
   const [page, setPage] = useState<Page>("accounts");
   const [logged, setLogged] = useState(false);
   const [mustChange, setMustChange] = useState(false);
   const [error, setError] = useState("");
   const [drill, setDrill] = useState<Drill>(null);
+  const [permissionSeq, setPermissionSeq] = useState(0);
+  const refreshingRef = useRef(false);
+  const refreshBlockedUntilRef = useRef(0);
+
+  const clearSession = useCallback(() => {
+    // Session revoked/disabled: clear in-memory tokens and return to login.
+    // Server-side unsent queue (desktop) is untouched; Web keeps nothing in storage.
+    api.accessToken = null;
+    api.refreshToken = null;
+    api.user = null;
+    api.cachedRole = null;
+    api.cachedScope = null;
+    setLogged(false);
+    setMustChange(false);
+  }, [api]);
+
+  const refreshPermissions = useCallback(
+    async (trigger: PermissionRefreshTrigger) => {
+      if (!api.accessToken) return;
+      // Single-flight: a 401/denied burst must not spawn parallel /auth/me calls.
+      if (refreshingRef.current || Date.now() < refreshBlockedUntilRef.current) return;
+      refreshingRef.current = true;
+      const prev = permissionSnapshotOf(api.user);
+      try {
+        const me = await api.reloadProfile();
+        const next = permissionSnapshotOf(me);
+        if (permissionsChanged(prev, next)) {
+          setPermissionSeq((n) => n + 1);
+        }
+        refreshBlockedUntilRef.current = 0;
+      } catch (e) {
+        if (e instanceof ApiError && (e.status === 401 || e.status === 403)) {
+          clearSession();
+        } else {
+          // Offline / 5xx: keep the old snapshot and back off briefly to avoid retry storms.
+          refreshBlockedUntilRef.current = Date.now() + 5000;
+        }
+      } finally {
+        refreshingRef.current = false;
+      }
+    },
+    [api, clearSession],
+  );
+
+  useEffect(() => {
+    refreshRef.current = (trigger) => {
+      void refreshPermissions(trigger);
+    };
+  }, [refreshPermissions]);
+
+  useEffect(() => {
+    if (logged) void refreshPermissions("login");
+  }, [logged, refreshPermissions]);
+
+  useEffect(() => {
+    let last = Date.now();
+    const maybeRefresh = () => {
+      if (shouldRefreshPermissions("focus", last)) {
+        last = Date.now();
+        void refreshPermissions("focus");
+      }
+    };
+    const onVisibility = () => {
+      if (document.visibilityState === "visible") maybeRefresh();
+    };
+    window.addEventListener("focus", maybeRefresh);
+    document.addEventListener("visibilitychange", onVisibility);
+    return () => {
+      window.removeEventListener("focus", maybeRefresh);
+      document.removeEventListener("visibilitychange", onVisibility);
+    };
+  }, [refreshPermissions]);
 
   const onLogin = useCallback(async (login: string, password: string) => {
     setError("");
@@ -64,23 +152,26 @@ export default function App() {
           {t(locale, "auth.logout")}
         </button>
       </aside>
-      <main className="content">
-        <SyncBadge api={api} locale={locale} />
-        {page === "accounts" && <AccountsPage api={api} locale={locale} drill={drill} />}
-        {page === "pipeline" && <PipelinePage api={api} locale={locale} drill={drill} />}
-        {page === "dashboard" && (
-          <DashboardPage
-            api={api}
-            locale={locale}
-            onDrill={(next) => {
-              setDrill(next);
-              setPage(["C-08", "C-09", "C-10", "C-04", "C-05"].includes(next.code) ? "accounts" : "pipeline");
-            }}
-          />
-        )}
-        {page === "import" && <ImportPage api={api} locale={locale} />}
-        {page === "conflicts" && <ConflictsPage api={api} locale={locale} />}
-        {page === "settings" && <SettingsPage api={api} locale={locale} />}
+      <main className="content" data-permissions-epoch={permissionSeq}>
+        {/* Permission change remounts the pages so cached rows are re-fetched under the new masks (R-016). */}
+        <div key={permissionSeq}>
+          <SyncBadge api={api} locale={locale} />
+          {page === "accounts" && <AccountsPage api={api} locale={locale} drill={drill} />}
+          {page === "pipeline" && <PipelinePage api={api} locale={locale} drill={drill} />}
+          {page === "dashboard" && (
+            <DashboardPage
+              api={api}
+              locale={locale}
+              onDrill={(next) => {
+                setDrill(next);
+                setPage(["C-08", "C-09", "C-10", "C-04", "C-05"].includes(next.code) ? "accounts" : "pipeline");
+              }}
+            />
+          )}
+          {page === "import" && <ImportPage api={api} locale={locale} />}
+          {page === "conflicts" && <ConflictsPage api={api} locale={locale} />}
+          {page === "settings" && <SettingsPage api={api} locale={locale} />}
+        </div>
       </main>
     </div>
   );
@@ -169,6 +260,7 @@ function AccountsPage({ api, locale, drill }: { api: ApiClient; locale: Locale; 
   const [batchMessage, setBatchMessage] = useState("");
   const [tags, setTags] = useState<Array<{ id: string; name: string }>>([]);
   const role = api.cachedRole ?? "rep";
+  const permissionFields = permissionFieldsOf(api.user);
   const view = views.find((v) => v.id === viewId);
   const columns = useMemo(() => (view?.columns?.length ? view.columns : ["name", "status", "industry", "level", "owner_id", "updated_at"]), [view]);
 
@@ -291,12 +383,21 @@ function AccountsPage({ api, locale, drill }: { api: ApiClient; locale: Locale; 
         </thead>
         <tbody>
           {rows.map((account) => (
-            <tr key={account.id} onClick={() => setSelected(sanitizeAccount(account, role))}>
+            <tr
+              key={account.id}
+              onClick={() =>
+                setSelected(sanitizeAccount(account, role, permissionFields))
+              }
+            >
               <td onClick={(e) => e.stopPropagation()}>
                 <input type="checkbox" checked={selectedIds.includes(account.id)} onChange={() => toggleOne(account.id)} />
               </td>
               {columns.map((c) => (
-                <td key={c}>{c === "updated_at" ? formatDate(locale, account.updated_at) : renderAccountCell(account, c, role)}</td>
+                <td key={c}>
+                  {c === "updated_at"
+                    ? formatDate(locale, account.updated_at)
+                    : renderAccountCell(account, c, role, permissionFields)}
+                </td>
               ))}
             </tr>
           ))}
@@ -311,7 +412,7 @@ function AccountsPage({ api, locale, drill }: { api: ApiClient; locale: Locale; 
           locale={locale}
           onClose={() => setSelected(null)}
           onSaved={(updated) => {
-            setSelected(sanitizeAccount(updated, role));
+            setSelected(sanitizeAccount(updated, role, permissionFields));
             load(search);
           }}
         />
@@ -480,6 +581,12 @@ function AccountDetail({
   const [industry, setIndustry] = useState(account.industry ?? "");
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
+  // Baseline snapshot: only submit fields the user actually edited, so server-masked values are never written back.
+  const initialRef = useRef({
+    name: account.name,
+    phone: account.phone ?? "",
+    industry: account.industry ?? "",
+  });
   const load = useCallback(() => {
     api.listAttachments("account", account.id).then(setAttachments).catch((e) => setError(String(e)));
   }, [api, account.id]);
@@ -488,11 +595,18 @@ function AccountDetail({
     setError("");
     setSaving(true);
     try {
-      const updated = await api.updateAccount(
-        account.id,
-        { name, phone: phone || null, industry: industry || null },
-        account.row_version,
-      );
+      const patch: Record<string, unknown> = {};
+      if (name !== initialRef.current.name) patch.name = name;
+      if (phone !== initialRef.current.phone) patch.phone = phone.trim() === "" ? null : phone;
+      if (industry !== initialRef.current.industry) {
+        patch.industry = industry.trim() === "" ? null : industry;
+      }
+      if (Object.keys(patch).length === 0) {
+        setSaving(false);
+        return;
+      }
+      const updated = await api.updateAccount(account.id, patch, account.row_version);
+      initialRef.current = { name, phone, industry };
       onSaved?.(updated);
     } catch (e) {
       setError(e instanceof ApiError ? e.message : String(e));

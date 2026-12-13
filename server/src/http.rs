@@ -227,6 +227,8 @@ async fn me(State(state): State<ServerState>, headers: HeaderMap) -> ApiResult<J
     if let Some(obj) = body.as_object_mut() {
         obj.insert("permissions_epoch".into(), json!(epoch));
         obj.insert("identity_epoch".into(), json!(epoch));
+        // S9.A5：统一权限快照。Web/桌面读同一份，不各自硬编码角色掩码口径。
+        obj.insert("permissions".into(), rules::permissions_block(&ctx.actor));
     }
     Ok(Json(body))
 }

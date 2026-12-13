@@ -1,5 +1,6 @@
 use crate::foundation::{AppError, Id, Result};
 use crate::models::*;
+use serde::Serialize;
 use serde_json::{json, Map, Value};
 
 // ---------------------------------------------------------------------------
@@ -151,43 +152,64 @@ pub fn mask_entity_json(
 
     match entity {
         "account" => {
-            if !can_view_field(actor, Field::AccountInternalNote) {
+            if local_field_mode(
+                actor,
+                "account",
+                Field::AccountInternalNote,
+                is_owner,
+                in_scope,
+            ) == FieldMode::Hidden
+            {
                 obj.remove("internal_note");
                 hidden.push("internal_note".into());
             }
             if let Some(tax) = obj.get("tax_no").and_then(|v| v.as_str()) {
-                if actor.role == RoleCode::Viewer {
-                    obj.insert("tax_no".into(), json!("********"));
-                    masked.push("tax_no".into());
-                } else if actor.role == RoleCode::Rep {
-                    obj.insert("tax_no".into(), json!(mask_tail4(tax)));
-                    masked.push("tax_no".into());
+                match local_field_mode(actor, "account", Field::AccountTaxNo, is_owner, in_scope) {
+                    FieldMode::Masked => {
+                        obj.insert("tax_no".into(), json!("********"));
+                        masked.push("tax_no".into());
+                    }
+                    FieldMode::Tail4 => {
+                        obj.insert("tax_no".into(), json!(mask_tail4(tax)));
+                        masked.push("tax_no".into());
+                    }
+                    _ => {}
                 }
             }
         }
         "contact" => {
             if let Some(mobile) = obj.get("mobile").and_then(|v| v.as_str()) {
-                if actor.role == RoleCode::Viewer
-                    || (actor.role == RoleCode::Rep && !(is_owner && in_scope))
-                {
-                    obj.insert("mobile".into(), json!(mask_tail4(mobile)));
-                    masked.push("mobile".into());
+                match local_field_mode(actor, "contact", Field::ContactMobile, is_owner, in_scope) {
+                    FieldMode::Tail4 => {
+                        obj.insert("mobile".into(), json!(mask_tail4(mobile)));
+                        masked.push("mobile".into());
+                    }
+                    FieldMode::Masked => {
+                        obj.insert("mobile".into(), json!("********"));
+                        masked.push("mobile".into());
+                    }
+                    _ => {}
                 }
             }
         }
         "opportunity" => {
-            if !can_view_field(actor, Field::OpportunityAmount) {
-                obj.remove("amount_cents");
-                obj.remove("currency");
-                hidden.push("amount".into());
-            } else if actor.role == RoleCode::Rep && !is_owner {
+            if local_field_mode(
+                actor,
+                "opportunity",
+                Field::OpportunityAmount,
+                is_owner,
+                in_scope,
+            ) == FieldMode::Hidden
+            {
                 obj.remove("amount_cents");
                 obj.remove("currency");
                 hidden.push("amount".into());
             }
         }
         "contract" => {
-            if !can_view_field(actor, Field::ContractAmount) {
+            if local_field_mode(actor, "contract", Field::ContractAmount, is_owner, in_scope)
+                == FieldMode::Hidden
+            {
                 obj.remove("amount_cents");
                 obj.remove("currency");
                 hidden.push("amount".into());
@@ -221,6 +243,207 @@ pub fn hidden_write_fields(entity: &str, actor: &Actor, owner_id: &Id) -> &'stat
         }
         _ => &[],
     }
+}
+
+// ---------------------------------------------------------------------------
+// S9.A5 权限快照与本地预判
+//
+// `/auth/me`、桌面能力位与 Web 提示共用这一份口径；server 仍是最终裁决。
+// 只复用既有规则，不改变 §3.5 实测的掩码语义。
+// ---------------------------------------------------------------------------
+
+/// 角色 × 模块矩阵的模块顺序（指纹覆盖全部 12 模块）。
+const PERMISSION_MODULES: [&str; 12] = [
+    "M1", "M2", "M3", "M4", "M5", "M6", "M7", "M8", "M9", "M10", "M11", "M12",
+];
+/// 角色 × 模块矩阵的操作顺序（与 `role_can` 的入参一致）。
+const PERMISSION_OPS: [char; 7] = ['C', 'R', 'U', 'D', 'X', 'B', 'F'];
+
+/// 字段读口径判定结果；与 `mask_entity_json` 一一对应，不新增语义。
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum FieldMode {
+    /// 返回完整值。
+    Full,
+    /// 尾 4 位（`********1234`）。
+    Tail4,
+    /// 全掩码（`********`）。
+    Masked,
+    /// 不返回该字段（本地也不缓存）。
+    Hidden,
+}
+
+impl FieldMode {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            FieldMode::Full => "full",
+            FieldMode::Tail4 => "tail4",
+            FieldMode::Masked => "masked",
+            FieldMode::Hidden => "hidden",
+        }
+    }
+}
+
+/// 角色模块矩阵的稳定指纹。角色能力变则哈希变，客户端据此判断快照是否过期。
+pub fn modules_fingerprint(role: RoleCode) -> String {
+    let mut modules = Map::new();
+    for module in PERMISSION_MODULES {
+        let ops: String = PERMISSION_OPS
+            .iter()
+            .filter(|op| role_can(role, module, **op))
+            .collect();
+        modules.insert(module.to_string(), json!(ops));
+    }
+    crate::foundation::sha256_hex(
+        crate::foundation::canonical_json(&Value::Object(modules)).as_bytes(),
+    )
+}
+
+/// 本地判定函数：与 server `mask_entity_json` 用同一张规则表。
+///
+/// - `is_owner`：记录的 `owner_id == actor.user_id`；
+/// - `in_scope`：`scope_allows` 的结果；
+/// - 合同金额对 rep/viewer 一律隐藏（即使本人负责），与 server 口径一致。
+pub fn local_field_mode(
+    actor: &Actor,
+    entity: &str,
+    field: Field,
+    is_owner: bool,
+    in_scope: bool,
+) -> FieldMode {
+    match (entity, field) {
+        ("account", Field::AccountTaxNo) => match actor.role {
+            RoleCode::Viewer => FieldMode::Masked,
+            RoleCode::Rep => FieldMode::Tail4,
+            _ => FieldMode::Full,
+        },
+        ("contact", Field::ContactMobile) => {
+            if actor.role == RoleCode::Viewer
+                || (actor.role == RoleCode::Rep && !(is_owner && in_scope))
+            {
+                FieldMode::Tail4
+            } else {
+                FieldMode::Full
+            }
+        }
+        ("opportunity", Field::OpportunityAmount) => {
+            if actor.role == RoleCode::Viewer || (actor.role == RoleCode::Rep && !is_owner) {
+                FieldMode::Hidden
+            } else {
+                FieldMode::Full
+            }
+        }
+        ("contract", Field::ContractAmount) => {
+            if matches!(actor.role, RoleCode::Rep | RoleCode::Viewer) {
+                FieldMode::Hidden
+            } else {
+                FieldMode::Full
+            }
+        }
+        (_, Field::AccountInternalNote) | (_, Field::InternalAttachment) => {
+            if matches!(actor.role, RoleCode::Rep | RoleCode::Viewer) {
+                FieldMode::Hidden
+            } else {
+                FieldMode::Full
+            }
+        }
+        _ => FieldMode::Full,
+    }
+}
+
+/// `/auth/me.permissions.fields`：按角色给出基线能力位（不含记录级 owner 例外）。
+///
+/// 取值：
+/// - `full` / `tail4` / `masked` / `hidden`；
+/// - `owner_full_otherwise_tail4`：本人负责且在 scope 内时全码，否则尾 4 位；
+/// - `owner_full_otherwise_hidden`：本人负责时全码，否则不返回。
+/// 记录级 owner 例外由 `local_field_mode` 结合 `is_owner/in_scope` 判定。
+pub fn field_permissions(actor: &Actor) -> Value {
+    let tax_no = match actor.role {
+        RoleCode::Viewer => "masked",
+        RoleCode::Rep => "tail4",
+        _ => "full",
+    };
+    let mobile = match actor.role {
+        RoleCode::Viewer => "tail4",
+        RoleCode::Rep => "owner_full_otherwise_tail4",
+        _ => "full",
+    };
+    let amount = match actor.role {
+        RoleCode::Viewer => "hidden",
+        RoleCode::Rep => "owner_full_otherwise_hidden",
+        _ => "full",
+    };
+    let restricted = matches!(actor.role, RoleCode::Rep | RoleCode::Viewer);
+    json!({
+        "tax_no": tax_no,
+        "mobile": mobile,
+        "amount": amount,
+        "internal_note": if restricted { "hidden" } else { "full" },
+        "internal_attachment": if restricted { "hidden" } else { "full" },
+    })
+}
+
+/// `/auth/me.permissions`：模块矩阵指纹 + 字段能力位。
+pub fn permissions_block(actor: &Actor) -> Value {
+    json!({
+        "modules_hash": modules_fingerprint(actor.role),
+        "fields": field_permissions(actor),
+    })
+}
+
+/// `/auth/me` 的统一权限快照。两个 epoch 同值（A3 的 max(permission, identity:global)）。
+#[derive(Clone, Debug, Serialize)]
+pub struct PermissionSnapshot {
+    pub role: String,
+    pub scope: String,
+    pub permissions_epoch: i64,
+    pub identity_epoch: i64,
+    pub permissions: Value,
+}
+
+pub fn permission_snapshot(actor: &Actor, epoch: i64) -> PermissionSnapshot {
+    PermissionSnapshot {
+        role: actor.role.as_str().to_string(),
+        scope: actor.scope.as_str().to_string(),
+        permissions_epoch: epoch,
+        identity_epoch: epoch,
+        permissions: permissions_block(actor),
+    }
+}
+
+/// 离线写前的本地预判：角色模块权限 + 数据范围。
+///
+/// 预判拒绝时调用方只提示、不入队；server 仍会重新裁决。
+pub fn precheck_write(
+    actor: &Actor,
+    module: &str,
+    op: char,
+    owner_id: &Id,
+    record_team_path: &str,
+) -> Result<()> {
+    if !role_can(actor.role, module, op) {
+        return Err(AppError::denied(format!(
+            "角色 {} 无 {} 模块 {} 权限",
+            actor.role.as_str(),
+            module,
+            op
+        )));
+    }
+    if !scope_allows(actor, owner_id, record_team_path) {
+        return Err(AppError::denied("记录不在当前用户数据范围内"));
+    }
+    Ok(())
+}
+
+/// 布尔形式的本地预判，供 UI 直接控制按钮可用性。
+pub fn precheck_allows(
+    actor: &Actor,
+    module: &str,
+    op: char,
+    owner_id: &Id,
+    record_team_path: &str,
+) -> bool {
+    precheck_write(actor, module, op, owner_id, record_team_path).is_ok()
 }
 
 // ---------------------------------------------------------------------------

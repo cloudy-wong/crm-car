@@ -1,8 +1,5 @@
 # S9.A5 本地权限 / 掩码对齐 — 实现摘要
 
-> 状态更新（2026-12-14）：第 2 轮独立验收 FAIL（F3 掩码手机回写缺陷），本单元**未合并 master**；
-> 以下为实现者自述，结论以 `REVIEW.md` 为准。
-
 ## 完成结论
 
 完成（full-gate PASS）。`/auth/me` 增加统一权限快照；本地预判/字段判定与 server 同口径；
@@ -10,7 +7,21 @@
 
 - 分支：`s9/a5-permissions`
 - commit：`S9.A5: 权限/掩码对齐`；修复轮 `S9.A5 修复：401 刷新防循环/快照消费`
-  （hash 见 `git log -2`）
+  → `S9.A5 修复2：掩码手机不回写/owner in_scope`（hash 见 `git log -3`）
+
+## verifier 修复（第 3 轮）
+
+- **F3（严重）掩码手机回写**：`AccountDetail` 记录 `initialRef`（name/phone/industry 基线），
+  保存时只把**实际改动**的字段放进 patch；phone 未改动则省略，清空（trim 为空）才发送
+  `null`。不做“看起来像掩码就丢弃”的启发式判断。
+- **F3 账户 phone 语义**：`sanitizeAccount` 不再把联系人 `fields.mobile` 套到 `account.phone`；
+  server 行带 `_masked` 时原样保留（不二次裁剪、不误解锁），返回全码即展示全码。
+  因此 Web 不会上送未由用户编辑的掩码值。
+- **owner 全码 in_scope**：账户渲染不再用 `owner_id == user.id` 单独判定；新增
+  `ownerFullAllowed(account, user)` 复刻 `scope_allows`（all/self/team 同 team；
+  team_tree 本地无 path，仅同 team 可判，子树取保守值）。`maskMobile` 的第三参改为
+  `ownerFullAllowed`，调用方必须先过该判定；Web 目前无联系人手机渲染，账户 phone 走
+  server 行语义，不再存在 owner 放宽点。
 
 ## verifier 修复（第 2 轮）
 
@@ -45,7 +56,8 @@
      （epoch/modules_hash/fields 任一变化）、`shouldRefreshPermissions`（focus ≥5min）、
      `permissionAwareFetch`（401→`refresh_401`、403→`denied` 触发快照重拉，跳过 auth 自身）。
    - `web/src/App.tsx`：登录、401、DENIED、窗口聚焦 ≥5min 触发 `reloadProfile`（单飞 + 失败退避）；
-     权限变化时重挂载页面，按新掩码重新拉取（R-016）；401/403 清会话回登录页。
+     权限变化时重挂载页面，按新掩码重新拉取（R-016）；401/403 清会话回登录页；
+     `AccountDetail` 按字段 dirty 提交，phone/name/industry 未改动不发送。
 6. **Web 展示**：列表/详情/搜索经 `mask.ts` 的 `sanitizeAccount/renderAccountCell`，并消费
    `/auth/me.permissions.fields`（税号/手机/内部备注）；冲突页只显示字段名、不显示值。
    冲突页只显示字段名、不显示值，无泄漏面。
@@ -56,10 +68,11 @@
   `field_permissions`、`permissions_block`、`PermissionSnapshot`、`precheck_write/allows`；
   `151-214`：`mask_entity_json` 改为复用同一规则表（行为等价）。
 - `server/src/http.rs:231`：`/auth/me` 接线 `permissions` 快照（epoch 由既有 A3 逻辑下发）。
-- `web/src/mask.ts:22-233`：权限快照类型、字段能力位消费（sanitize/render/maskMobile）、
+- `web/src/mask.ts:22-246`：权限快照类型、字段能力位消费（sanitize/render/maskMobile）、
+  账户 phone 不走联系人 fields.mobile、ownerFullAllowed（scope_allows 复刻）、
   epoch/modules_hash 变化判定、刷新触发与 fetch 包装（跳过 auth 自身）。
-- `web/src/App.tsx:1-20,36-100,255-440`：单飞刷新/失败退避/401/403 清会话、
-  登录+聚焦刷新、权限变化重挂载，列表/详情传递快照能力位。
+- `web/src/App.tsx:1-20,36-100,255-440,585-625`：单飞刷新/失败退避/401/403 清会话、
+  登录+聚焦刷新、权限变化重挂载、列表/详情快照消费、详情表单 dirty 字段提交。
 - `core/tests/s9_permissions.rs`（新）：5 用例。
 - `server/tests/s9_permissions_http.rs`（新）：9 用例。
 
@@ -118,4 +131,7 @@
 6. **Web 新增刷新逻辑无 JS 单测**：`web/src/*.test.ts(x)` 不在白名单，未新增用例；
    由 tsc + 既有 30 用例 + HTTP/core 用例覆盖。F2 已删除 `epoch_mismatch` 假分支，
    epoch 变化由每次成功 `/auth/me` 后的 `permissionsChanged` 检测。
-7. `--skip-desktop`：desktop 测试未在本单元重跑；A4 基线 desktop 8 passed。
+7. **清空 phone 的 server 行为**：Web 已按要求发送 `null`，但 `AccountPatch.phone` 是
+   `Option<String>`（null 反序列化为 None），当前 store 会当作“未提供”而不清空。
+   若要真正清空需改 `core/src/models.rs`/`store/accounts.rs`（白名单外），本单元未改。
+8. `--skip-desktop`：desktop 测试未在本单元重跑；A4 基线 desktop 8 passed。

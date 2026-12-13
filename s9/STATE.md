@@ -5,7 +5,7 @@
 > 当前单元：**S9.A6（归属/转交/离线拒绝）已排期**（一次性新会话）；A2→A6 链最后一单元，A6 PASS 后停链等用户确认 B1。
 > 下一步：等待 A6 会话按 `prompts/units/a6.md` + `chain-a2-a6.md` 启动；A6 完成后置 `enabled=0, next=S9.B1`。
 > 链状态：`s9/queue/CHAIN` = `enabled=1, next=S9.A6`；A6 锁已创建。
-> A6 一次性 schedule：见 §4 会话日志（本会话创建，target=new）。
+> A6 一次性 schedule：`schedule-a93cc6d2-9d02-4571-85e9-b32861c1851b`，`2026-12-13T17:22:00Z`（01:22:00 +08），target=new。
 
 ## 1. 已确认决策
 

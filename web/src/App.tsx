@@ -386,14 +386,7 @@ function AccountsPage({ api, locale, drill }: { api: ApiClient; locale: Locale; 
             <tr
               key={account.id}
               onClick={() =>
-                setSelected(
-                  sanitizeAccount(
-                    account,
-                    role,
-                    permissionFields,
-                    account.owner_id === api.user?.id,
-                  ),
-                )
+                setSelected(sanitizeAccount(account, role, permissionFields))
               }
             >
               <td onClick={(e) => e.stopPropagation()}>
@@ -403,13 +396,7 @@ function AccountsPage({ api, locale, drill }: { api: ApiClient; locale: Locale; 
                 <td key={c}>
                   {c === "updated_at"
                     ? formatDate(locale, account.updated_at)
-                    : renderAccountCell(
-                        account,
-                        c,
-                        role,
-                        permissionFields,
-                        account.owner_id === api.user?.id,
-                      )}
+                    : renderAccountCell(account, c, role, permissionFields)}
                 </td>
               ))}
             </tr>
@@ -425,14 +412,7 @@ function AccountsPage({ api, locale, drill }: { api: ApiClient; locale: Locale; 
           locale={locale}
           onClose={() => setSelected(null)}
           onSaved={(updated) => {
-            setSelected(
-              sanitizeAccount(
-                updated,
-                role,
-                permissionFields,
-                updated.owner_id === api.user?.id,
-              ),
-            );
+            setSelected(sanitizeAccount(updated, role, permissionFields));
             load(search);
           }}
         />
@@ -601,6 +581,12 @@ function AccountDetail({
   const [industry, setIndustry] = useState(account.industry ?? "");
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
+  // Baseline snapshot: only submit fields the user actually edited, so server-masked values are never written back.
+  const initialRef = useRef({
+    name: account.name,
+    phone: account.phone ?? "",
+    industry: account.industry ?? "",
+  });
   const load = useCallback(() => {
     api.listAttachments("account", account.id).then(setAttachments).catch((e) => setError(String(e)));
   }, [api, account.id]);
@@ -609,11 +595,18 @@ function AccountDetail({
     setError("");
     setSaving(true);
     try {
-      const updated = await api.updateAccount(
-        account.id,
-        { name, phone: phone || null, industry: industry || null },
-        account.row_version,
-      );
+      const patch: Record<string, unknown> = {};
+      if (name !== initialRef.current.name) patch.name = name;
+      if (phone !== initialRef.current.phone) patch.phone = phone.trim() === "" ? null : phone;
+      if (industry !== initialRef.current.industry) {
+        patch.industry = industry.trim() === "" ? null : industry;
+      }
+      if (Object.keys(patch).length === 0) {
+        setSaving(false);
+        return;
+      }
+      const updated = await api.updateAccount(account.id, patch, account.row_version);
+      initialRef.current = { name, phone, industry };
       onSaved?.(updated);
     } catch (e) {
       setError(e instanceof ApiError ? e.message : String(e));

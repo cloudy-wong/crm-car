@@ -15,10 +15,6 @@ export function maskTail4(raw: string | undefined): string {
   return `********${chars.slice(-4).join("")}`;
 }
 
-/**
- * 前端防御性裁剪：服务端已经裁剪过，这里只处理"服务端误发"与本地缓存旧权限。
- * 任何情况下都不把内部备注渲染给 rep/viewer。
- */
 export type PermissionFields = Record<string, PermissionFieldMode>;
 
 /**
@@ -30,7 +26,6 @@ export function sanitizeAccount(
   account: Account,
   role: User["role"],
   fields?: PermissionFields | null,
-  isOwner = false,
 ): Account {
   const out: Account = { ...account };
   if (isFieldHidden("internal_note", role, fields)) {
@@ -50,24 +45,43 @@ export function sanitizeAccount(
       else if (role === "rep" && !out._masked?.includes("tax_no")) out.tax_no = maskTail4(out.tax_no);
     }
   }
-  if (typeof out.phone === "string") {
-    const trimmedPhone = applyMaskMode(out.phone, fields?.mobile, role, isOwner);
-    if (trimmedPhone === undefined) delete out.phone;
-    else out.phone = trimmedPhone;
-  }
+  // account.phone 是客户字段，不是联系人 mobile：不得套用 `fields.mobile`。
+  // server 行带 `_masked` 时保持其值不变（不二次裁剪、不误解锁）；否则原样展示。
+  // 详情表单保存时只提交用户实际改动的字段（见 AccountDetail），避免把掩码写回。
   return out;
 }
 
 export function maskMobile(
   mobile: string | undefined,
   role: User["role"],
-  isOwner: boolean,
+  ownerFullAllowed: boolean,
   fields?: PermissionFields | null,
 ): string {
   if (!mobile) return "";
-  const masked = applyMaskMode(mobile, fields?.mobile, role, isOwner);
+  const masked = applyMaskMode(mobile, fields?.mobile, role, ownerFullAllowed);
   if (masked === undefined) return "********";
   return masked;
+}
+
+/**
+ * owner_full* 判定：必须是本人负责 **且** 记录在 scope 内（复刻 server `scope_allows`）。
+ * team_tree 本地没有团队 path，只能确认同 team；子树记录按保守值处理（不放宽）。
+ */
+export function ownerFullAllowed(
+  account: Pick<Account, "owner_id" | "team_id">,
+  user: Pick<User, "id" | "scope" | "team_id"> | null | undefined,
+): boolean {
+  if (!user || account.owner_id !== user.id) return false;
+  switch (user.scope) {
+    case "all":
+    case "self":
+      return true;
+    case "team":
+    case "team_tree":
+      return account.team_id === user.team_id;
+    default:
+      return false;
+  }
 }
 
 function isFieldHidden(field: string, role: User["role"], fields?: PermissionFields | null): boolean {
@@ -84,18 +98,18 @@ function applyMaskMode(
   raw: string,
   mode: PermissionFieldMode | undefined,
   role: User["role"],
-  isOwner: boolean,
+  ownerFullAllowed: boolean,
 ): string | undefined {
   if (mode === "hidden") return undefined;
   if (mode === "masked") return "********";
   if (mode === "tail4") return maskTail4(raw);
   if (mode === "full") return raw;
-  if (mode === "owner_full_otherwise_tail4") return isOwner ? raw : maskTail4(raw);
-  if (mode === "owner_full_otherwise_hidden") return isOwner ? raw : undefined;
+  if (mode === "owner_full_otherwise_tail4") return ownerFullAllowed ? raw : maskTail4(raw);
+  if (mode === "owner_full_otherwise_hidden") return ownerFullAllowed ? raw : undefined;
 
   // 无快照：既有角色默认值（viewer 手机为全掩码，历史口径）。
   if (role === "viewer") return "********";
-  if (role === "rep" && !isOwner) return maskTail4(raw);
+  if (role === "rep" && !ownerFullAllowed) return maskTail4(raw);
   return raw;
 }
 
@@ -109,10 +123,9 @@ export function renderAccountCell(
   column: string,
   role: User["role"],
   fields?: PermissionFields | null,
-  isOwner = false,
 ): string {
   if (column === "internal_note" && isFieldHidden("internal_note", role, fields)) return "";
-  const safe = sanitizeAccount(account, role, fields, isOwner);
+  const safe = sanitizeAccount(account, role, fields);
   const value = safe[column];
   if (value === undefined || value === null) return "";
   if (typeof value === "object") return JSON.stringify(value);

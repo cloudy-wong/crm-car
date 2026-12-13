@@ -1,10 +1,10 @@
 # S9 状态（唯一进度源）
 
-> 最后更新：2026-12-13（S9.A2 已排期；用户授权 A2→A6 自动链；基线 tag `s9.a1`）
-> 基线：tag `s9.a1` / `ab0f8b0`；0A/0B/0C 设计 + A1 代码已收口。
-> 当前单元：**S9.A2（用户管理 UI）已排期**；A2→A6 链内每单元 PASS 后自动排下一单元，A6 后停，B1 等用户确认。
-> 下一步：等待 A2 会话按 `a2.md` + `chain-a2-a6.md` 启动；之后 A3→A4→A5→A6 由链自动推进。
-> 链状态：`s9/queue/CHAIN` = `enabled=1, next=S9.A2`；A6 PASS 后置 `enabled=0, next=S9.B1`。
+> 最后更新：2026-12-13（S9.A2 完成并合并；A3 已排期；链 `enabled=1,next=S9.A3`）
+> 基线：tag `s9.a2` / `92d9dca`；0A/0B/0C 设计 + A1/A2 代码已收口。
+> 当前单元：**S9.A3（身份同步）已排期**；A2→A6 链内每单元 PASS 后自动排下一单元，A6 后停，B1 等用户确认。
+> 下一步：等待 A3 会话按 `a3.md` + `chain-a2-a6.md` 启动；之后 A4→A5→A6 由链自动推进。
+> 链状态：`s9/queue/CHAIN` = `enabled=1, next=S9.A3`；A6 PASS 后置 `enabled=0, next=S9.B1`。
 
 ## 1. 已确认决策
 
@@ -28,8 +28,8 @@
 | 0B 附件同步设计 | 完成 | `design/attachments.md`（382 行，矩阵 53=25 正/28 反）、`evidence/0b/{SUMMARY,REVIEW,CONTEXT}.md`；评审 3 轮 PASS；tag `s9.0b` |
 | 0C 容灾设计 | 完成 | `design/dr.md`（356 行，矩阵 50=20 正/30 反）、`evidence/0c/{SUMMARY,REVIEW,REVIEW-round2,REVIEW-round2-delta,CONTEXT}.md`；评审 2 轮 FAIL→PASS + 收口润色；tag `s9.0c` |
 | A1 用户管理 API | 完成 | 21 用例；full-gate PASS；verifier 2 轮 PASS；`evidence/a1/`；tag `s9.a1` |
-| A2 用户管理 UI | 已排期 | 依赖 A1；一次性 schedule target=new；启动读 `prompts/units/a2.md`；A2 后停 |
-| A3 身份同步 | 未开始 | 依赖 0A/A1；A2-A6 链内 |
+| A2 用户管理 UI | 完成 | `web/src/AdminUsers.tsx` 等 6 文件；10 个 A2 用例（web 30/0）；full-gate PASS；verifier PASS；tag `s9.a2`；证据 `evidence/a2/` |
+| A3 身份同步 | 已排期 | 依赖 0A/A1；一次性 schedule target=new；启动读 `prompts/units/a3.md`；A3 后停 |
 | A4 桌面 profile | 未开始 | 依赖 A3；A2-A6 链内 |
 | A5 权限/掩码对齐 | 未开始 | 依赖 A4；A2-A6 链内 |
 | A6 归属/转交/离线拒绝 | 未开始 | 依赖 A5；A2-A6 链内 |
@@ -59,6 +59,9 @@
 | S9.A1 定向测试 | 21 passed / 0 failed（`cargo test -p crm-server --test s9_user_admin`） |
 | S9.A1 全量门禁 | `bash s9/scripts/full-gate.sh a1 --skip-desktop` PASS：workspace 216、web 20、static 14 ok、verify hard=0 |
 | S9.A1 评审 | PASS（2 轮：FAIL 1 严重旁路 → 修复 → PASS；见 `evidence/a1/REVIEW.md`） |
+| S9.A2 定向测试 | `pnpm --dir web test` 30 passed / 0 failed（其中 A2 10 个用例，见 `web/src/s9_user_admin.test.tsx`） |
+| S9.A2 全量门禁 | `bash s9/scripts/full-gate.sh a2 --skip-desktop` PASS：workspace 216、web 30、tsc 0、static ok=true、verify hard=[] warnings=[] |
+| S9.A2 评审 | PASS（1 轮；5 条非阻塞 finding 记录在 `evidence/a2/REVIEW.md`） |
 
 ## 4. 会话日志
 
@@ -73,6 +76,7 @@
 | 2026-12-13 | S9.A1 用户管理 API | 完成（21 用例，verifier 2 轮 PASS，tag `s9.a1`） | 等待用户确认 A2；确认后读 `s9/prompts/units/a2.md`，开分支 `s9/a2-user-admin-ui` |
 | 2026-12-13 | S9.A2 排期 | 已调度（一次性新会话） | 读 `s9/prompts/units/a2.md`；只做 A2；不要调度 A3 |
 | 2026-12-13 | A2→A6 链编排 | 用户授权自动链；已建 `chain-a2-a6.md` + A3/A4/A5/A6 单元包 | A2 会话按链规则排 A3；A6 后停 |
+| 2026-12-13 | S9.A2 用户管理 UI | 完成（web 30/0；full-gate PASS；verifier 1 轮 PASS；tag `s9.a2`） | 等待 A3 会话；启动读 `s9/prompts/units/a3.md`，开分支 `s9/a3-identity-sync` |
 
 ## 5. 已知小尾巴
 
@@ -86,6 +90,7 @@
 - B4 拆分按 `design/dr.md` §9：B4a 基础/后端/密钥/测试环境，B4b 恢复/监控/演练，B4c WAL 增量（待定）；附件容灾仍依赖 B2。
 - A1 幂等 `sync_applied.result_json` 明文保留临时密码 24h（design §3.1 重放契约）；S9.12 安全复核时再决定是否改为一次性令牌。
 - A1 已知小尾巴：`revoke-all` 审计 entity_type=session 但 entity_id 用 user_id；自降权只靠 last-admin 兜底；缺“禁用即吊销 session+device / 团队移动子树 path / down 4→3 / 设备重注册撞主键”测试。均记录在 `evidence/a1/REVIEW.md`。
+- A2 已知小尾巴：last-admin 统计依赖 `listUsers(status=active,limit=200)`，>200 时偏保守禁用且次级请求失败整页不渲染；编辑弹窗角色下拉可绕过行内 last-admin 禁用（server 409 兜底）；列表设备数为逐行 `getUser` 的 N+1；审计弹层只取最新 50 条再客户端过滤；团队 CRUD 面板未做。见 `evidence/a2/REVIEW.md`。
 
 ## 6. 开工前检查
 
@@ -94,4 +99,4 @@
 - 不在 `crm-car-design/` 下读写。
 - 代码单元从当前 master 开分支 `s9/<unit>`；不直接改 master。
 - 设计单元（0A/0B/0C）只改 `s9/` 文档，可直接在 master 提交。
-- 链状态在 `s9/queue/CHAIN`（git 忽略）：`enabled=1, next=S9.A2`（一次性新会话）；A2–A5 每单元 PASS 后自动置下一单元；A6 完成后置 `enabled=0, next=S9.B1`，等待用户确认。
+- 链状态在 `s9/queue/CHAIN`（git 忽略）：`enabled=1, next=S9.A3`（一次性新会话）；A3–A5 每单元 PASS 后自动置下一单元；A6 完成后置 `enabled=0, next=S9.B1`，等待用户确认。

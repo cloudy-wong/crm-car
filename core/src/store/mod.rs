@@ -270,6 +270,331 @@ pub fn write<T>(
     Ok(value)
 }
 
+// ---------------------------------------------------------------------------
+// S9.A6 归属转交（唯一可写 owner_id/team_id 的普通业务写入助手）
+// ---------------------------------------------------------------------------
+
+/// 转交入参：`team_id` 可选；`base_row_version` 用于乐观锁（不匹配进 conflict 表）。
+#[derive(Clone, Debug)]
+pub struct OwnerTransfer {
+    pub owner_id: Id,
+    pub team_id: Option<Id>,
+    pub reason: Option<String>,
+    pub base_row_version: Option<i64>,
+}
+
+fn owner_entity_table(entity: &str) -> Result<(&'static str, &'static str, bool)> {
+    Ok(match entity {
+        "account" => ("account", "M1", true),
+        "opportunity" => ("opportunity", "M3", true),
+        "task" => ("task", "M5", false),
+        other => {
+            return Err(AppError::validation(format!(
+                "该实体不支持归属转交：{other}"
+            )))
+        }
+    })
+}
+
+/// 转交当前记录的归属范围（用于 M7 scope 预判；contract 继承客户范围）。
+fn owner_scope_of(conn: &rusqlite::Connection, entity: &str, row: &Value) -> Result<(Id, String)> {
+    if entity == "contract" {
+        let account_id = row.get("account_id").and_then(|v| v.as_str()).unwrap_or("");
+        let (owner, team): (String, String) = conn.query_row(
+            "SELECT owner_id, team_id FROM account WHERE id=?1",
+            [account_id],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )?;
+        return Ok((
+            Id::from_str_checked(&owner)?,
+            team_path(conn, &Id::from_str_checked(&team)?)?,
+        ));
+    }
+    let owner = Id::from_str_checked(row.get("owner_id").and_then(|v| v.as_str()).unwrap_or(""))?;
+    let team = match row.get("team_id").and_then(|v| v.as_str()) {
+        Some(team) => Id::from_str_checked(team)?,
+        None => load_user(conn, &owner)?.team_id,
+    };
+    Ok((owner, team_path(conn, &team)?))
+}
+
+fn insert_owner_conflict(
+    conn: &rusqlite::Connection,
+    entity: &str,
+    entity_id: &Id,
+    server_rv: i64,
+    client_rv: i64,
+    server_fields: &Value,
+    owner_id: &Id,
+    team_id: Option<&Id>,
+    reason: Option<&str>,
+    now: &str,
+) -> Result<Id> {
+    let id = Id::new();
+    let mut client = json!({
+        "owner_id": owner_id.as_str(),
+        "base_row_version": client_rv,
+    });
+    if let Some(team) = team_id {
+        client["team_id"] = json!(team.as_str());
+    }
+    if let Some(reason) = reason {
+        client["reason"] = json!(reason);
+    }
+    conn.execute(
+        "INSERT INTO conflict (id, entity, entity_id, server_row_version, client_row_version, client_change_id, server_fields, client_fields, conflict_fields, status, created_at)
+         VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,'open',?10)",
+        params![
+            id.as_str(),
+            entity,
+            entity_id.as_str(),
+            server_rv,
+            client_rv,
+            Id::new().as_str(),
+            canonical_json(server_fields),
+            canonical_json(&client),
+            serde_json::to_string(&["owner_id", "team_id"])?,
+            now,
+        ],
+    )?;
+    Ok(id)
+}
+
+/// 受控转交：只允许 admin/director/manager 在 scope 内修改 owner/team，
+/// 目标必须 active；`base_row_version` 不匹配时写 conflict 表并返回 409。
+pub fn transfer_owner(
+    db: &mut Db,
+    actor: &Actor,
+    now: &str,
+    entity: &str,
+    entity_id: &Id,
+    input: OwnerTransfer,
+) -> Result<Value> {
+    // 合同表没有 owner_id；合同的归属完全继承客户。`/contracts/:id/owner`
+    // 等价于转交该合同所属客户（审计落在 account），返回合同最新快照。
+    if entity == "contract" {
+        let current = row_to_json(db.conn(), "contract", entity_id.as_str())?
+            .ok_or_else(|| AppError::not_found("合同不存在"))?;
+        let contract_rv = current
+            .get("row_version")
+            .and_then(|v| v.as_i64())
+            .unwrap_or(1);
+        let base = input.base_row_version.unwrap_or(0);
+        if input.base_row_version.is_none() || base != contract_rv {
+            insert_owner_conflict(
+                db.conn(),
+                "contract",
+                entity_id,
+                contract_rv,
+                base,
+                &current,
+                &input.owner_id,
+                None,
+                input.reason.as_deref(),
+                now,
+            )?;
+            return Err(
+                AppError::conflict("归属已被他人修改，需冲突裁决（BR-07）").with_details(json!({
+                    "reason": "CONFLICT",
+                    "conflict_fields": ["owner_id", "team_id"],
+                    "server_row_version": contract_rv,
+                    "client_row_version": base,
+                    "missing_base_row_version": input.base_row_version.is_none(),
+                })),
+            );
+        }
+        let account_id = Id::from_str_checked(
+            current
+                .get("account_id")
+                .and_then(|v| v.as_str())
+                .unwrap_or(""),
+        )?;
+        // 合同无 owner 列，归属继承客户；父客户按它自己的当前版本做乐观锁，
+        // 避免合同版本匹配但父客户已被并发修改时静默覆盖。
+        let parent_rv: i64 = db.conn().query_row(
+            "SELECT row_version FROM account WHERE id=?1",
+            [account_id.as_str()],
+            |r| r.get(0),
+        )?;
+        transfer_owner(
+            db,
+            actor,
+            now,
+            "account",
+            &account_id,
+            OwnerTransfer {
+                owner_id: input.owner_id,
+                team_id: input.team_id,
+                reason: input.reason,
+                base_row_version: Some(parent_rv),
+            },
+        )?;
+        return row_to_json(db.conn(), "contract", entity_id.as_str())?
+            .ok_or_else(|| AppError::not_found("合同不存在"));
+    }
+    let (table, module, has_team) = owner_entity_table(entity)?;
+    let current = row_to_json(db.conn(), table, entity_id.as_str())?
+        .ok_or_else(|| AppError::not_found("记录不存在"))?;
+    if current
+        .get("deleted_at")
+        .map(|v| !v.is_null())
+        .unwrap_or(false)
+    {
+        return Err(AppError::denied("已删除记录不能转交"));
+    }
+    let current_rv = current
+        .get("row_version")
+        .and_then(|v| v.as_i64())
+        .unwrap_or(1);
+    // 缺失版本同样视为不可安全覆盖：409 + conflict，绝不静默改归属。
+    let base = input.base_row_version.unwrap_or(0);
+    if input.base_row_version.is_none() || base != current_rv {
+        insert_owner_conflict(
+            db.conn(),
+            entity,
+            entity_id,
+            current_rv,
+            base,
+            &current,
+            &input.owner_id,
+            input.team_id.as_ref(),
+            input.reason.as_deref(),
+            now,
+        )?;
+        return Err(
+            AppError::conflict("归属已被他人修改，需冲突裁决（BR-07）").with_details(json!({
+                "reason": "CONFLICT",
+                "conflict_fields": ["owner_id", "team_id"],
+                "server_row_version": current_rv,
+                "client_row_version": base,
+                "missing_base_row_version": input.base_row_version.is_none(),
+            })),
+        );
+    }
+    let target = load_user(db.conn(), &input.owner_id)?;
+    // 目标团队只认目标用户的真实团队；客户端 `team_id` 不得参与权限判定，
+    // 否则可用「伪造 team_id=本团队」绕过跨团队限制（与 accounts.rs 旧实现同口径）。
+    let target_team = target.team_id.clone();
+    let target_path = team_path(db.conn(), &target_team)?;
+    if let Err(err) =
+        crate::rules::validate_transfer(actor, target.status == UserStatus::Active, &target_path)
+    {
+        let ctx = WriteCtx::new(
+            actor,
+            module,
+            AuditAction::Update,
+            entity,
+            entity_id.as_str(),
+        )
+        .at(now)
+        .reason(Some(format!("归属转交被拒绝：{}", err.message)))
+        .changes(changes_json(vec![
+            (
+                "owner_id",
+                json!(current.get("owner_id").cloned().unwrap_or(Value::Null)),
+                json!(target.id.as_str()),
+            ),
+            (
+                "team_id",
+                json!(current.get("team_id").cloned().unwrap_or(Value::Null)),
+                json!(target_team.as_str()),
+            ),
+        ]));
+        audit_denied(db.conn_mut(), &ctx, "转交规则拒绝");
+        return Err(err);
+    }
+    // 转交授权只由目标用户真实团队决定；客户端显式 team_id 仅作一致性断言。
+    if let Some(claimed) = &input.team_id {
+        if claimed != &target_team {
+            let err = AppError::validation("team_id 必须与目标用户所属团队一致");
+            let ctx = WriteCtx::new(
+                actor,
+                module,
+                AuditAction::Update,
+                entity,
+                entity_id.as_str(),
+            )
+            .at(now)
+            .reason(Some(format!("归属转交被拒绝：{}", err.message)))
+            .changes(changes_json(vec![(
+                "team_id",
+                json!(current.get("team_id").cloned().unwrap_or(Value::Null)),
+                json!(claimed.as_str()),
+            )]));
+            audit_denied(db.conn_mut(), &ctx, "转交参数不一致");
+            return Err(err);
+        }
+    }
+
+    let (record_owner, record_path) = owner_scope_of(db.conn(), entity, &current)?;
+    let mut ctx = WriteCtx::new(
+        actor,
+        module,
+        AuditAction::Update,
+        entity,
+        entity_id.as_str(),
+    )
+    .at(now)
+    .changes(changes_json(vec![
+        (
+            "owner_id",
+            json!(current.get("owner_id").cloned().unwrap_or(Value::Null)),
+            json!(target.id.as_str()),
+        ),
+        (
+            "team_id",
+            json!(current.get("team_id").cloned().unwrap_or(Value::Null)),
+            json!(target_team.as_str()),
+        ),
+    ]));
+    if let Some(reason) = input.reason.clone() {
+        ctx = ctx.reason(Some(format!("归属转交：{reason}")));
+    } else {
+        ctx = ctx.reason(Some("归属转交".into()));
+    }
+    write(
+        db,
+        ctx,
+        'U',
+        Some(ScopeRecord {
+            owner_id: &record_owner,
+            team_path: &record_path,
+        }),
+        |tx| {
+            if has_team {
+                tx.execute(
+                    &format!("UPDATE {table} SET owner_id=?2, team_id=?3, updated_at=?4, updated_by=?5, row_version=row_version+1 WHERE id=?1"),
+                    params![entity_id.as_str(), target.id.as_str(), target_team.as_str(), now, actor.user_id.as_str()],
+                )?;
+            } else {
+                tx.execute(
+                    &format!("UPDATE {table} SET owner_id=?2, updated_at=?3, updated_by=?4, row_version=row_version+1 WHERE id=?1"),
+                    params![entity_id.as_str(), target.id.as_str(), now, actor.user_id.as_str()],
+                )?;
+            }
+            let payload = row_to_json(tx, table, entity_id.as_str())?.unwrap_or(json!({}));
+            let rv = payload
+                .get("row_version")
+                .and_then(|v| v.as_i64())
+                .unwrap_or(current_rv + 1);
+            append_change(
+                tx,
+                entity,
+                entity_id.as_str(),
+                ChangeOp::Upsert,
+                rv,
+                &payload,
+                None,
+                &actor.device_id,
+                now,
+            )?;
+            Ok(())
+        },
+    )?;
+    row_to_json(db.conn(), table, entity_id.as_str())?
+        .ok_or_else(|| AppError::not_found("转交后记录不存在"))
+}
+
 pub fn audit_denied(conn: &mut Connection, ctx: &WriteCtx, reason: &str) {
     let tx = match conn.transaction() {
         Ok(t) => t,

@@ -44,6 +44,8 @@ pub(crate) fn allowed_fields(entity: &str) -> &'static [&'static str] {
             "loss_reason",
             "churn_reason",
             "parent_id",
+            "owner_id",
+            "team_id",
             "deleted_at",
         ],
         "contact" => &[
@@ -68,6 +70,8 @@ pub(crate) fn allowed_fields(entity: &str) -> &'static [&'static str] {
             "win_loss_reason",
             "competitor",
             "actual_close_date",
+            "owner_id",
+            "team_id",
         ],
         "contract" => &[
             "contract_no",
@@ -87,6 +91,7 @@ pub(crate) fn allowed_fields(entity: &str) -> &'static [&'static str] {
             "status",
             "urgency",
             "completed_at",
+            "owner_id",
         ],
         "activity" => &["subject", "content", "result", "occurred_at", "next_action"],
         _ => &[],
@@ -107,6 +112,101 @@ pub(crate) fn value_to_sql(v: &Value) -> rusqlite::types::Value {
         Value::String(s) => rusqlite::types::Value::Text(s.clone()),
         _ => rusqlite::types::Value::Text(v.to_string()),
     }
+}
+
+/// 归属字段所属模块（复用角色矩阵的 U 权限）。
+fn module_for_entity(entity: &str) -> &'static str {
+    match entity {
+        "account" => "M1",
+        "opportunity" => "M3",
+        "contract" => "M4",
+        "task" => "M5",
+        _ => "M1",
+    }
+}
+
+/// 客户端本次 push 是否真的在改归属；返回 (目标 owner, 目标团队)。
+fn owner_change_target(
+    conn: &rusqlite::Connection,
+    actor: &Actor,
+    change: &PushChange,
+    server: &Value,
+) -> Result<Option<(Id, Id)>> {
+    let changed_owner = change
+        .fields
+        .get("owner_id")
+        .map(|v| server.get("owner_id") != Some(v))
+        .unwrap_or(false);
+    let changed_team = change
+        .fields
+        .get("team_id")
+        .map(|v| server.get("team_id") != Some(v))
+        .unwrap_or(false);
+    if !changed_owner && !changed_team {
+        return Ok(None);
+    }
+    let owner = match change.fields.get("owner_id").and_then(|v| v.as_str()) {
+        Some(raw) => Id::from_str_checked(raw)?,
+        None => Id::from_str_checked(
+            server
+                .get("owner_id")
+                .and_then(|v| v.as_str())
+                .unwrap_or(""),
+        )?,
+    };
+    // 单人桌面/迁移期本地账号与远端独立：远端不存在的 owner 映射到当前 actor
+    // （与 pull 的 map_ownership 同口径），避免把本地 ULID 当成越权转交。
+    let owner_exists = get_i64(
+        conn,
+        "SELECT COUNT(*) FROM user WHERE id=?1 AND deleted_at IS NULL",
+        [owner.as_str()],
+    )? > 0;
+    let (owner, user) = if owner_exists {
+        (owner.clone(), crate::store::load_user(conn, &owner)?)
+    } else {
+        let mapped = crate::store::load_user(conn, &actor.user_id)?;
+        (mapped.id.clone(), mapped)
+    };
+    // 目标团队只认目标用户真实团队；客户端 `team_id` 不参与权限判定/落库，
+    // 否则可伪造 team_id=本团队绕过跨团队限制（F1）。
+    let team = user.team_id.clone();
+    // 映射后若无实际变化，按普通字段处理（不触发转交规则）。
+    let same_owner = server.get("owner_id").and_then(|v| v.as_str()) == Some(owner.as_str());
+    let same_team = match server.get("team_id").and_then(|v| v.as_str()) {
+        Some(current) => current == team.as_str(),
+        None => true,
+    };
+    if same_owner && same_team {
+        return Ok(None);
+    }
+    Ok(Some((owner, team)))
+}
+
+/// 普通 upsert 自报归属：忽略并写 denied 审计（HTTP 与 push 共用）。
+pub fn audit_owner_forge(
+    conn: &mut rusqlite::Connection,
+    actor: &Actor,
+    now: &str,
+    entity: &str,
+    entity_id: &str,
+    fields: &[String],
+) -> Result<()> {
+    let changes: Vec<(&str, Value, Value)> = fields
+        .iter()
+        .map(|f| (f.as_str(), Value::Null, json!("ignored")))
+        .collect();
+    let ctx = WriteCtx::new(
+        actor,
+        module_for_entity(entity),
+        AuditAction::Update,
+        entity,
+        entity_id,
+    )
+    .at(now)
+    .reason(Some("owner_id/team_id 仅允许经转交端点写入".into()))
+    .changes(changes_json(changes));
+    crate::store::audit_denied(conn, &ctx, "归属字段自报已忽略");
+    Ok(())
 }
 
 fn stored_result(conn: &rusqlite::Connection, change_id: &Id) -> Result<Option<PushResult>> {
@@ -173,7 +273,11 @@ pub fn push(
                 reason: Some(e.message),
             },
         };
-        remember_result(db.conn(), &change.change_id, &result, now)?;
+        // F3：Rejected 不写幂等缓存。否则“重新提交”若复用同一 change_id 会直接
+        // 命中旧拒绝结果，永远无法在权限/目标修复后重新裁决。
+        if result.status != PushStatus::Rejected {
+            remember_result(db.conn(), &change.change_id, &result, now)?;
+        }
         results.push(result);
     }
     Ok(results)
@@ -206,6 +310,45 @@ fn push_one(db: &mut Db, actor: &Actor, now: &str, change: &PushChange) -> Resul
         (None, ChangeOp::Upsert) => create_from_sync(db, actor, now, change, table),
         (Some((server, server_rv)), op) => {
             let base_rv = change.base_row_version.unwrap_or(0);
+            let (owner, tpath) = owner_team_path(db.conn(), &change.entity, &server)?;
+            // S9.A6：归属是受控字段。离线改归属仍走 push，但必须复用服务端转交规则；
+            // 不满足条件时明确 Rejected（带业务码），而不是静默忽略。
+            let mut allowed_owner: Option<(Id, Id)> = None;
+            if let Some((target_owner, target_team)) =
+                owner_change_target(db.conn(), actor, change, &server)?
+            {
+                let target = crate::store::load_user(db.conn(), &target_owner)?;
+                let target_path = team_path(db.conn(), &target_team)?;
+                let denied = if target.status != UserStatus::Active {
+                    Some(rules::E_OWNER_INACTIVE)
+                } else if let Err(err) = rules::validate_transfer(actor, true, &target_path) {
+                    Some(rules::owner_reason(&err).unwrap_or(rules::E_OWNER_DENIED))
+                } else if !rules::scope_allows(actor, &owner, &tpath) {
+                    Some(rules::E_OWNER_SCOPE)
+                } else if !rules::role_can(actor.role, module_for_entity(&change.entity), 'U') {
+                    Some(rules::E_OWNER_SCOPE)
+                } else {
+                    None
+                };
+                if let Some(code) = denied {
+                    audit_owner_forge(
+                        db.conn_mut(),
+                        actor,
+                        now,
+                        &change.entity,
+                        change.entity_id.as_str(),
+                        &["owner_id".to_string(), "team_id".to_string()],
+                    )?;
+                    return Ok(PushResult {
+                        change_id: change.change_id.clone(),
+                        status: PushStatus::Rejected,
+                        row_version: server_rv,
+                        conflict_fields: vec![],
+                        reason: Some(code.to_string()),
+                    });
+                }
+                allowed_owner = Some((target_owner, target_team));
+            }
             if op == ChangeOp::Delete {
                 // 已删除：重复删除幂等，不再产生新版本或冲突。
                 if server
@@ -258,7 +401,6 @@ fn push_one(db: &mut Db, actor: &Actor, now: &str, change: &PushChange) -> Resul
                         }),
                     });
                 }
-                let (owner, tpath) = owner_team_path(db.conn(), &change.entity, &server)?;
                 let pending = write(
                     db,
                     WriteCtx::new(
@@ -360,7 +502,6 @@ fn push_one(db: &mut Db, actor: &Actor, now: &str, change: &PushChange) -> Resul
             } else {
                 client_changed.into_iter().collect()
             };
-            let (owner, tpath) = owner_team_path(db.conn(), &change.entity, &server)?;
             let hidden = rules::hidden_write_fields(&change.entity, actor, &owner);
             let mut apply: BTreeMap<String, Value> = BTreeMap::new();
             let mut ignored: Vec<String> = Vec::new();
@@ -368,11 +509,18 @@ fn push_one(db: &mut Db, actor: &Actor, now: &str, change: &PushChange) -> Resul
                 if !allowed_fields(&change.entity).contains(&key.as_str()) {
                     continue;
                 }
-                if key == "owner_id"
-                    || key == "team_id"
-                    || key == "created_at"
-                    || key == "created_by"
-                {
+                if key == "owner_id" || key == "team_id" {
+                    // 归属已在上方通过 validate_transfer 受控校验；合同/任务无 team_id 列。
+                    if let Some((owner_id, team_id)) = &allowed_owner {
+                        if key == "owner_id" {
+                            apply.insert(key.clone(), json!(owner_id.as_str()));
+                        } else if matches!(change.entity.as_str(), "account" | "opportunity") {
+                            apply.insert(key.clone(), json!(team_id.as_str()));
+                        }
+                    }
+                    continue; // 客户端不得自报归属与创建信息
+                }
+                if key == "created_at" || key == "created_by" {
                     continue; // 客户端不得自报归属与创建信息
                 }
                 if hidden.contains(&key.as_str()) {
@@ -1695,6 +1843,30 @@ pub fn resolve_conflict(
             )))
         }
     }
+    // S9.A6：归属冲突裁决同样受转交规则约束，不能借“保留客户端/逐字段”绕过。
+    if apply.contains_key("owner_id") || apply.contains_key("team_id") {
+        let target_owner = apply
+            .get("owner_id")
+            .and_then(|v| v.as_str())
+            .map(str::to_string)
+            .or_else(|| {
+                server
+                    .get("owner_id")
+                    .and_then(|v| v.as_str())
+                    .map(str::to_string)
+            })
+            .unwrap_or_default();
+        let target_owner = Id::from_str_checked(&target_owner)?;
+        let target = crate::store::load_user(db.conn(), &target_owner)?;
+        // 目标团队只认目标用户真实团队；裁决里的 team_id 不得用于绕过跨团队限制。
+        let target_team = target.team_id.clone();
+        let target_path = team_path(db.conn(), &target_team)?;
+        rules::validate_transfer(actor, target.status == UserStatus::Active, &target_path)?;
+        if matches!(entity.as_str(), "account" | "opportunity") {
+            // 归属与团队必须一起落到目标用户真实团队，覆盖客户端/冲突快照里的伪造值。
+            apply.insert("team_id".into(), json!(target_team.as_str()));
+        }
+    }
     let owner_str = server
         .get("owner_id")
         .and_then(|v| v.as_str())
@@ -1803,4 +1975,155 @@ pub fn resolve_conflict(
 pub fn sort_offline_queue(mut changes: Vec<PushChange>) -> Vec<PushChange> {
     changes.sort_by_key(|c| c.change_id.as_str().to_string());
     changes
+}
+
+// ---------------------------------------------------------------------------
+// S9.A6 离线拒绝队列：可见、可重试、可放弃并拉 server 版本
+// ---------------------------------------------------------------------------
+
+/// 本地 `sync_entity.state='rejected'` 列表（桌面本地库；自托管 server 通常为空）。
+/// 返回最近一次本地快照，UI 用它在红点列表里展示被拒绝的内容而不丢本地字段。
+pub fn rejected_items(db: &Db) -> Result<Vec<Value>> {
+    let mut stmt = db.conn().prepare(
+        "SELECT s.entity, s.entity_id, s.last_error, s.attempts, s.remote_row_version, s.updated_at,
+                (SELECT payload FROM change_log c WHERE c.entity=s.entity AND c.entity_id=s.entity_id ORDER BY c.seq DESC LIMIT 1)
+         FROM sync_entity s WHERE s.state='rejected' ORDER BY s.updated_at DESC",
+    )?;
+    let rows: Vec<(
+        String,
+        String,
+        Option<String>,
+        i64,
+        i64,
+        String,
+        Option<String>,
+    )> = stmt
+        .query_map([], |r| {
+            Ok((
+                r.get(0)?,
+                r.get(1)?,
+                r.get(2)?,
+                r.get(3)?,
+                r.get(4)?,
+                r.get(5)?,
+                r.get(6)?,
+            ))
+        })?
+        .collect::<std::result::Result<Vec<_>, _>>()?;
+    let mut items = Vec::new();
+    for (entity, entity_id, last_error, attempts, remote_rv, updated_at, payload) in rows {
+        let local = payload
+            .and_then(|raw| serde_json::from_str::<Value>(&raw).ok())
+            .unwrap_or_else(|| json!({}));
+        items.push(json!({
+            "entity": entity,
+            "entity_id": entity_id,
+            "state": "rejected",
+            "last_error": last_error,
+            "attempts": attempts,
+            "remote_row_version": remote_rv,
+            "updated_at": updated_at,
+            "local_fields": local,
+        }));
+    }
+    Ok(items)
+}
+
+/// 重新提交：把本地实体恢复为 idle，并把 push 游标回退到该实体的最早本地变更，
+/// 下一轮同步会复用当前本地内容重新 push（不丢字段）。
+pub fn retry_rejected(db: &Db, now: &str, entity: &str, entity_id: &str) -> Result<()> {
+    let state: Option<String> = db
+        .conn()
+        .query_row(
+            "SELECT state FROM sync_entity WHERE entity=?1 AND entity_id=?2",
+            params![entity, entity_id],
+            |r| r.get(0),
+        )
+        .optional()?;
+    if state.as_deref() != Some("rejected") {
+        return Err(crate::foundation::AppError::validation(
+            "该记录不在被服务端拒绝状态",
+        ));
+    }
+    db.conn().execute(
+        "UPDATE sync_entity SET state='idle', last_error=NULL, pending_change_id=NULL,
+                attempts=attempts+1, updated_at=?3 WHERE entity=?1 AND entity_id=?2",
+        params![entity, entity_id, now],
+    )?;
+    let min_seq: Option<i64> = db
+        .conn()
+        .query_row(
+            "SELECT MIN(seq) FROM change_log WHERE entity=?1 AND entity_id=?2",
+            params![entity, entity_id],
+            |r| r.get::<_, Option<i64>>(0),
+        )
+        .optional()?
+        .flatten();
+    if let Some(seq) = min_seq {
+        let floor = seq.saturating_sub(1);
+        let current: Option<String> = db
+            .conn()
+            .query_row(
+                "SELECT value FROM sync_state WHERE key='push_cursor'",
+                [],
+                |r| r.get(0),
+            )
+            .optional()?;
+        let should_rewind = current
+            .as_deref()
+            .and_then(|v| v.parse::<i64>().ok())
+            .map(|v| v > floor)
+            .unwrap_or(true);
+        if should_rewind {
+            db.conn().execute(
+                "INSERT INTO sync_state (key, value, updated_at) VALUES ('push_cursor', ?1, ?2)
+                 ON CONFLICT(key) DO UPDATE SET value=excluded.value, updated_at=excluded.updated_at",
+                params![floor.to_string(), now],
+            )?;
+        }
+    }
+    Ok(())
+}
+
+/// 放弃本地被拒修改并拉回 server 版本：用最后一次服务端基线覆盖本地同步字段，
+/// 同时把记录恢复为 idle；本地未同步的其他字段不回滚（不静默丢数据）。
+pub fn discard_rejected(
+    db: &mut Db,
+    actor: &Actor,
+    now: &str,
+    entity: &str,
+    entity_id: &str,
+) -> Result<()> {
+    let (state, base_raw): (String, String) = db
+        .conn()
+        .query_row(
+            "SELECT state, base_fields FROM sync_entity WHERE entity=?1 AND entity_id=?2",
+            params![entity, entity_id],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )
+        .optional()?
+        .ok_or_else(|| crate::foundation::AppError::not_found("本地同步基线不存在"))?;
+    if state != "rejected" {
+        return Err(crate::foundation::AppError::validation(
+            "该记录不在被服务端拒绝状态",
+        ));
+    }
+    let base: Map<String, Value> = serde_json::from_str(&base_raw).unwrap_or_default();
+    let tx = db.conn_mut().transaction()?;
+    crate::store::sync_apply::apply_server_fields(
+        &tx,
+        actor,
+        now,
+        entity,
+        entity_id,
+        &base,
+        &format!("discard:{}", actor.device_id),
+    )?;
+    tx.execute(
+        "UPDATE sync_entity SET state='idle', last_error=NULL, pending_change_id=NULL,
+                attempts=attempts+1, updated_at=?3 WHERE entity=?1 AND entity_id=?2",
+        params![entity, entity_id, now],
+    )?;
+    tx.commit()?;
+    Ok(())
 }

@@ -72,6 +72,27 @@ export interface Conflict {
   created_at: string;
 }
 
+/** 本地离线写入被服务端拒绝的实体（桌面本地库 sync_entity.state='rejected'）。 */
+export interface RejectedItem {
+  entity: string;
+  entity_id: string;
+  state: "rejected";
+  last_error: string | null;
+  attempts: number;
+  remote_row_version: number;
+  updated_at: string;
+  local_fields: Record<string, unknown>;
+}
+
+export type OwnerEntity = "account" | "opportunity" | "contract" | "task";
+
+export interface OwnerTransferInput {
+  owner_id: string;
+  team_id?: string;
+  reason?: string;
+  base_row_version?: number;
+}
+
 export interface ChartResponse {
   code: string;
   series: unknown;
@@ -379,6 +400,25 @@ export class ApiClient {
 
   async resolveConflict(id: string, resolution: string, fields?: Record<string, unknown>): Promise<void> {
     await this.request(`/conflicts/${id}/resolve`, { method: "POST", body: JSON.stringify({ resolution, fields }) });
+  }
+
+  /** 归属转交：唯一可写 owner_id/team_id 的在线入口。 */
+  async transferOwner(entity: OwnerEntity, id: string, input: OwnerTransferInput): Promise<Record<string, unknown>> {
+    const segment = { account: "accounts", opportunity: "opportunities", contract: "contracts", task: "tasks" }[entity];
+    return (await this.request(`/${segment}/${id}/owner`, { method: "PATCH", body: JSON.stringify(input) })) as Record<string, unknown>;
+  }
+
+  /** 被服务端拒绝的离线写入：可见、可重试、可放弃并拉 server 版本。 */
+  async listRejected(): Promise<RejectedItem[]> {
+    return ((await this.request("/sync/rejected")) as { items: RejectedItem[] }).items;
+  }
+
+  async retryRejected(entity: string, entityId: string): Promise<void> {
+    await this.request(`/sync/rejected/${entity}/${entityId}/retry`, { method: "POST" });
+  }
+
+  async discardRejected(entity: string, entityId: string): Promise<void> {
+    await this.request(`/sync/rejected/${entity}/${entityId}/discard`, { method: "POST" });
   }
 
   async metrics(start: string, end: string): Promise<unknown> {

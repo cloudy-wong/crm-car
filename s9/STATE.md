@@ -1,10 +1,10 @@
 # S9 状态（唯一进度源）
 
-> 最后更新：2026-12-13（S9.A1 已排期；用户已确认进入代码链；0C tag `s9.0c`）
-> 基线：tag `s9.0c` / `17be5b9`；0A/0B/0C 设计已收口。
-> 当前单元：**S9.A1（用户管理 API）已排期**，由一次性 schedule 在新顶层会话执行；A1 后停，等待用户确认 A2。
-> 下一步：等待 A1 会话按 `s9/prompts/units/a1.md` 启动；从 master 开分支 `s9/a1-user-admin`。
-> 链状态：`s9/queue/CHAIN` = `enabled=1, next=S9.A1`；A1 PASS 后置 `enabled=0, next=S9.A2`，不自动调度 A2。
+> 最后更新：2026-12-13（S9.A1 完成；A2 等待用户确认；tag `s9.a1`）
+> 基线：tag `s9.a1`；0A/0B/0C 设计 + A1 代码已收口。
+> 当前单元：**S9.A1 已完成**；下一单元 A2（用户管理 UI）**等待用户确认，未排期**。
+> 下一步：用户确认后读 `s9/prompts/units/a2.md`，从 master 开分支 `s9/a2-user-admin-ui`。
+> 链状态：`s9/queue/CHAIN` = `enabled=0, next=S9.A2`；未自动调度 A2。
 
 ## 1. 已确认决策
 
@@ -27,8 +27,8 @@
 | 0A 身份/租户/权限设计 | 完成 | `design/identity.md`、`evidence/0a/{SUMMARY,REVIEW,CONTEXT}.md`；评审 2 轮 PASS；tag `s9.0a` |
 | 0B 附件同步设计 | 完成 | `design/attachments.md`（382 行，矩阵 53=25 正/28 反）、`evidence/0b/{SUMMARY,REVIEW,CONTEXT}.md`；评审 3 轮 PASS；tag `s9.0b` |
 | 0C 容灾设计 | 完成 | `design/dr.md`（356 行，矩阵 50=20 正/30 反）、`evidence/0c/{SUMMARY,REVIEW,REVIEW-round2,REVIEW-round2-delta,CONTEXT}.md`；评审 2 轮 FAIL→PASS + 收口润色；tag `s9.0c` |
-| A1 用户管理 API | 已排期 | 一次性 schedule target=new；启动读 `prompts/units/a1.md`；用户已确认；A1 后停 |
-| A2 用户管理 UI | 未开始 | 依赖 A1 |
+| A1 用户管理 API | 完成 | 21 用例；full-gate PASS；verifier 2 轮 PASS；`evidence/a1/`；tag `s9.a1` |
+| A2 用户管理 UI | 未开始 | 依赖 A1；等待用户确认 |
 | A3 身份同步 | 未开始 | 依赖 0A/A1 |
 | A4 桌面 profile | 未开始 | 依赖 A3 |
 | A5 权限/掩码对齐 | 未开始 | 依赖 A4 |
@@ -56,6 +56,9 @@
 | S9.0C 设计评审 | PASS（2 轮：FAIL 2 严重/3 一般 → 修复 → PASS；6 条非阻断收口润色后 delta PASS；见 `evidence/0c/REVIEW-round2*.md`） |
 | S9.0C 静态审计 | ok=true, checked=14, failures=[]（顶层复跑） |
 | S9.0C cargo/Web | 未跑（设计单元，只改 `s9/` 文档） |
+| S9.A1 定向测试 | 21 passed / 0 failed（`cargo test -p crm-server --test s9_user_admin`） |
+| S9.A1 全量门禁 | `bash s9/scripts/full-gate.sh a1 --skip-desktop` PASS：workspace 216、web 20、static 14 ok、verify hard=0 |
+| S9.A1 评审 | PASS（2 轮：FAIL 1 严重旁路 → 修复 → PASS；见 `evidence/a1/REVIEW.md`） |
 
 ## 4. 会话日志
 
@@ -67,6 +70,7 @@
 | 2026-12-13 | S9.0B 附件设计 | 完成（评审 3 轮 PASS，tag `s9.0b`） | 读 `s9/prompts/units/0c.md`；只做 0C |
 | 2026-12-13 | S9.0C 容灾设计 | 完成（评审 2 轮 PASS，tag `s9.0c`） | 等用户确认；确认后按 `ROADMAP.md` A1 生成任务包，开分支 `s9/a1-user-admin` |
 | 2026-12-13 | S9.A1 排期 | 已调度（一次性新会话） | 读 `s9/prompts/units/a1.md`；只做 A1；不要调度 A2 |
+| 2026-12-13 | S9.A1 用户管理 API | 完成（21 用例，verifier 2 轮 PASS，tag `s9.a1`） | 等待用户确认 A2；确认后读 `s9/prompts/units/a2.md`，开分支 `s9/a2-user-admin-ui` |
 
 ## 5. 已知小尾巴
 
@@ -78,6 +82,8 @@
 - 0C 设计残余（B4a 首日处理，见 `design/dr.md` §8/§9）：MinIO versioning 7d、WAL 增量是否列 B4c、242.42Mbps 恢复带宽的书面降级、`dr` feature default-on、sidecar v2 升级；另 B4a 需补 `prune_backup_dir` 的 pending 参数、`last_ok/last_full_ok` 更新语义、`put_if_absent` 单写者措辞。
 - 0C 已知边界：identity+恢复码同失不可恢复；server 沦陷可投毒、root 可读删除凭据；单异地目标 SPOF；首次 200GB 播种@20Mbps≈22.2h；SFTP rename 竞态窗口需实测。
 - B4 拆分按 `design/dr.md` §9：B4a 基础/后端/密钥/测试环境，B4b 恢复/监控/演练，B4c WAL 增量（待定）；附件容灾仍依赖 B2。
+- A1 幂等 `sync_applied.result_json` 明文保留临时密码 24h（design §3.1 重放契约）；S9.12 安全复核时再决定是否改为一次性令牌。
+- A1 已知小尾巴：`revoke-all` 审计 entity_type=session 但 entity_id 用 user_id；自降权只靠 last-admin 兜底；缺“禁用即吊销 session+device / 团队移动子树 path / down 4→3 / 设备重注册撞主键”测试。均记录在 `evidence/a1/REVIEW.md`。
 
 ## 6. 开工前检查
 

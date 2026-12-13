@@ -1,0 +1,50 @@
+# S9.A5 独立验收记录（两轮 FAIL → 停链）
+
+- 实现分支：`s9/a5-permissions`；commit `ffcafff`（首版）、`434ff2a`（第 1 轮修复）
+- 第 1 轮 verifier：**FAIL**（1 严重 + 3 一般）
+- 第 2 轮 verifier：**FAIL**（F1/F2 关闭；F3 未关闭，新增阻塞级回写缺陷）
+- 结论：按 `s9/prompts/units/chain-a2-a6.md`「第 2 次失败」处理——**不合并、不打 tag、停链**。
+
+## 第 1 轮
+
+独立复跑：core `s9_permissions` 5/0、server `s9_permissions_http` 9/0、`full-gate a5 --skip-desktop` PASS
+（workspace 247/0、web 30/0、tsc/fmt/static/verify 全 0）。
+
+已核对：6 个指定用例名齐全且走真实 HTTP+DB 断言；掩码重构与旧行为逐分支等价（r016 全绿）；
+改动 7 文件均在白名单；无迁移/密钥入证据。
+
+Findings：
+1. [严重] Web 401 无限循环：`permissionAwareFetch` 对任何 401（含 `/auth/me` 自身）排队刷新，
+   `refreshPermissions` 无单飞守卫，refresh 失败不清 token；session 撤销后会持续重试且不回登录页。
+2. [一般] `epoch_mismatch` 无发射点（死代码）。
+3. [一般] Web 渲染仍硬编码字段可见性，未消费 `permissions.fields`。
+4. [一般] `fields.amount` 单值无法表达实体差异（商机 vs 合同）。
+5. [建议] `s9_a5_mask_rep` 本人手机全码仅经 `export.csv` 验证，HTTP `/contacts/:id` 未覆盖。
+
+处置：退回实现者修复 1 次（F1 必修，F2/F3 尽量）。
+
+## 第 2 轮
+
+独立复跑：core 5/5、server 9/9、web 30/30、tsc 0、`full-gate a5 --skip-desktop` PASS（workspace 247）。
+
+- **F1 关闭**：用真实 ApiClient + `permissionAwareFetch` 复现撤销会话——10 并发 401 仅触发
+  `/auth/me` 1 次、总请求 22、空闲 1s 增 0、token 清空；日志 `verify2-f1-sim.log`。
+- **F2 关闭**：删除假触发；epoch 变化改为每次成功 `/auth/me` 后 `permissionsChanged` 比较。
+- **F3 未关闭**：修复引入阻塞级回写缺陷：
+  - `web/src/mask.ts:53-56` 用 contact 的 `fields.mobile` 位裁剪 account 的 `phone`；
+  - `web/src/App.tsx:600/614` 详情以掩码值初始化 `phone`，保存时**无条件**回写；
+  - `core/src/store/accounts.rs:426-428` 对 `patch.phone` 直接落库。
+  - 后果：rep（scope=team）修改同 team 他人客户任一字段，会把真实手机号写成 `********5678`。
+  - 最小修复：详情表单记录 `initialPhone`，仅当用户实际改动 phone 时才放入 patch。
+- [一般] owner 全码判定仅比较 `owner_id`，缺 server 的 `in_scope`（`App.tsx:394/411`）。
+- [一般] epoch 仅在成功 `/auth/me` 后检出；持续聚焦且无 401/403 时不主动刷新。
+
+## 证据（git 忽略）
+
+`s9/evidence/a5/verify-*.log`、`verify2-*.log`（含 core/server 定向测试、full-gate、F1 复现、掩码复现）。
+
+## 恢复步骤（下个会话）
+
+1. `git switch s9/a5-permissions`。
+2. 修 F3（phone 仅实际编辑时回写 + owner `in_scope`），复跑定向测试与 `full-gate a5 --skip-desktop`。
+3. 起 fresh verifier；PASS 后 merge/commit/tag `s9.a5`，再按链规则排 A6。

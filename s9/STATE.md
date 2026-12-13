@@ -5,6 +5,7 @@
 > 当前单元：**S9.A4（桌面 profile/多用户）已排期**；A2→A6 链内每单元 PASS 后自动排下一单元，A6 后停，B1 等用户确认。
 > 下一步：等待 A4 会话按 `a4.md` + `chain-a2-a6.md` 启动；之后 A5→A6 由链自动推进。
 > 链状态：`s9/queue/CHAIN` = `enabled=1, next=S9.A4`；A6 PASS 后置 `enabled=0, next=S9.B1`。
+> A4 一次性 schedule：`schedule-7d2479ee-149b-4efb-933c-14e254367663`，`2026-12-13T14:36:46Z`（22:36:46 +08），target=new。
 
 ## 1. 已确认决策
 

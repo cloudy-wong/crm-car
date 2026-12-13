@@ -56,7 +56,8 @@ impl Db {
         conn.execute_batch("PRAGMA cipher_compatibility = 4;")
             .map_err(|e| AppError::internal(format!("SQLCipher 兼容性设置失败：{e}")))?;
         conn.execute_batch(
-            "PRAGMA foreign_keys = ON; PRAGMA journal_mode = WAL; PRAGMA synchronous = NORMAL;",
+            "PRAGMA foreign_keys = ON; PRAGMA journal_mode = WAL; PRAGMA synchronous = NORMAL;
+             PRAGMA wal_autocheckpoint = 10000;",
         )?;
         // 触发一次读，确认 key 正确（SQLCipher 在第一次实际读时校验）。
         conn.query_row("SELECT count(*) FROM sqlite_master", [], |r| {

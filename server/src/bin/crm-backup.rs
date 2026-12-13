@@ -6,6 +6,9 @@
 //!   CRM_KEY_HEX=... cargo run -p crm-server --bin crm-backup -- restore /backup/crm-20261213.db /tmp/crm-restored.db
 //!   CRM_KEY_FILE=/etc/crm/crm.key cargo run -p crm-server --bin crm-backup -- tick data/crm.db /backup
 //!       [--now 2026-12-13T00:05:00Z] [--daily-keep 7] [--slots-keep 96] [--slot-minutes 15]
+//!   CRM_KEY_FILE=... crm-backup incremental-tick data/crm.db /backup [--now ...] [--chains-keep 7] [--slots-keep 96] [--slot-minutes 15]
+//!   CRM_KEY_FILE=... crm-backup incremental-restore /backup/incremental/chain-... /tmp/restored.db
+//!   CRM_KEY_FILE=... crm-backup incremental-verify /backup/incremental/chain-...
 use crm_core::backup;
 use crm_core::crypto::MasterKey;
 use crm_core::store::Db;
@@ -94,7 +97,77 @@ fn run() -> Result<(), String> {
             .map_err(|e| e.message)?;
             println!("{}", json!({"ok": true, "command": "tick", "db": db_path, "root": root, "result": result}));
         }
-        _ => return Err("用法：backup <db> <out> | verify <backup> | restore <backup> <dest> | tick <db> <backup-root> [--now RFC3339] [--daily-keep N] [--slots-keep N] [--slot-minutes N]".into()),
+        Some("incremental-tick") => {
+            let usage = "用法：incremental-tick <db> <backup-root> [--now RFC3339] [--chains-keep N] [--slots-keep N] [--slot-minutes N]";
+            let db_path = args.get(2).ok_or(usage)?;
+            let root = args.get(3).ok_or(usage)?;
+            let mut now = chrono::Utc::now();
+            let mut chains_keep = 7usize;
+            let mut slots_keep = 96usize;
+            let mut slot_minutes = 15u32;
+            let mut i = 4;
+            while i < args.len() {
+                match args[i].as_str() {
+                    "--now" => {
+                        let value = args.get(i + 1).ok_or("--now 需要 RFC3339 时间")?;
+                        now = chrono::DateTime::parse_from_rfc3339(value)
+                            .map_err(|e| format!("--now 不是 RFC3339：{e}"))?
+                            .with_timezone(&chrono::Utc);
+                        i += 2;
+                    }
+                    "--chains-keep" => {
+                        chains_keep = args
+                            .get(i + 1)
+                            .ok_or("--chains-keep 需要数字")?
+                            .parse()
+                            .map_err(|e| format!("--chains-keep 非数字：{e}"))?;
+                        i += 2;
+                    }
+                    "--hourly-keep" | "--slots-keep" => {
+                        slots_keep = args
+                            .get(i + 1)
+                            .ok_or("--slots-keep 需要数字")?
+                            .parse()
+                            .map_err(|e| format!("--slots-keep 非数字：{e}"))?;
+                        i += 2;
+                    }
+                    "--slot-minutes" => {
+                        slot_minutes = args
+                            .get(i + 1)
+                            .ok_or("--slot-minutes 需要数字")?
+                            .parse()
+                            .map_err(|e| format!("--slot-minutes 非数字：{e}"))?;
+                        i += 2;
+                    }
+                    other => return Err(format!("未知参数：{other}")),
+                }
+            }
+            let db = Db::open(Path::new(db_path), &key).map_err(|e| e.message)?;
+            let result = backup::incremental_slot_tick(
+                &db,
+                Path::new(root),
+                now,
+                chains_keep,
+                slots_keep,
+                slot_minutes,
+            )
+            .map_err(|e| e.message)?;
+            println!("{}", json!({"ok": true, "command": "incremental-tick", "db": db_path, "root": root, "result": result}));
+        }
+        Some("incremental-restore") => {
+            let chain = args.get(2).ok_or("用法：incremental-restore <chain-dir> <dest>")?;
+            let dest = args.get(3).ok_or("用法：incremental-restore <chain-dir> <dest>")?;
+            let manifest = backup::restore_incremental(Path::new(chain), Path::new(dest), &key)
+                .map_err(|e| e.message)?;
+            println!("{}", json!({"ok": true, "command": "incremental-restore", "chain": chain, "dest": dest, "manifest": manifest}));
+        }
+        Some("incremental-verify") => {
+            let chain = args.get(2).ok_or("用法：incremental-verify <chain-dir>")?;
+            let manifest =
+                backup::verify_incremental(Path::new(chain), &key).map_err(|e| e.message)?;
+            println!("{}", json!({"ok": true, "command": "incremental-verify", "chain": chain, "manifest": manifest}));
+        }
+        _ => return Err("用法：backup <db> <out> | verify <backup> | restore <backup> <dest> | tick <db> <backup-root> [--now RFC3339] [--daily-keep N] [--slots-keep N] [--slot-minutes N] | incremental-tick <db> <backup-root> [--now RFC3339] [--chains-keep N] [--slots-keep N] [--slot-minutes N] | incremental-restore <chain-dir> <dest> | incremental-verify <chain-dir>".into()),
     }
     Ok(())
 }

@@ -1,5 +1,5 @@
 [Unit]
-Description=CRM-Car 加密备份（每日全量 + 15 分钟快照）
+Description=CRM-Car 加密备份（每日 base + 15 分钟 WAL 页级增量）
 Documentation=https://localhost/
 After=local-fs.target
 
@@ -10,8 +10,9 @@ Group=crm
 # 主密钥：优先 systemd 凭据（0600/0400），也兼容 CRM_KEY_FILE/CRM_KEY_HEX。
 LoadCredential=crm_key:/etc/crm/crm.key
 # 目录约定：库 /var/lib/crm/crm.db；备份根 /var/lib/crm/backups。
-# 15 分钟任务：首次进入新的一天先做每日全量，其余 slot 做 15 分钟快照；保留 7 天全量 + 96 份 15 分钟快照（24h）。
-ExecStart=/usr/local/bin/crm-backup tick /var/lib/crm/crm.db /var/lib/crm/backups --daily-keep 7 --slots-keep 96 --slot-minutes 15
+# 15 分钟任务：跨日/链失效时重建 base（原始主库 + WAL），其余 slot 只追加 WAL 后缀段；
+# 保留 7 条链（按天）+ 每链最多 96 段（24h）。全量 `tick` 仍保留作回退，两者不共用目录。
+ExecStart=/usr/local/bin/crm-backup incremental-tick /var/lib/crm/crm.db /var/lib/crm/backups --chains-keep 7 --slots-keep 96 --slot-minutes 15
 Nice=10
 IOSchedulingClass=idle
 TimeoutStartSec=3600

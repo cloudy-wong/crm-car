@@ -1,22 +1,22 @@
 # STATUS · CRM-Car 施工状态
 
 > 唯一进度源：本文件「当前阶段」+ `docs/R-MATRIX.md`。中断后从「当前阶段」续跑。
-> 本次交接点：**S8.4-B 出口**。本地库 ↔ 远端 server 自动同步已接线（push/pull/冲突/墓碑/设备 token/后台循环）；全量 189 passed；真实 TCP 双实例 15 PASS、真实桌面进程 8 PASS；S8.4-D（15min 增量）未开始。
+> 本次交接点：**S8.4-D 出口**。15 分钟 WAL 页级增量（base + 后缀段）已实现并演练：396MB 库 4 段合计占 base 0.3829%，恢复清单一致；缺段/损坏拒绝；checkpoint/最后连接关闭自动重建 base。全量测试见下；S9 不进入。
 
 ## 元信息
 
 | 项 | 值 |
 |---|---|
 | 工作区 | `/mnt/persistent/DSH NEXT/CRM-Car` |
-| 交接时间 | 2026-12-13（Asia/Shanghai）S8.4-B 收口 |
+| 交接时间 | 2026-12-13（Asia/Shanghai）S8.4-D 收口 |
 | 执行者 | DSH 会话 `lead` |
 | 需求基线 | `requirements/需求想法细节.txt` sha256 `758112c349ad4cfc50891887949e9f590c67efbf817f675879c7d86ee5f28d11`（637 行 / 33496 字符） |
 | 技术栈 | A2：Tauri 2 + Rust 领域核 + React/TS；Cargo workspace + pnpm |
-| 交接 tag | `s8.4b`（S8.4-B 收口；`s8.4`、`s8.3`、`s8.2`、`s8.1`、`s8`、`s7`…`s0-s1` 保留可回退） |
+| 交接 tag | `s8.4d`（S8.4-D 收口；`s8.4b`、`s8.4`、`s8.3`、`s8.2`、`s8.1`、`s8`、`s7`…`s0-s1` 保留可回退） |
 
 ## 当前阶段
 
-**S8.4-B 出口**。S0–S8.4-B 门禁已复跑；S8.4-D 与 S9 起不进入。
+**S8.4-D 出口**。S0–S8.4-D 门禁已复跑；S9、30 人并发、Windows/Android、异地容灾不进入。
 
 已完成并留有证据：
 
@@ -34,6 +34,7 @@
 - S8.3：桌面改为**内嵌 axum 本地服务 + 本地 SQLCipher**（窗口加载 `127.0.0.1:18787`，Web dist 由本地服务提供）；修复默认 `fetch` 未绑定 `Window` 的登录 bug；详情增加名称/电话/行业编辑；6 步手测全部执行（登录/改密/列表搜索/详情编辑/冲突裁决/CSV+XLSX 导出）；删除改为校验 `base_row_version`（缺失或不一致进 conflict，不静默覆盖）；备份新增 15 分钟 slot（`--slot-minutes 15`，全量快照）；`verify.py` 测试计数改为文件+函数双口径；`cargo fmt` 全仓。证据：`deliverables/evidence/tauri-manual/S8.3-手测记录.md`、`s8.3-gate.txt`。
 - S8.4-A：`core/src/files.rs::DiskFiles` 实现 `Files`（内容寻址键、原子写、0600、路径穿越拒绝），desktop 注入替换 `MemoryFiles`；上传→关闭→重启→下载 SHA-256 一致，磁盘 90B 密文、明文探针 0。Web `downloadBlob` 检测 Tauri 后把字节交 `save_export_file`，Rust 用 GTK 保存对话框真实落盘；CSV 改 Blob 保留 BOM；命令 ACL/capability 与 debug 资源解析修复。证据：`deliverables/evidence/tauri-manual/S8.4-手测记录.md`、`s8.4-gate.txt`。
 - S8.4-B：新增 `core/src/sync_client.rs`（pull 应用/字段级合并/冲突/墓碑/push 队列与 `change_id` 幂等）与 `core/src/store/sync_apply.rs`（同步落库，保持 store 边界）；迁移 0003 加 `sync_state/sync_entity/sync_conflict`。server pull 支持 `include_own=1` 拉回自身 push 的规范结果；本地冲突表直接驱动既有冲突页，裁决后按服务端快照重建基线再 push。桌面读 `CRM_SYNC_SERVER/CRM_SYNC_TOKEN` 启动后台循环（默认 30s）、托盘“立即同步”、本地 `POST /sync/run`；断网只写 `last_error`，本地 CRUD 不受影响。设计：`docs/S8.4-B-同步协议映射.md`。证据：`core/tests/s8_4_sync.rs` 7 条、`scripts/s8_4_sync.sh`（15 PASS）、`scripts/s8_4_desktop_sync.sh`（8 PASS）、`s8.4-gate.txt`。
+- S8.4-D：先调研再实现。结论：SQLCipher 无公开页级增量 API；`VACUUM INTO` 虽保留 salt 但重写页、无法接源 WAL（实测 598016B 中 595732B 不同，源 WAL 直接报 malformed），外部 restic/borg/rsync 属运维层且对重写密文去重收益近 0；可用路线是“原始主库 base + WAL 后缀段”。实现 `incremental_slot_tick`/`restore_incremental`/`verify_incremental`：`BEGIN IMMEDIATE` 内复制 base、之后只追加 WAL 后缀，逐段 SHA-256/偏移校验，恢复后比对清单；checkpoint/salt 变化/跨日/段数上限/主库变化但 WAL 为空时重建 base（`kind=base`，不叫增量）。CLI `incremental-tick|restore|verify`，systemd 改用增量。设计 `docs/S8.4-D-页级增量设计.md`；证据 `core/tests/s8_4_incremental.rs` 6 条、`scripts/s8_4d_evidence.sh`、`deliverables/evidence/s8.4d-gate.txt`。
 
 ## S5 已补齐的实现缺口（详见报告 §6.14）
 
@@ -126,7 +127,7 @@
 | Rust 全量测试 | `cargo test --workspace` | **175 passed / 0 failed**（S8.2 新增 6 条：s8_backup +2、sync_api +1、bootstrap +3） |
 | S8.2 门禁脚本 | `bash scripts/s8_2_evidence.sh` | 定向 17 条；真实 Chromium PNG 720×360；0600 key file 可读、0644 拒绝；备份 tick 幂等、restore 481ms；证据 `deliverables/evidence/s8.2-gate.txt` |
 | 真实浏览器 PNG | `node scripts/png_export_check.mjs ...` | Chromium 159.0.8154.58，720×360，10,118 bytes；证据 `deliverables/evidence/png/chart-export.png` |
-| 备份调度 | `crm-backup tick` + `scripts/systemd` | 每日全量 `daily/crm-20260601.db` + 小时快照 `hourly/crm-20260601T01.db`；15 万客户库 restore 481ms；RPO≤1h；15min 增量未实现 |
+| 备份调度 | `crm-backup tick` + `scripts/systemd` | 每日全量 `daily/crm-20260601.db` + 小时快照 `hourly/crm-20260601T01.db`；S8.4-D 另加 `incremental/` WAL 页级增量链；15 万客户库 restore 481ms；RPO≤15min（增量正常时） |
 | Web 测试 | `pnpm --dir web test` | **16 passed / 0 failed / 5 个测试文件** |
 | 静态审计 | `python3 scripts/static_check.py --repo .` | `ok=true`，`failures=[]` |
 | 报告自检 | `python3 kit/scripts/verify.py --report deliverables/施工与验收报告.md --repo .` | 报告 44,674 字符（12000–45000 内）；**硬错误 0**；警告 1 项（`存在可执行测试` 启发式） |
@@ -261,7 +262,7 @@
 | `sync_status` 走注入时钟 | 通过 | `server/tests/sync_api.rs::test_s8_2_sync_status_uses_injected_clock` |
 | 生产密钥路径（0600/0400、systemd 凭据、0644 拒绝） | 通过 | `server/src/bootstrap.rs` 3 条单测；`scripts/s8_2_evidence.sh` 第 4 节 |
 | 备份每日全量 + 每小时快照、幂等、保留 | 通过 | `core/tests/s8_backup.rs` 2 条；`scripts/systemd/` |
-| RPO/RTO 演练 | 通过（有边界） | 15 万客户库 restore 802ms、清单一致；15 分钟任务正常时 RPO≤15min；未实现页级增量、异地容灾不做 |
+| RPO/RTO 演练 | 通过（有边界） | 15 万客户库 restore 802ms、清单一致；全量 15 分钟任务 RPO≤15min；S8.4-D WAL 页级增量已实现并演练（396MB 4 段占 base 0.3829%）；异地容灾不做 |
 | 真实浏览器 PNG | 通过 | `scripts/png_export_check.mjs` → Chromium 159 720×360 PNG；`s8.2-gate.txt` 第 2 节 |
 | Tauri 窗口启动 | 通过（部分） | 1280×800 登录页截图 `tauri-manual/02-tauri-window.png`；6 步交互/本地离线模式未做 |
 | 全量测试 | 通过 | `cargo test --workspace` 175 passed / 0 failed |
@@ -280,11 +281,11 @@
 
 ## 未完成项（交接清单）
 
-1. **S8.4-D 与 S9 不进入**：A/C/B 已完成；15 分钟页级增量（D）、30 人并发、Windows/Android、异地容灾、deb/rpm/AppImage、自动更新/签名分发不在本次范围。S8.4-B 的边界：多用户身份表同步、附件二进制同步、托盘“立即同步”真实点击未做。
+1. **S9 不进入**：A/C/B/D 已完成；30 人并发、Windows/Android、异地容灾、deb/rpm/AppImage、自动更新/签名分发不在本次范围。S8.4-B 的边界：多用户身份表同步、附件二进制同步、托盘“立即同步”真实点击未做；S8.4-D 的边界：小库段可能大于 base、跨大版本不承诺旧链可恢复。
 2. **Tauri 桌面**：S8.4 已补导出落盘、DiskFiles 附件、pacman 包/托盘/首启引导；系统 `/` 的 `pacman -U` 需 sudo 密码（本会话不可输入），真实 `pacman -U/-R` 已在隔离可写 root 完成；真实 `ksecretd --pam-login` keyring 首启写入/重启解锁已复核，PAM 登出重登未重放。
 3. **图表 PNG 浏览器导出**：S8.2 已用真实 Chromium 159（headless + CDP）执行 `exportSvgAsPng`，落盘 720×360 PNG（`deliverables/evidence/png/chart-export.png`）——已解决。jsdom 仍无 canvas，单测不覆盖该路径。
 4. **旧版 `.xls` / ODS**：本期实现 CSV + XLSX 双向；`.xls`/ODS 未接，错误回流仍为 CSV。
-5. **备份调度与容灾**：`crm-backup tick` 支持 `--slot-minutes 15`（每日全量 + 15 分钟 slot，幂等/保留），systemd timer 为 `*:0/15`；15 分钟任务正常时 RPO≤15min，15 万客户库 restore 802ms、清单一致。**快照是全量副本，不是 SQLCipher 页级增量**；异地容灾按需求不做。
+5. **备份调度与容灾**：`crm-backup tick` 仍是全量副本（每日全量 + 15 分钟 slot），作为回退；`incremental-tick` 为 15 分钟 WAL 页级增量，systemd timer 为 `*:0/15` 并改用增量。396MB 库 base 414,224,384B/33.2s，4 段 379–408KB/189–212ms，合计占 base 0.3829%，恢复 42.2s 清单一致；648KB 小库每段约 770KB（段可大于 base）。checkpoint/最后连接关闭/跨日会重建 base；异地容灾不做。
 6. **Secret Service 生产解锁路径**：生产正常桌面走 PAM 解锁 login collection；服务器/headless 用 `CRM_KEY_FILE`（0600/0400）或 systemd 凭据 `$CREDENTIALS_DIRECTORY/crm_key`（有单测，0644 拒绝）。session collection 只在 `CRM_ALLOW_SESSION_COLLECTION=1` 时降级；不同发行版 PAM/KWallet 仍需现场复核。
 7. **`sync_status.server_time`**：已改为注入 `now`（handler/app/desktop 均传 Clock），FixedClock 用例通过；无遗留。
 8. **删除不静默丢数据**：S8.3 已收紧——`op=delete` 校验 `base_row_version`；缺失或与库里不一致时写 `conflict`（`conflict_fields=["deleted_at"]`），由 UI 选“保留服务端/保留本地”；已删除的重复删除仍幂等。用例 `test_s8_3_stale_delete_conflict_and_resolution`。
@@ -293,25 +294,25 @@
 
 ## S8.4 待办（新会话入口）
 
-S8.4-A/C/B 已收口；D（15min 增量）未开始，提示词与入口见
-[S8.4-交接与新会话提示词.md](S8.4-交接与新会话提示词.md)：
+S8.4-A/C/B/D 已收口，S9 不进入。D 的入口与边界见
+[`S8.4-D-页级增量设计.md`](S8.4-D-页级增量设计.md)：
 
 | 会话 | 范围 | 关键入口 |
 |---|---|---|
 | A | WebKitGTK 导出落盘 + 附件持久化 | **已完成**（S8.4-A） |
 | B | 本地库 ↔ 远端 server 自动同步 | **已完成**（S8.4-B）：`core/src/sync_client.rs`、`scripts/s8_4_sync.sh` |
 | C | Tauri 安装包 + 托盘 | **已完成**（S8.4-C） |
-| D | 15 分钟页级增量 | 未开始：`core/src/backup.rs`（先调研，不得把全量快照叫增量） |
+| D | 15 分钟页级增量 | **已完成**（S8.4-D）：`core/src/backup.rs`、`scripts/s8_4d_evidence.sh`、`s8.4d-gate.txt` |
 
-**不要在一个会话里做完 A–D**；B 最大，D 研究型。每个会话结束仍按 §10.2 更新 STATUS/报告并 commit。
+D 的结论不是“SQLCipher 有页级 API”，而是“应用层 WAL 归档”；不要把它扩展解释为逻辑 CDC、跨版本恢复或异地容灾。
 
 ## 下次第一条命令
 
 ```bash
-python3 kit/scripts/verify.py --selftest && bash scripts/s8_4_evidence.sh
+python3 kit/scripts/verify.py --selftest && bash scripts/s8_4d_evidence.sh
 ```
 
-本期交付到 S8.4-B 收口；继续演进先做 S8.4-D（页级增量），或按 `AGENTS.md` §12 评估 Windows/Android；不在未更新需求基线前扩范围。
+本期交付到 S8.4-D 收口；S9 的 30 人并发、Windows/Android、异地容灾等需先更新需求基线，不在本轮扩范围。
 
 ## 阶段记录
 
@@ -331,6 +332,7 @@ python3 kit/scripts/verify.py --selftest && bash scripts/s8_4_evidence.sh
 | S8.3 能力补齐 | 完成 | `cargo test --workspace` + 桌面 6 步 + `cargo fmt --check` | 177 全量测试绿；桌面内嵌本地服务 + SQLCipher 并完成 6 步；15 分钟 slot；stale delete→conflict；verify warnings=[]；fmt 清零；证据落盘 |
 | S8.4-A/C 收口 | 完成 | `bash scripts/s8_4_evidence.sh` + `bash scripts/s8_4_install_test.sh` | 182 全量测试绿；导出对话框真实落盘 CSV/XLSX；DiskFiles 附件重启可读；pacman 包 + 舞台安装/卸载；托盘/首启引导；verify warnings=[]；证据落盘 |
 | S8.4-B 收口 | 完成 | `bash scripts/s8_4_sync.sh` + `bash scripts/s8_4_desktop_sync.sh` + `cargo test --workspace` | 189 全量测试绿；双向同步/字段合并/冲突裁决/丢响应幂等/墓碑/断网可写 7 条；真实 TCP 双实例 15 PASS；真实桌面进程 8 PASS；verify 硬错误 0；证据落盘 |
+| S8.4-D 收口 | 完成 | `bash scripts/s8_4d_evidence.sh` + `cargo test --workspace` | 195 全量测试绿（含 6 条增量定向）；研究探针证明 VACUUM 不可接 WAL、raw base+WAL 可恢复、段可拼接；小库/396MB 库 base+增量恢复清单一致；缺段/损坏拒绝；同槽幂等；checkpoint/连接关闭后重建 base；证据落盘 |
 
 ## 可复现命令
 
@@ -412,7 +414,7 @@ cd ../../../../../.. && bash scripts/s8_4_install_test.sh
 | 报表 P95 超标 | 已优化：M-03/M-04 SQL 聚合、M-11 批量读 E19、覆盖索引；实测 1467.9ms ≤2000ms（S8 证据） |
 | 桌面窗口/交互/打包 | S8.4 已补导出落盘、附件 DiskFiles、pacman 包/托盘/首启引导；系统 `/` 受 sudo 密码限制，隔离 root 真实 pacman 事务已验；无 deb/rpm/AppImage/自动更新 |
 | 远程同步 | S8.4-B 已接后台循环/托盘手动/本地 `/sync/run`；断网写 `last_error` 不阻塞 CRUD；多用户身份表与附件二进制同步未做 |
-| 15 分钟快照存储开销 | `--slot-minutes 15` 为全量副本；`slots-keep 96` 约 24h，按库大小调整；未实现页级增量 |
+| 15 分钟备份存储开销 | 全量 `tick` 仍是副本；`incremental-tick` 为 base+WAL 后缀段，396MB 库 4 段占 base 0.3829%，但小库段可大于 base；checkpoint/最后连接关闭/跨日重建 base；96 段/链、7 链保留 |
 | 删除冲突 | `op=delete` 已校验 `base_row_version`，不一致进 conflict；重复删除已幂等 |
 | 无 PAM 会话时 login keyring 锁定 | 生产走 PAM；服务器/headless 用 0600 key file 或 systemd 凭据（有测试）；session collection 仅显式 opt-in；PAM 路径未在真实发行版复核 |
 | 多用户 HTTP 权限未跨进程实测 | 已有同一 router 的全栈用例 + admin 真实 TCP；S8 用 `s8_dual_sync.sh` 做桌面↔Web 同步 17 PASS，UI 联调未做 |

@@ -1,10 +1,10 @@
 # S9 状态（唯一进度源）
 
-> 最后更新：2026-12-13（S9.A1 完成；A2 等待用户确认；tag `s9.a1`）
-> 基线：tag `s9.a1`；0A/0B/0C 设计 + A1 代码已收口。
-> 当前单元：**S9.A1 已完成**；下一单元 A2（用户管理 UI）**等待用户确认，未排期**。
-> 下一步：用户确认后读 `s9/prompts/units/a2.md`，从 master 开分支 `s9/a2-user-admin-ui`。
-> 链状态：`s9/queue/CHAIN` = `enabled=0, next=S9.A2`；未自动调度 A2。
+> 最后更新：2026-12-13（S9.A2 已排期；用户已确认进入下一会话链；基线 tag `s9.a1`）
+> 基线：tag `s9.a1` / `ab0f8b0`；0A/0B/0C 设计 + A1 代码已收口。
+> 当前单元：**S9.A2（用户管理 UI）已排期**，由一次性 schedule 在新顶层会话执行；A2 后停，等待用户确认 A3。
+> 下一步：等待 A2 会话按 `s9/prompts/units/a2.md` 启动；从 master 开分支 `s9/a2-user-admin-ui`。
+> 链状态：`s9/queue/CHAIN` = `enabled=1, next=S9.A2`；A2 PASS 后置 `enabled=0, next=S9.A3`，不自动调度 A3。
 
 ## 1. 已确认决策
 
@@ -28,7 +28,7 @@
 | 0B 附件同步设计 | 完成 | `design/attachments.md`（382 行，矩阵 53=25 正/28 反）、`evidence/0b/{SUMMARY,REVIEW,CONTEXT}.md`；评审 3 轮 PASS；tag `s9.0b` |
 | 0C 容灾设计 | 完成 | `design/dr.md`（356 行，矩阵 50=20 正/30 反）、`evidence/0c/{SUMMARY,REVIEW,REVIEW-round2,REVIEW-round2-delta,CONTEXT}.md`；评审 2 轮 FAIL→PASS + 收口润色；tag `s9.0c` |
 | A1 用户管理 API | 完成 | 21 用例；full-gate PASS；verifier 2 轮 PASS；`evidence/a1/`；tag `s9.a1` |
-| A2 用户管理 UI | 未开始 | 依赖 A1；等待用户确认 |
+| A2 用户管理 UI | 已排期 | 依赖 A1；一次性 schedule target=new；启动读 `prompts/units/a2.md`；A2 后停 |
 | A3 身份同步 | 未开始 | 依赖 0A/A1 |
 | A4 桌面 profile | 未开始 | 依赖 A3 |
 | A5 权限/掩码对齐 | 未开始 | 依赖 A4 |
@@ -71,6 +71,7 @@
 | 2026-12-13 | S9.0C 容灾设计 | 完成（评审 2 轮 PASS，tag `s9.0c`） | 等用户确认；确认后按 `ROADMAP.md` A1 生成任务包，开分支 `s9/a1-user-admin` |
 | 2026-12-13 | S9.A1 排期 | 已调度（一次性新会话） | 读 `s9/prompts/units/a1.md`；只做 A1；不要调度 A2 |
 | 2026-12-13 | S9.A1 用户管理 API | 完成（21 用例，verifier 2 轮 PASS，tag `s9.a1`） | 等待用户确认 A2；确认后读 `s9/prompts/units/a2.md`，开分支 `s9/a2-user-admin-ui` |
+| 2026-12-13 | S9.A2 排期 | 已调度（一次性新会话） | 读 `s9/prompts/units/a2.md`；只做 A2；不要调度 A3 |
 
 ## 5. 已知小尾巴
 
@@ -92,4 +93,4 @@
 - 不在 `crm-car-design/` 下读写。
 - 代码单元从当前 master 开分支 `s9/<unit>`；不直接改 master。
 - 设计单元（0A/0B/0C）只改 `s9/` 文档，可直接在 master 提交。
-- 链状态在 `s9/queue/CHAIN`（git 忽略）：`enabled=1, next=S9.A1`（一次性新会话）；A1 完成后置 `enabled=0, next=S9.A2`，等待用户确认。
+- 链状态在 `s9/queue/CHAIN`（git 忽略）：`enabled=1, next=S9.A2`（一次性新会话）；A2 完成后置 `enabled=0, next=S9.A3`，等待用户确认。

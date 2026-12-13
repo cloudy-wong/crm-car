@@ -1,10 +1,10 @@
 # S9 状态（唯一进度源）
 
-> 最后更新：2026-12-13（S9.0B 完成，独立评审 3 轮 PASS；tag `s9.0b`）
-> 基线：tag `s8.4d` / `c4a69d9`；0A/0B 设计已收口，业务代码未动。
-> 当前单元：**S9.0C（容灾/备份设计）**，由一次性 schedule 在新顶层会话执行；0C 后停，等待用户确认 A1。
-> 下一步：等待 S9.0C 会话按 `s9/prompts/units/0c.md` 启动并写回 `CONTEXT.md`。
-> 0C 调度：一次性、target=new；下一单元以 `s9/queue/CHAIN` 为准（`next=S9.0C`）。
+> 最后更新：2026-12-13（S9.0C 完成，独立评审 2 轮 PASS + 收口润色；tag `s9.0c`）
+> 基线：tag `s8.4d` / `c4a69d9`；0A/0B/0C 设计已收口，业务代码未动。
+> 当前单元：**设计阶段完成**（0A/0B/0C）；下一单元 S9.A1，等待用户确认后再开代码链。
+> 下一步：用户确认后按 `ROADMAP.md` A1 生成任务包，从 master 开分支 `s9/a1-user-admin`。
+> 链状态：`s9/queue/CHAIN` 已停（`enabled=0, next=S9.A1`）；0C 后不自动调度。
 
 ## 1. 已确认决策
 
@@ -26,8 +26,8 @@
 |---|---|---|
 | 0A 身份/租户/权限设计 | 完成 | `design/identity.md`、`evidence/0a/{SUMMARY,REVIEW,CONTEXT}.md`；评审 2 轮 PASS；tag `s9.0a` |
 | 0B 附件同步设计 | 完成 | `design/attachments.md`（382 行，矩阵 53=25 正/28 反）、`evidence/0b/{SUMMARY,REVIEW,CONTEXT}.md`；评审 3 轮 PASS；tag `s9.0b` |
-| 0C 容灾设计 | 已排期 | 一次性 schedule target=new；启动读 `prompts/units/0c.md`；0C 后停 |
-| A1 用户管理 API | 未开始 | 依赖 0A（已完成） |
+| 0C 容灾设计 | 完成 | `design/dr.md`（356 行，矩阵 50=20 正/30 反）、`evidence/0c/{SUMMARY,REVIEW,REVIEW-round2,REVIEW-round2-delta,CONTEXT}.md`；评审 2 轮 FAIL→PASS + 收口润色；tag `s9.0c` |
+| A1 用户管理 API | 未开始 | 依赖 0A（已完成）；**等待用户确认后才开代码链** |
 | A2 用户管理 UI | 未开始 | 依赖 A1 |
 | A3 身份同步 | 未开始 | 依赖 0A/A1 |
 | A4 桌面 profile | 未开始 | 依赖 A3 |
@@ -53,6 +53,9 @@
 | S9.0B 静态审计 | ok=true, checked=14, failures=[] |
 | S9.0B 迁移 SQL 复现 | fix-schema-full 14/14；verifier 独立 16/16（临时库全量 0005） |
 | S9.0B cargo/Web | 未跑（按 0B 门禁：只设计、不涉代码） |
+| S9.0C 设计评审 | PASS（2 轮：FAIL 2 严重/3 一般 → 修复 → PASS；6 条非阻断收口润色后 delta PASS；见 `evidence/0c/REVIEW-round2*.md`） |
+| S9.0C 静态审计 | ok=true, checked=14, failures=[]（顶层复跑） |
+| S9.0C cargo/Web | 未跑（设计单元，只改 `s9/` 文档） |
 
 ## 4. 会话日志
 
@@ -62,6 +65,7 @@
 | 2026-12-13 | S9.0A 排期 | 等待启动 | 读 `s9/prompts/units/0a.md`；只做 0A；按预算决定是否链 0B |
 | 2026-12-13 | S9.0A 身份设计 | 完成（评审 2 轮 PASS，tag `s9.0a`） | 读 `s9/prompts/units/0b.md`；只做 0B |
 | 2026-12-13 | S9.0B 附件设计 | 完成（评审 3 轮 PASS，tag `s9.0b`） | 读 `s9/prompts/units/0c.md`；只做 0C |
+| 2026-12-13 | S9.0C 容灾设计 | 完成（评审 2 轮 PASS，tag `s9.0c`） | 等用户确认；确认后按 `ROADMAP.md` A1 生成任务包，开分支 `s9/a1-user-admin` |
 
 ## 5. 已知小尾巴
 
@@ -70,12 +74,15 @@
 - 根 `docs/STATUS.md`、`deliverables/施工与验收报告.md`、`docs/S8.4-B-同步协议映射.md` 还有 3 处“托盘立即同步未实测/部分”的旧口径；S8.4-B 证据 `c43f419` 已证明 PASS。建议在 S9.12 整合时一并修正，避免现在碰旧工作流文件。
 - `identity.md` 验收矩阵 34 条（17 正 / 17 反）结果列均为“待实现”，A1–A6 需逐条落用例；设计期未跑 cargo/Web。
 - 顶层 0A 的计量见 `evidence/0a/CONTEXT.md`：单文件计 18 次、编排 8 次；结论为单元大小合适。
+- 0C 设计残余（B4a 首日处理，见 `design/dr.md` §8/§9）：MinIO versioning 7d、WAL 增量是否列 B4c、242.42Mbps 恢复带宽的书面降级、`dr` feature default-on、sidecar v2 升级；另 B4a 需补 `prune_backup_dir` 的 pending 参数、`last_ok/last_full_ok` 更新语义、`put_if_absent` 单写者措辞。
+- 0C 已知边界：identity+恢复码同失不可恢复；server 沦陷可投毒、root 可读删除凭据；单异地目标 SPOF；首次 200GB 播种@20Mbps≈22.2h；SFTP rename 竞态窗口需实测。
+- B4 拆分按 `design/dr.md` §9：B4a 基础/后端/密钥/测试环境，B4b 恢复/监控/演练，B4c WAL 增量（待定）；附件容灾仍依赖 B2。
 
 ## 6. 开工前检查
 
-- 确认没有其他会话在改同一仓库（0B 已收口，工作区仅 `s9/` 文档改动）。
+- 确认没有其他会话在改同一仓库（0C 已收口，工作区仅 `s9/` 文档改动）。
 - `git rev-parse s8.4d` = `c4a69d9`。
 - 不在 `crm-car-design/` 下读写。
 - 代码单元从当前 master 开分支 `s9/<unit>`；不直接改 master。
 - 设计单元（0A/0B/0C）只改 `s9/` 文档，可直接在 master 提交。
-- 链状态在 `s9/queue/CHAIN`（git 忽略）：`enabled=1, next=S9.0C`。
+- 链状态在 `s9/queue/CHAIN`（git 忽略）：`enabled=0, next=S9.A1`（等待用户确认，不自动调度）。

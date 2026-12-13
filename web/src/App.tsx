@@ -1,8 +1,16 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ApiClient, ApiError, type Account, type AttachmentMeta, type Conflict, type CustomFieldDef, type Opportunity, type SavedView as ApiSavedView, type SyncStatus } from "./api";
 import { AdminUsers } from "./AdminUsers";
 import { detectLocale, formatDate, t, type Locale } from "./i18n";
-import { renderAccountCell, sanitizeAccount } from "./mask";
+import {
+  permissionAwareFetch,
+  permissionSnapshotOf,
+  permissionsChanged,
+  renderAccountCell,
+  sanitizeAccount,
+  shouldRefreshPermissions,
+  type PermissionRefreshTrigger,
+} from "./mask";
 import { CUSTOM_FIELD_TYPES, applyView, type SavedView } from "./views";
 import { INDUSTRIES } from "./industry";
 import { downloadBlob, downloadText } from "./download";
@@ -12,13 +20,67 @@ type Page = "accounts" | "pipeline" | "dashboard" | "import" | "conflicts" | "se
 type Drill = { code: ChartCode; label?: string } | null;
 
 export default function App() {
-  const [api] = useState(() => new ApiClient());
+  const refreshRef = useRef<(trigger: PermissionRefreshTrigger) => void>(() => undefined);
+  const [api] = useState(
+    () =>
+      new ApiClient(
+        undefined,
+        permissionAwareFetch((trigger) => refreshRef.current(trigger)),
+      ),
+  );
   const [locale, setLocale] = useState<Locale>(detectLocale);
   const [page, setPage] = useState<Page>("accounts");
   const [logged, setLogged] = useState(false);
   const [mustChange, setMustChange] = useState(false);
   const [error, setError] = useState("");
   const [drill, setDrill] = useState<Drill>(null);
+  const [permissionSeq, setPermissionSeq] = useState(0);
+
+  const refreshPermissions = useCallback(
+    async (trigger: PermissionRefreshTrigger) => {
+      if (!api.accessToken) return;
+      const prev = permissionSnapshotOf(api.user);
+      try {
+        const me = await api.reloadProfile();
+        const next = permissionSnapshotOf(me);
+        if (trigger === "epoch_mismatch" || permissionsChanged(prev, next)) {
+          setPermissionSeq((n) => n + 1);
+        }
+      } catch {
+        // Offline / refresh failure: keep the old snapshot; server still trims on the next request (R-016).
+      }
+    },
+    [api],
+  );
+
+  useEffect(() => {
+    refreshRef.current = (trigger) => {
+      void refreshPermissions(trigger);
+    };
+  }, [refreshPermissions]);
+
+  useEffect(() => {
+    if (logged) void refreshPermissions("login");
+  }, [logged, refreshPermissions]);
+
+  useEffect(() => {
+    let last = Date.now();
+    const maybeRefresh = () => {
+      if (shouldRefreshPermissions("focus", last)) {
+        last = Date.now();
+        void refreshPermissions("focus");
+      }
+    };
+    const onVisibility = () => {
+      if (document.visibilityState === "visible") maybeRefresh();
+    };
+    window.addEventListener("focus", maybeRefresh);
+    document.addEventListener("visibilitychange", onVisibility);
+    return () => {
+      window.removeEventListener("focus", maybeRefresh);
+      document.removeEventListener("visibilitychange", onVisibility);
+    };
+  }, [refreshPermissions]);
 
   const onLogin = useCallback(async (login: string, password: string) => {
     setError("");
@@ -64,23 +126,26 @@ export default function App() {
           {t(locale, "auth.logout")}
         </button>
       </aside>
-      <main className="content">
-        <SyncBadge api={api} locale={locale} />
-        {page === "accounts" && <AccountsPage api={api} locale={locale} drill={drill} />}
-        {page === "pipeline" && <PipelinePage api={api} locale={locale} drill={drill} />}
-        {page === "dashboard" && (
-          <DashboardPage
-            api={api}
-            locale={locale}
-            onDrill={(next) => {
-              setDrill(next);
-              setPage(["C-08", "C-09", "C-10", "C-04", "C-05"].includes(next.code) ? "accounts" : "pipeline");
-            }}
-          />
-        )}
-        {page === "import" && <ImportPage api={api} locale={locale} />}
-        {page === "conflicts" && <ConflictsPage api={api} locale={locale} />}
-        {page === "settings" && <SettingsPage api={api} locale={locale} />}
+      <main className="content" data-permissions-epoch={permissionSeq}>
+        {/* Permission change remounts the pages so cached rows are re-fetched under the new masks (R-016). */}
+        <div key={permissionSeq}>
+          <SyncBadge api={api} locale={locale} />
+          {page === "accounts" && <AccountsPage api={api} locale={locale} drill={drill} />}
+          {page === "pipeline" && <PipelinePage api={api} locale={locale} drill={drill} />}
+          {page === "dashboard" && (
+            <DashboardPage
+              api={api}
+              locale={locale}
+              onDrill={(next) => {
+                setDrill(next);
+                setPage(["C-08", "C-09", "C-10", "C-04", "C-05"].includes(next.code) ? "accounts" : "pipeline");
+              }}
+            />
+          )}
+          {page === "import" && <ImportPage api={api} locale={locale} />}
+          {page === "conflicts" && <ConflictsPage api={api} locale={locale} />}
+          {page === "settings" && <SettingsPage api={api} locale={locale} />}
+        </div>
       </main>
     </div>
   );

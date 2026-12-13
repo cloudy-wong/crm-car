@@ -1,8 +1,9 @@
 unit=S9.A5 权限/掩码对齐
-top_tool_calls=约 34（含两轮 verifier 调度与阻塞落盘；超出 10 次预算，原因是第 2 轮 FAIL 后需核实严重 finding 并停链收口）
+top_tool_calls=约 45（两轮 FAIL + 停链落盘 + 用户恢复后 F3 修复/第 3 轮验收/合并收口；超出预算）
 top_context_pct=unknown
-worker_attempts=1（第 1 轮 FAIL 后退回修复一次：F1 401 单飞/清会话、F2 死分支、F3 快照消费）
-verifier_rounds=2（第 1 轮 FAIL：F1 严重；第 2 轮 FAIL：F3 回写缺陷）
-files_read=16
-结论：单元偏大（Web 回写链路 + 权限快照 + 双端测试），且 Web 写回与掩码展示耦合是主要风险点；
-建议 A5 修复后单独复验，不并入 A6。停链符合契约，未合并/未打 tag。
+worker_attempts=2（第 1 轮退回修 F1/F2/F3 快照消费；停链后用户恢复，第 2 次退回修 F3 回写/owner in_scope）
+verifier_rounds=3（FAIL：F1 401 循环；FAIL：F3 掩码手机回写；PASS：F3 关闭）
+files_read=18
+结论：PASS 收口（merge ae1729d，tag s9.a5）。单元偏大（Web 回写链路 + 权限快照 + 双端测试），
+两轮 FAIL 都是 verifier 抓到的真实缺陷（401 循环、掩码回写），说明 Web 展示/写回耦合风险高；
+A6 应避免在 Web 表单里直接编辑掩码字段。

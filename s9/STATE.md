@@ -1,10 +1,11 @@
 # S9 状态（唯一进度源）
 
-> 最后更新：2026-12-14（S9.A6 完成并合并，tag `s9.a6`；**A2→A6 链已收口停止**）
-> 基线：tag `s9.a5`（`5739c0e`）；0A/0B/0C 设计 + A1–A6 代码已收口。
-> 当前单元：**无（链已停）**。A6 是 A2→A6 链最后一单元，PASS 后按 `chain-a2-a6.md` 停链。
-> 下一步：**B1 等待用户确认**（不排期、不开分支）；用户确认后从 `prompts/units/b1.md` 起新会话。
-> 链状态：`s9/queue/CHAIN` = `enabled=0, next=S9.B1`；A6 锁已删除；无待执行 schedule。
+> 最后更新：2026-12-14 02:26（用户授权 **B1→B4 会话链**；B1 已排期为下一次会话；A2→A6 链已收口）
+> 基线：tag `s9.a6`（`2294728`）；0A/0B/0C 设计 + A1–A6 代码已收口。
+> 当前单元：**S9.B1（30 人并发）已排期**——一次性新会话 `schedule-bfae03a7-9b44-46ed-8323-6dca32c56dff`，`2026-12-13T18:26:00Z`（02:26 +08），target=new。
+> 下一步：等待 B1 会话按 `prompts/units/b1.md` + `chain-b1-b4.md` 启动；PASS 后自动排 B2，串行到 B4。
+> 链状态：`s9/queue/CHAIN` = `enabled=1, next=S9.B1`；`S9.B1.lock` 已创建；只预创建 B1 一个 schedule（禁止预建 B2–B4）。
+> B1→B4 规则：`s9/prompts/units/chain-b1-b4.md`；单元包 `b1.md`/`b2.md`/`b3.md`/`b4.md`（本轮新建）。B4 收口后 `enabled=0,next=S9.12`，**不排期 S9.12**。
 
 ## 1. 已确认决策
 
@@ -33,10 +34,10 @@
 | A4 桌面 profile | 完成 | `core/src/profile.rs` 等 9 文件；core 9/9 + desktop 8/8；verifier 2 轮 FAIL→PASS；`evidence/a4/`；tag `s9.a4` |
 | A5 权限/掩码对齐 | 完成 | verifier 3 轮 FAIL→FAIL→PASS；core 5/5 + server 9/9；workspace 247/0；merge `ae1729d`；tag `s9.a5`；见 `evidence/a5/` |
 | A6 归属/转交/离线拒绝 | 完成 | 4 实体 `/owner` 端点 + 归属白名单 + push Rejected + `/sync/rejected` + Web 红点；core 8/0、server 3/0、workspace 258/0；verifier 2 轮 FAIL→PASS（F1 team_id 绕过、F2 缺 base_row_version）；merge `e2de508`；tag `s9.a6`；见 `evidence/a6/` |
-| B1 30 人并发 | 未开始 | 依赖 A5；B2 不阻塞 |
-| B2 附件服务端/协议 | 未开始 | 依赖 0B/A5 |
-| B3 附件客户端 | 未开始 | 依赖 B2 |
-| B4 容灾实现 | 未开始 | 依赖 0C；附件容灾依赖 B2 |
+| B1 30 人并发 | 已排期 | 依赖 A5；一次性 schedule `2026-12-13T18:26Z` target=new；单元包 `prompts/units/b1.md` |
+| B2 附件服务端/协议 | 未开始 | 依赖 0B/A5；单元包 `b2.md`；由 B1 PASS 后按链规则排期 |
+| B3 附件客户端 | 未开始 | 依赖 B2；单元包 `b3.md`；由 B2 PASS 后按链规则排期 |
+| B4 容灾实现 | 未开始 | 依赖 0C；附件容灾依赖 B2；单元包 `b4.md`；由 B3 PASS 后按链规则排期，B4 为链终点 |
 | 12 整合/tag s9 | 未开始 | 依赖全部 |
 
 ## 3. 门禁状态
@@ -93,6 +94,7 @@
 | 2026-12-13 | S9.A4 桌面 profile | 完成（core 9/9 + desktop 8/8；workspace 233/0；verifier 2 轮 FAIL→PASS；tag `s9.a4`） | 等待 A5 会话；启动读 `s9/prompts/units/a5.md`，开分支 `s9/a5-permissions` |
 | 2026-12-14 | S9.A5 权限/掩码对齐 | 完成（verifier 3 轮 FAIL→FAIL→PASS；F3 修复 `2c84bfa`；workspace 247/0；merge `ae1729d`；tag `s9.a5`） | 等待 A6 会话；启动读 `s9/prompts/units/a6.md`，开分支 `s9/a6-owner-transfer` |
 | 2026-12-14 | S9.A6 归属/转交/离线拒绝 | 完成（verifier 2 轮 FAIL→PASS；core 8/0 + server 3/0；workspace 258/0；merge `e2de508`；tag `s9.a6`；链已停） | 等待用户确认 B1；确认后读 `s9/prompts/units/b1.md`，开分支 `s9/b1-concurrency` |
+| 2026-12-14 | B1→B4 链编排 | 用户授权；新建 `chain-b1-b4.md` + `b1.md`–`b4.md`；`CHAIN`=`enabled=1,next=S9.B1`；B1 已排期 02:26 | 等 B1 会话；启动读 `s9/prompts/units/b1.md`，开分支 `s9/b1-concurrency` |
 
 ## 5. 已知小尾巴
 
@@ -119,4 +121,4 @@
 - 不在 `crm-car-design/` 下读写。
 - 代码单元从当前 master 开分支 `s9/<unit>`；不直接改 master。
 - 设计单元（0A/0B/0C）只改 `s9/` 文档，可直接在 master 提交。
-- 链状态在 `s9/queue/CHAIN`（git 忽略）：`enabled=0, next=S9.B1`；A2→A6 链已收口，B1 及以后等待用户确认后再排期。
+- 链状态在 `s9/queue/CHAIN`（git 忽略）：`enabled=1, next=S9.B1`；A2→A6 已收口；B1→B4 由用户 2026-12-14 授权自动串行，B4 之后（S9.12）仍等待用户确认。

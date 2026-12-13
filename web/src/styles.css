@@ -40,3 +40,26 @@ button { cursor: pointer; }
 .login label { display: flex; flex-direction: column; gap: 4px; font-size: 13px; }
 .login button { background: #2563eb; color: #fff; border: 0; padding: 10px; border-radius: 6px; }
 pre { background: #f3f4f6; padding: 10px; border-radius: 6px; overflow: auto; font-size: 12px; }
+
+/* S9.A2 user management */
+.admin-tabs { display: flex; gap: 6px; border-bottom: 1px solid #e5e7eb; margin-bottom: 12px; }
+.admin-tabs button { background: transparent; border: 0; border-bottom: 2px solid transparent; border-radius: 0; padding: 8px 12px; color: #6b7280; }
+.admin-tabs button.active { border-bottom-color: #2563eb; color: #1d4ed8; font-weight: 600; }
+.admin-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.admin-table { width: 100%; }
+.admin-row-actions { display: flex; flex-wrap: wrap; gap: 4px; }
+.admin-row-actions button, .admin-actions button, .admin-pager button, .admin-form button { font-size: 12px; padding: 4px 8px; }
+.admin-row-actions button:disabled { opacity: 0.45; cursor: not-allowed; }
+.admin-form, .admin-filters { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; background: #fff; border: 1px solid #e5e7eb; border-radius: 8px; padding: 12px; margin: 12px 0; }
+.admin-form h4 { width: 100%; margin: 0 0 4px; }
+.admin-pager { display: flex; gap: 8px; margin: 12px 0; }
+.admin-error { background: #fef2f2; border: 1px solid #fca5a5; color: #991b1b; border-radius: 8px; padding: 8px 12px; margin: 12px 0; }
+.admin-error p { margin: 2px 0; }
+.admin-forbidden { background: #fff; border: 1px solid #e5e7eb; border-radius: 8px; padding: 24px; text-align: center; color: #6b7280; }
+.modal-backdrop { position: fixed; inset: 0; background: rgba(17,24,39,.45); display: flex; align-items: center; justify-content: center; padding: 24px; z-index: 50; }
+.modal { position: relative; width: min(720px, 100%); max-height: 84vh; overflow: auto; background: #fff; border-radius: 12px; padding: 20px; box-shadow: 0 24px 60px rgba(0,0,0,.25); }
+.modal h3 { padding-right: 64px; margin-top: 0; }
+.modal-close { position: absolute; top: 12px; right: 12px; font-size: 12px; padding: 4px 8px; }
+.admin-password code.admin-temp-password { display: block; font-size: 20px; letter-spacing: 1px; background: #f3f4f6; padding: 12px; border-radius: 8px; margin: 12px 0; user-select: all; }
+.admin-edit, .admin-password, .admin-delete, .admin-sessions, .admin-devices, .admin-audit { display: flex; flex-direction: column; gap: 8px; }
+.admin-edit label { display: flex; flex-direction: column; gap: 4px; font-size: 13px; }

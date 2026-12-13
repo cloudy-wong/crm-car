@@ -130,6 +130,119 @@ export interface BatchOutcome {
   results: BatchRowResult[];
 }
 
+export type AdminUserStatus = "active" | "disabled" | "locked";
+export type AdminLocale = "zh-CN" | "en-US";
+
+/** S9.A1 用户投影（固定白名单，服务端不返回 password_hash 等敏感列）。 */
+export interface AdminUser {
+  id: string;
+  login: string;
+  display_name: string;
+  email: string;
+  role_id: string;
+  role_code: string;
+  team_id: string;
+  team_path: string;
+  manager_id: string | null;
+  status: AdminUserStatus;
+  must_change_pwd: boolean;
+  locale: AdminLocale;
+  last_login_at: string | null;
+  created_at: string;
+  updated_at: string;
+  row_version: number;
+}
+
+export interface AdminSession {
+  id: string;
+  user_id: string;
+  device_id: string | null;
+  created_at: string;
+  last_seen_at: string | null;
+  access_expires_at: string;
+  refresh_expires_at: string;
+  revoked_at: string | null;
+  active: boolean;
+}
+
+export interface AdminDevice {
+  id: string;
+  user_id: string;
+  name: string;
+  platform: string;
+  registered_at: string;
+  last_seen_at: string | null;
+  revoked_at: string | null;
+}
+
+export interface AdminTeam {
+  id: string;
+  name: string;
+  parent_id: string | null;
+  leader_id: string | null;
+  path: string;
+  active: boolean;
+  depth: number;
+  created_at: string;
+  updated_at: string;
+  row_version: number;
+}
+
+export interface AdminRole {
+  id: string;
+  code: string;
+  name: string;
+  scope: "self" | "team" | "team_tree" | "all";
+  is_system: boolean;
+}
+
+export interface AdminAudit {
+  id: string;
+  at: string;
+  actor_id: string;
+  actor_device: string;
+  action: string;
+  entity_type: string | null;
+  entity_id: string | null;
+  field_changes: unknown;
+  result: string;
+  reason: string | null;
+}
+
+export interface AdminCreateUserInput {
+  login: string;
+  display_name: string;
+  email: string;
+  role_id: string;
+  team_id: string;
+  manager_id?: string | null;
+  locale?: AdminLocale;
+}
+
+export interface AdminUpdateUserPatch {
+  display_name?: string;
+  email?: string;
+  locale?: AdminLocale;
+  role_id?: string;
+  team_id?: string;
+  status?: AdminUserStatus;
+  manager_id?: string | null;
+}
+
+export interface AdminCreateTeamInput {
+  name: string;
+  parent_id?: string | null;
+  leader_id?: string | null;
+  active?: boolean;
+}
+
+export interface AdminUpdateTeamPatch {
+  name?: string;
+  parent_id?: string | null;
+  leader_id?: string | null;
+  active?: boolean;
+}
+
 export class ApiError extends Error {
   status: number;
   code: string;
@@ -371,5 +484,85 @@ export class ApiClient {
     const res = await this.fetcher(`${this.baseUrl}/export/accounts.xlsx?view_id=${viewId}${includeAttachments ? "&include_attachments=1" : ""}${confirmed ? "&confirm=1" : ""}`, { headers });
     if (!res.ok) throw new ApiError(res.status, "EXPORT_FAILED", "export failed");
     return new Blob([await res.arrayBuffer()], { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" });
+  }
+
+  // -------------------------------------------------------------------------
+  // S9.A1 admin API（全部走统一 this.request，UI 不直接 fetch/拼 SQL）
+  // -------------------------------------------------------------------------
+
+  async listUsers(params: { q?: string; status?: string; team_id?: string; limit?: number; cursor?: string } = {}): Promise<{ items: AdminUser[]; next_cursor: string | null }> {
+    const qs = new URLSearchParams();
+    if (params.q) qs.set("q", params.q);
+    if (params.status) qs.set("status", params.status);
+    if (params.team_id) qs.set("team_id", params.team_id);
+    if (params.limit !== undefined) qs.set("limit", String(params.limit));
+    if (params.cursor) qs.set("cursor", params.cursor);
+    const query = qs.toString();
+    return (await this.request(`/admin/users${query ? `?${query}` : ""}`)) as { items: AdminUser[]; next_cursor: string | null };
+  }
+
+  async createUser(input: AdminCreateUserInput): Promise<{ user: AdminUser; temp_password: string; must_change_pwd: boolean }> {
+    return (await this.request("/admin/users", { method: "POST", body: JSON.stringify(input) })) as { user: AdminUser; temp_password: string; must_change_pwd: boolean };
+  }
+
+  async getUser(id: string): Promise<{ user: AdminUser; sessions: AdminSession[]; devices: AdminDevice[]; last_audit: AdminAudit | null }> {
+    return (await this.request(`/admin/users/${encodeURIComponent(id)}`)) as { user: AdminUser; sessions: AdminSession[]; devices: AdminDevice[]; last_audit: AdminAudit | null };
+  }
+
+  async updateUser(id: string, patch: AdminUpdateUserPatch): Promise<{ user: AdminUser; permissions_epoch: number }> {
+    return (await this.request(`/admin/users/${encodeURIComponent(id)}`, { method: "PATCH", body: JSON.stringify(patch) })) as { user: AdminUser; permissions_epoch: number };
+  }
+
+  async setUserStatus(id: string, status: "active" | "disabled"): Promise<{ user: AdminUser; permissions_epoch: number }> {
+    return (await this.request(`/admin/users/${encodeURIComponent(id)}/status`, { method: "POST", body: JSON.stringify({ status }) })) as { user: AdminUser; permissions_epoch: number };
+  }
+
+  async resetPassword(id: string): Promise<{ temp_password: string; must_change_pwd: boolean; revoked_sessions: number }> {
+    return (await this.request(`/admin/users/${encodeURIComponent(id)}/reset-password`, { method: "POST" })) as { temp_password: string; must_change_pwd: boolean; revoked_sessions: number };
+  }
+
+  async unlockUser(id: string): Promise<{ user: AdminUser; permissions_epoch: number }> {
+    return (await this.request(`/admin/users/${encodeURIComponent(id)}/unlock`, { method: "POST" })) as { user: AdminUser; permissions_epoch: number };
+  }
+
+  async revokeSessions(id: string, input: { session_id?: string; all?: boolean }): Promise<{ revoked: number }> {
+    return (await this.request(`/admin/users/${encodeURIComponent(id)}/sessions/revoke`, { method: "POST", body: JSON.stringify(input) })) as { revoked: number };
+  }
+
+  async revokeDevice(id: string, deviceId: string): Promise<{ revoked: number }> {
+    return (await this.request(`/admin/users/${encodeURIComponent(id)}/devices/${encodeURIComponent(deviceId)}`, { method: "DELETE" })) as { revoked: number };
+  }
+
+  async deleteUser(id: string): Promise<{ deleted: boolean; permissions_epoch: number }> {
+    return (await this.request(`/admin/users/${encodeURIComponent(id)}`, { method: "DELETE" })) as { deleted: boolean; permissions_epoch: number };
+  }
+
+  async listTeams(): Promise<AdminTeam[]> {
+    return ((await this.request("/admin/teams")) as { items: AdminTeam[] }).items;
+  }
+
+  async createTeam(input: AdminCreateTeamInput): Promise<{ team: AdminTeam; path: string }> {
+    return (await this.request("/admin/teams", { method: "POST", body: JSON.stringify(input) })) as { team: AdminTeam; path: string };
+  }
+
+  async updateTeam(id: string, patch: AdminUpdateTeamPatch): Promise<{ team: AdminTeam; path: string }> {
+    return (await this.request(`/admin/teams/${encodeURIComponent(id)}`, { method: "PATCH", body: JSON.stringify(patch) })) as { team: AdminTeam; path: string };
+  }
+
+  async listRoles(): Promise<AdminRole[]> {
+    return ((await this.request("/admin/roles")) as { items: AdminRole[] }).items;
+  }
+
+  async listAudit(params: { actor_id?: string; action?: string; entity_type?: string; from?: string; to?: string; limit?: number; cursor?: string } = {}): Promise<{ items: AdminAudit[]; next_cursor: string | null }> {
+    const qs = new URLSearchParams();
+    if (params.actor_id) qs.set("actor_id", params.actor_id);
+    if (params.action) qs.set("action", params.action);
+    if (params.entity_type) qs.set("entity_type", params.entity_type);
+    if (params.from) qs.set("from", params.from);
+    if (params.to) qs.set("to", params.to);
+    if (params.limit !== undefined) qs.set("limit", String(params.limit));
+    if (params.cursor) qs.set("cursor", params.cursor);
+    const query = qs.toString();
+    return (await this.request(`/admin/audit${query ? `?${query}` : ""}`)) as { items: AdminAudit[]; next_cursor: string | null };
   }
 }

@@ -33,7 +33,7 @@
 - S8.2：`sync_status` 改注入 `now`（FixedClock 用例）；Secret Service 生产路径改为 PAM/显式 `CRM_KEY_FILE`（0600/0400）/systemd 凭据，session collection 仅 `CRM_ALLOW_SESSION_COLLECTION=1` 降级；`crm-backup tick` 每日全量+每小时快照（幂等/保留/清理）与 `scripts/systemd` timer/cron；真实 Chromium 159 验证 PNG 导出；Tauri 在 KDE Wayland 启动窗口并渲染登录页。证据：`deliverables/evidence/s8.2-gate.txt`、`deliverables/evidence/png/chart-export.png`、`deliverables/evidence/tauri-manual/02-tauri-window.png`。
 - S8.3：桌面改为**内嵌 axum 本地服务 + 本地 SQLCipher**（窗口加载 `127.0.0.1:18787`，Web dist 由本地服务提供）；修复默认 `fetch` 未绑定 `Window` 的登录 bug；详情增加名称/电话/行业编辑；6 步手测全部执行（登录/改密/列表搜索/详情编辑/冲突裁决/CSV+XLSX 导出）；删除改为校验 `base_row_version`（缺失或不一致进 conflict，不静默覆盖）；备份新增 15 分钟 slot（`--slot-minutes 15`，全量快照）；`verify.py` 测试计数改为文件+函数双口径；`cargo fmt` 全仓。证据：`deliverables/evidence/tauri-manual/S8.3-手测记录.md`、`s8.3-gate.txt`。
 - S8.4-A：`core/src/files.rs::DiskFiles` 实现 `Files`（内容寻址键、原子写、0600、路径穿越拒绝），desktop 注入替换 `MemoryFiles`；上传→关闭→重启→下载 SHA-256 一致，磁盘 90B 密文、明文探针 0。Web `downloadBlob` 检测 Tauri 后把字节交 `save_export_file`，Rust 用 GTK 保存对话框真实落盘；CSV 改 Blob 保留 BOM；命令 ACL/capability 与 debug 资源解析修复。证据：`deliverables/evidence/tauri-manual/S8.4-手测记录.md`、`s8.4-gate.txt`。
-- S8.4-C：`bundle.active=true`，Arch `pacman` 目标（`crm-car-bin`）+ 图标/资源；`tauri build` 产物经 `makepkg` 得 `.pkg.tar.zst`；舞台安装/运行/卸载实测（真实 `pacman -U` 因无 root 未执行）；托盘“显示/隐藏、同步状态、退出”经 DBusMenu 实测；首次启动无 `CRM_KEY_HEX` 时生成 0600 密钥/恢复文件并显示一次性恢复码，重启/恢复码换机均实测。证据：`s8.4-install.txt`。
+- S8.4-C：`bundle.active=true`，Arch `pacman` 目标（`crm-car-bin`）+ 图标/资源；`tauri build` 产物经 `makepkg` 得 `.pkg.tar.zst`；**真实 `pacman -U`/`-R` 在隔离可写 root 完成**（系统 `/` 需 sudo 密码，本会话不可输入），安装包运行 health/托盘通过；托盘“显示/隐藏、同步状态、退出”经 DBusMenu 实测；首次启动无 `CRM_KEY_HEX` 时生成 0600 密钥/恢复文件并显示一次性恢复码，重启/恢复码换机均实测；**真实 `ksecretd --pam-login` keyring 首启写入/重启解锁复核通过**。证据：`s8.4-install.txt`、`s8.4-keyring.txt`。
 
 ## S5 已补齐的实现缺口（详见报告 §6.14）
 
@@ -157,7 +157,7 @@
 | Web 类型 | `pnpm --dir web exec tsc --noEmit` | 无输出（通过） |
 | 静态审计 | `python3 scripts/static_check.py --repo .` | `ok=true`，`failures=[]` |
 | 报告自检 | `python3 kit/scripts/verify.py --report deliverables/施工与验收报告.md --repo .` | `ok=true`、`hard_failures=[]`、`warnings=[]` |
-| 安装包 | `tauri build --bundles pacman` + `makepkg -f` | `crm-car-bin-0.1.0-1-x86_64.pkg.tar.zst`（7.6 MiB，sha256 `9536da1e…`）；`s8.4-install.txt` |
+| 安装包 | `tauri build --bundles pacman` + `makepkg -f` | `crm-car-bin-0.1.0-1-x86_64.pkg.tar.zst`（7.6 MiB，sha256 `9536da1e…`）；真实 `pacman -U/-R`（隔离 root）见 `s8.4-install.txt` |
 | 桌面手测 | 真实 Tauri 窗口 + AT-SPI/DBus | CSV 347B（`EF BB BF`）、XLSX 5728B（`PK`）、附件重启 SHA 一致、首启/托盘通过；`S8.4-手测记录.md` |
 
 ## S8.4-A/C 出口核对
@@ -169,7 +169,7 @@
 | bundle/Arch 目标/图标 | 通过 | `bundle.active=true`、`targets=["pacman"]`、多尺寸图标、web-dist 资源；包文件清单见 `s8.4-install.txt` |
 | 托盘菜单/退出 | 通过 | StatusNotifierItem 注册；3 项菜单 + 分隔符；同步状态实时刷新；退出后端口释放、托盘注销 |
 | 首次启动密钥引导 | 通过 | 0600 `master.key`/`recovery.json`；一次性 `/first-run` 页；重启与恢复码换机解锁；错误码拒绝 |
-| 安装/卸载实测 | 通过（有边界） | 舞台解包安装并运行、卸载删除；真实 `pacman -U` 因非 root 拒绝（已记录） |
+| 安装/卸载实测 | 通过（有边界） | `fakeroot pacman -U -dd --root` 真实事务 + 运行 + `pacman -R`；系统 `/` 需 sudo 密码（已记录） |
 | 全量测试 | 通过 | 182 passed / 0 failed |
 | 报告/STATUS | 完成 | 报告 ≤45000 字符；本文件更新 |
 | git tag s8.4 | 已打（指向本次提交） | `git tag s8.4` |
@@ -254,7 +254,7 @@
 ## 未完成项（交接清单）
 
 1. **S8.4-B/D 与 S9 不进入**：A/C 已完成；本地库 ↔ 远端 server 自动同步（B）、15 分钟页级增量（D）、30 人并发、Windows/Android、异地容灾、deb/rpm/AppImage、自动更新/签名分发不在本次范围。
-2. **Tauri 桌面**：S8.4 已补导出落盘、DiskFiles 附件、pacman 包/托盘/首启引导；真实 `pacman -U` 因会话无 root 未测（舞台解包安装/卸载已验）；Secret Service 首启写入未在真实 PAM/keyring 会话复核（无 keyring 时 0600 降级已测）。
+2. **Tauri 桌面**：S8.4 已补导出落盘、DiskFiles 附件、pacman 包/托盘/首启引导；系统 `/` 的 `pacman -U` 需 sudo 密码（本会话不可输入），真实 `pacman -U/-R` 已在隔离可写 root 完成；真实 `ksecretd --pam-login` keyring 首启写入/重启解锁已复核，PAM 登出重登未重放。
 3. **图表 PNG 浏览器导出**：S8.2 已用真实 Chromium 159（headless + CDP）执行 `exportSvgAsPng`，落盘 720×360 PNG（`deliverables/evidence/png/chart-export.png`）——已解决。jsdom 仍无 canvas，单测不覆盖该路径。
 4. **旧版 `.xls` / ODS**：本期实现 CSV + XLSX 双向；`.xls`/ODS 未接，错误回流仍为 CSV。
 5. **备份调度与容灾**：`crm-backup tick` 支持 `--slot-minutes 15`（每日全量 + 15 分钟 slot，幂等/保留），systemd timer 为 `*:0/15`；15 分钟任务正常时 RPO≤15min，15 万客户库 restore 802ms、清单一致。**快照是全量副本，不是 SQLCipher 页级增量**；异地容灾按需求不做。
@@ -378,7 +378,7 @@ cd ../../../../../.. && bash scripts/s8_4_install_test.sh
 | SQLCipher 版本随 `rusqlite` bundled 依赖变化 | 升级依赖后重跑 `scripts/s2_evidence.sh`，确认 `cipher_version`/`cipher_provider` 与文件头证据 |
 | 读掩码与写过滤两处规则可能漂移 | `rules::can_view_field` 与 `rules::hidden_write_fields` 同文件；`test_s4_masking_matrix` 同时断言两边口径 |
 | 报表 P95 超标 | 已优化：M-03/M-04 SQL 聚合、M-11 批量读 E19、覆盖索引；实测 1467.9ms ≤2000ms（S8 证据） |
-| 桌面窗口/交互/打包 | S8.4 已补导出落盘、附件 DiskFiles、pacman 包/托盘/首启引导；真实 `pacman -U` 无 root 未测，改用舞台安装；无 deb/rpm/AppImage 与自动更新 |
+| 桌面窗口/交互/打包 | S8.4 已补导出落盘、附件 DiskFiles、pacman 包/托盘/首启引导；系统 `/` 受 sudo 密码限制，隔离 root 真实 pacman 事务已验；无 deb/rpm/AppImage/自动更新 |
 | 桌面本地离线已接线，但远程同步未接 | 内嵌本地服务 + SQLCipher、附件 DiskFiles 已可用；本地库 ↔ 远端 server 自动同步（S8.4-B）未做 |
 | 15 分钟快照存储开销 | `--slot-minutes 15` 为全量副本；`slots-keep 96` 约 24h，按库大小调整；未实现页级增量 |
 | 删除冲突 | `op=delete` 已校验 `base_row_version`，不一致进 conflict；重复删除已幂等 |

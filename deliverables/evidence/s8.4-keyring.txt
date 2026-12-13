@@ -1,0 +1,33 @@
+# S8.4 首次启动真实 Secret Service 复核（2026-12-13）
+
+会话：KDE Plasma / ArchLinux，用户 Cloudy；`ksecretd --pam-login 12 13` 正在运行，
+`~/.local/share/keyrings/login.keyring` 由 PAM 登录会话解锁；`DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/1000/bus`。
+
+## 环境
+- 运行来自 pacman 安装根：`target/s8_4/pacman-root/usr/bin/crm-desktop`
+- HOME/XDG_DATA_HOME/XDG_CACHE_HOME/XDG_CONFIG_HOME/XDG_RUNTIME_DIR 指向 `target/s8_4/keyring-app/*`（可写）
+- **未设置** `CRM_KEY_HEX` / `CRM_KEY_FILE`，**未设置** `CRM_DISABLE_SECRET_SERVICE=1`
+- 端口：127.0.0.1:18792
+
+## 首次启动（Secret Service 写入）
+- `master.key` **不存在**；`recovery.json` 存在，权限 `600`
+- `secret-tool search --all service crm-car key master` 输出：
+  - label = CRM-Car 主密钥
+  - secret = <64 位 hex，已掩码 f917…a254>
+  - attribute.service = crm-car，attribute.key = master
+- 窗口：`CRM-Car` + `CRM-Car 首次启动 · 主密钥与恢复码`
+- health：HTTP 200
+
+## 重启（Secret Service 读取）
+- 同一数据目录、仍不设任何密钥环境变量
+- `master.key` 仍不存在
+- 窗口只有 `CRM-Car`（不再弹首次启动）
+- `POST /auth/login` admin 成功（DB 用 keyring 中的主密钥解锁）
+- health：HTTP 200
+
+## 清理
+- 已停止进程、`secret-tool clear service crm-car key master`，测试数据目录已删除；未留下 CRM-Car 主密钥。
+
+## 边界
+- 本次使用当前已由 PAM 解锁的 login keyring；未执行“登出再登录”的 PAM 全流程重放。
+- 若系统没有 Secret Service，代码按设计降级到 0600 `master.key`（已在 S8.4-A 实测）。

@@ -92,12 +92,15 @@ if [ -n "${PKG:-}" ]; then
 else
   say "未发现 pacman 产物（未执行 tauri build 或构建失败）"
 fi
-STAGE=target/s8_4/stage
-if [ -d "$STAGE" ]; then
-  say "安装舞台：$STAGE"
-  ls -l "$STAGE/usr/bin/crm-desktop" "$STAGE/usr/lib/CRM-Car/web-dist/index.html" 2>&1 | tee -a "$OUT" || true
-  say "桌面文件："
-  ls -l "$STAGE"/usr/share/applications/*.desktop 2>&1 | tee -a "$OUT" || true
+INSTALL_LOG=deliverables/evidence/s8.4-install.txt
+if [ -f "$INSTALL_LOG" ]; then
+  say "安装/卸载证据：$INSTALL_LOG"
+  grep -E "pacman -U exit=|pacman -R exit=|pacman -Q：|结果：" "$INSTALL_LOG" | tee -a "$OUT" || true
+fi
+KEYRING_LOG=deliverables/evidence/s8.4-keyring.txt
+if [ -f "$KEYRING_LOG" ]; then
+  say "真实 keyring 证据：$KEYRING_LOG"
+  grep -E "First|首次|重启|清理|label =" "$KEYRING_LOG" | head -8 | tee -a "$OUT" || true
 fi
 
 section "9. 汇总"

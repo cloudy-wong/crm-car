@@ -1,0 +1,10 @@
+{
+  "exit_code": 4,
+  "journald": "dr.alert unit=crm-dr-slot.service exit=4 level=critical",
+  "mode": "onfailure",
+  "note": "本地模拟 OnFailure/告警链路；真实 systemd OnFailure 未测（无真实主机）",
+  "ok": true,
+  "onfailure_unit": "crm-dr-alert@crm-dr-slot.service",
+  "real_systemd": false,
+  "unit": "crm-dr-slot.service"
+}

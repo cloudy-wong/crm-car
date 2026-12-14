@@ -1,0 +1,12 @@
+{
+  "bandwidth_mbps": 100.0,
+  "blob_total_bytes": 200000000000,
+  "claim_rto_met": false,
+  "mode": "degraded_full_blob",
+  "note": "带宽不足：报告 degraded_full_blob，不宣称 RTO 达标；真实带宽未测（无真实链路）",
+  "ok": true,
+  "required_bandwidth_mbps": 242.42,
+  "rto_min": 276.67,
+  "rto_target_min": 120,
+  "t_blob_min": 276.67
+}

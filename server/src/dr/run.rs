@@ -104,6 +104,73 @@ fn available_bytes(path: &Path) -> Option<u64> {
         .and_then(|l| l.trim().parse::<u64>().ok())
 }
 
+/// 可观测字段：桶容量/可用空间（0=未知）；<20% 由 status.view 判 critical。
+fn fill_observability(cfg: &DrConfig, st: &mut DrStatus) {
+    st.capacity_bytes = cfg.capacity_bytes.unwrap_or(0);
+    st.available_bytes = available_bytes(&cfg.staging_dir).unwrap_or(0);
+}
+
+/// journald 一行告警（stderr 由 systemd 收）；webhook 失败只记录、不阻断备份（DR-38）。
+fn emit_alert(st: &DrStatus, now: DateTime<Utc>) {
+    if let Some(line) = status::alert_line(st, now) {
+        tracing::warn!("{line}");
+        notify_webhook(&line);
+    }
+}
+
+fn notify_webhook(line: &str) {
+    let Ok(url) = std::env::var("DR_WEBHOOK_URL") else {
+        return;
+    };
+    if url.trim().is_empty() {
+        return;
+    }
+    match post_http(url.trim(), line) {
+        Ok(()) => tracing::warn!("dr.alert webhook=ok"),
+        Err(err) => tracing::warn!("dr.alert webhook_failed={err}（不阻断备份）"),
+    }
+}
+
+/// 极简 HTTP POST（5s 超时、1 次）；https 由反代终止，本进程不伪造 TLS。
+fn post_http(url: &str, line: &str) -> Result<(), String> {
+    use std::io::{Read, Write};
+    use std::net::TcpStream;
+    let rest = url
+        .strip_prefix("http://")
+        .ok_or_else(|| "仅支持 http://（https 未测）".to_string())?;
+    let (hostport, path) = match rest.split_once('/') {
+        Some((host, path)) => (host, format!("/{path}")),
+        None => (rest, "/".to_string()),
+    };
+    let addr = if hostport.contains(':') {
+        hostport.to_string()
+    } else {
+        format!("{hostport}:80")
+    };
+    let socket: std::net::SocketAddr =
+        addr.parse().map_err(|e| format!("webhook 地址非法：{e}"))?;
+    let mut stream = TcpStream::connect_timeout(&socket, Duration::from_secs(5))
+        .map_err(|e| format!("连接失败：{e}"))?;
+    let _ = stream.set_read_timeout(Some(Duration::from_secs(5)));
+    let body = line.as_bytes();
+    let request = format!(
+        "POST {path} HTTP/1.1\r\nHost: {hostport}\r\nContent-Type: text/plain\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+        body.len()
+    );
+    stream
+        .write_all(request.as_bytes())
+        .and_then(|_| stream.write_all(body))
+        .map_err(|e| format!("发送失败：{e}"))?;
+    let mut buf = [0u8; 64];
+    let n = stream.read(&mut buf).unwrap_or(0);
+    let head = String::from_utf8_lossy(&buf[..n]);
+    if head.starts_with("HTTP/1.") {
+        Ok(())
+    } else {
+        Err("非 HTTP 响应".into())
+    }
+}
+
 fn blob_root_for(db_path: &Path) -> PathBuf {
     if let Ok(dir) = std::env::var("CRM_BLOB_DIR") {
         if !dir.trim().is_empty() {
@@ -225,8 +292,19 @@ pub fn run_backup(
         st.last_error = Some(error_label(err));
         st.dr_key_fps = keys::recipients_fps(&cfg.recipients);
         st.master_key_fp = keys::master_key_fp(master);
+        fill_observability(cfg, &mut st);
+        st.cipher_verify_failed = st
+            .last_error
+            .as_deref()
+            .map(|e| {
+                e.contains("E_DR_VERIFY")
+                    || e.contains("E_DR_HEADER")
+                    || e.contains("E_DR_DECRYPT")
+                    || e.contains("E_DR_TRUNCATED")
+            })
+            .unwrap_or(false);
         let _ = status::write_status(&status::status_path(&cfg.data_dir), &st);
-        eprintln!("dr.alert {}", error_label(err));
+        emit_alert(&st, now);
     }
     result
 }
@@ -293,7 +371,9 @@ fn run_inner(
         if kind == RunKind::Daily {
             st.last_full_ok_at = Some(now.to_rfc3339());
         }
+        fill_observability(cfg, &mut st);
         status::write_status(&status::status_path(&cfg.data_dir), &st)?;
+        emit_alert(&st, now);
         return Ok(BackupOutcome {
             skipped: true,
             archive_key,
@@ -467,7 +547,9 @@ fn run_inner(
             None
         }
     });
+    fill_observability(cfg, &mut st);
     status::write_status(&status::status_path(&cfg.data_dir), &st)?;
+    emit_alert(&st, now);
     eprintln!(
         "dr.run kind={} slot={} archive={} bytes={} blob_pending={} prune_deleted={}",
         kind.as_str(),

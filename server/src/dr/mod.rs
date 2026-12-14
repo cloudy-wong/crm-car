@@ -6,7 +6,9 @@
 pub mod archive;
 pub mod backend;
 pub mod config;
+pub mod drill;
 pub mod keys;
+pub mod restore;
 pub mod retention;
 pub mod run;
 pub mod status;

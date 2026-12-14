@@ -1,0 +1,11 @@
+{
+  "audit_latest_at": null,
+  "audit_seq": 0,
+  "change_log_seq": 0,
+  "manifest_match": true,
+  "mode": "smoke",
+  "note": "DB/元数据冒烟通过；不要求附件 hash 在 2h 内可读",
+  "ok": true,
+  "table_count": 45,
+  "user_version": 6
+}

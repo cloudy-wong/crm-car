@@ -1,0 +1,21 @@
+{
+  "alert": "dr.alert corrupt=2 quarantined=1",
+  "cases": [
+    {
+      "kind": "truncated",
+      "reason": "E_DR_DECRYPT",
+      "restored": false
+    },
+    {
+      "kind": "tail-bitflip",
+      "reason": "E_DR_DECRYPT",
+      "restored": false
+    }
+  ],
+  "count": 2,
+  "deleted": false,
+  "mode": "corrupt",
+  "note": "隔离副本保留，不删除、不产生恢复库；真实对象存储隔离未测",
+  "ok": true,
+  "quarantined": "/tmp/crm-dr-drill-7-1797228493419479354/quarantine/truncated.crmdr"
+}

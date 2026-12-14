@@ -12,6 +12,10 @@ use std::path::{Path, PathBuf};
 pub const STATUS_FILE: &str = "dr-status.json";
 pub const LEVEL_WARN_SECS: u64 = 30 * 60;
 pub const LEVEL_CRITICAL_SECS: u64 = 60 * 60;
+/// RPO_db 基线 15min；breach = 基线 + T_snap(≤30s) + 上传估算/抖动(≤60s)。
+pub const RPO_BASE_SECS: u64 = 15 * 60;
+pub const RPO_SLACK_SECS: u64 = 90;
+pub const RPO_BREACH_SECS: u64 = RPO_BASE_SECS + RPO_SLACK_SECS;
 
 /// 设计 §3.9 字段；`temp_path` 仅在写入时使用。
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -59,6 +63,14 @@ pub struct DrStatus {
     pub consecutive_failures: u32,
     #[serde(default)]
     pub last_error: Option<String>,
+    /// 桶总容量/可用字节（0=未知）；<20% 即 critical。
+    #[serde(default)]
+    pub capacity_bytes: u64,
+    #[serde(default)]
+    pub available_bytes: u64,
+    /// 最近一次密文层校验失败（不删旧归档，下次 ok 清零）。
+    #[serde(default)]
+    pub cipher_verify_failed: bool,
 }
 
 impl DrStatus {
@@ -87,6 +99,9 @@ impl DrStatus {
             estimated_drain_secs: 0,
             consecutive_failures: 0,
             last_error: None,
+            capacity_bytes: 0,
+            available_bytes: 0,
+            cipher_verify_failed: false,
         }
     }
 }
@@ -204,19 +219,26 @@ pub fn view(status: DrStatus, now: DateTime<Utc>) -> StatusView {
         });
     let stale_secs = now.signed_duration_since(reference).num_seconds().max(0) as u64;
     let mut state = status.rpo_state.clone();
-    if state == "ok" && stale_secs > LEVEL_WARN_SECS {
+    // RPO 违约口径：>15min+T 即 breach，独立于 30/60min 告警（不是等 45min）。
+    if state == "ok" && stale_secs > RPO_BREACH_SECS {
         state = "breach".into();
     }
+    let space_low = status.capacity_bytes > 0
+        && status.available_bytes.saturating_mul(5) < status.capacity_bytes;
+    // 告警分级与 rpo_state 解耦：breach 先按 >30min warn 暴露，>60min 才 critical。
     let level = if status.consecutive_failures >= 3
         || stale_secs > LEVEL_CRITICAL_SECS
-        || state == "breach"
+        || space_low
+        || status.cipher_verify_failed
+        || status.estimated_drain_secs > 1800
     {
         "critical"
     } else if stale_secs > LEVEL_WARN_SECS
         || status.blob_pending
-        || state == "at_risk"
+        || state != "ok"
         || status.consecutive_failures > 0
         || status.last_error.is_some()
+        || status.estimated_drain_secs > 900
     {
         "warn"
     } else {

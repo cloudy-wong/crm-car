@@ -212,6 +212,8 @@ pub fn router(state: ServerState) -> Router {
         .route("/admin/teams/:id", patch(admin::update_team))
         .route("/admin/roles", get(admin::list_roles))
         .route("/admin/audit", get(admin::list_audit))
+        .route("/admin/dr/status", get(admin_dr_status))
+        .route("/admin/dr/run", post(admin_dr_run))
         .with_state(state)
 }
 
@@ -1825,4 +1827,126 @@ async fn update_user_permissions(
         req.field_visibility,
     )?;
     Ok(Json(json!({"ok": true, "role": req.role_code.as_str()})))
+}
+
+// ---------------------------------------------------------------------------
+// S9.B4 容灾：admin-only 状态/触发（只读状态文件与请求文件，不跑备份线程）
+// ---------------------------------------------------------------------------
+
+fn dr_guard(state: &ServerState, headers: &HeaderMap) -> ApiResult<AuthContext> {
+    let ctx = auth(state, headers)?;
+    if !ctx.actor.is_admin() {
+        // 状态与配置都不读，避免非 admin 探测 DR 是否存在。
+        let mut err = ApiError::new(crm_core::ErrorCode::Denied, "仅 admin 可访问容灾 API");
+        err.0.details = Some(json!({ "reason": "E_DR_FORBIDDEN", "code": "DENIED" }));
+        return Err(err);
+    }
+    ctx.require_ready()?;
+    Ok(ctx)
+}
+
+fn dr_error_api(code: crm_core::ErrorCode, reason: &str, message: impl Into<String>) -> ApiError {
+    let mut err = ApiError::new(code, message);
+    err.0.details = Some(json!({ "reason": reason }));
+    err
+}
+
+fn dr_not_configured() -> ApiError {
+    dr_error_api(
+        crm_core::ErrorCode::Validation,
+        "E_DR_NOT_CONFIGURED",
+        "容灾未配置（缺 dr.toml/instance_id）",
+    )
+}
+
+async fn admin_dr_status(
+    State(state): State<ServerState>,
+    headers: HeaderMap,
+) -> ApiResult<Json<Value>> {
+    let _ctx = dr_guard(&state, &headers)?;
+    if !state.dr.is_configured() {
+        return Err(dr_not_configured());
+    }
+    let data_dir = state.dr_data_dir().ok_or_else(dr_not_configured)?;
+    let path = crate::dr::status::status_path(&data_dir);
+    let status = crate::dr::status::read_status(&path).map_err(ApiError)?;
+    let view = crate::dr::status::view(status, state.clock.now());
+    Ok(Json(json!({ "ok": true, "status": view })))
+}
+
+async fn admin_dr_run(
+    State(state): State<ServerState>,
+    headers: HeaderMap,
+) -> ApiResult<(StatusCode, Json<Value>)> {
+    let ctx = dr_guard(&state, &headers)?;
+    if !state.dr.is_configured() {
+        return Err(dr_not_configured());
+    }
+    let data_dir = state.dr_data_dir().ok_or_else(dr_not_configured)?;
+    std::fs::create_dir_all(&data_dir).map_err(|e| {
+        dr_error_api(
+            crm_core::ErrorCode::Internal,
+            "E_DR_BACKEND_UNAVAILABLE",
+            format!("创建 data 目录失败：{e}"),
+        )
+    })?;
+    let request = data_dir.join("dr-run.request");
+    if request.exists() {
+        return Err(dr_error_api(
+            crm_core::ErrorCode::Conflict,
+            "E_DR_RUN_PENDING",
+            "已有未消费的备份请求（crm-dr 先删除请求再执行）",
+        ));
+    }
+    // 原子写：同目录 create_new + fsync + rename；不直接在线程内跑备份。
+    let tmp = data_dir.join(format!(".dr-run.request.tmp-{}", std::process::id()));
+    let payload = serde_json::to_vec_pretty(&json!({
+        "schema": 1,
+        "requested_at": state.now(),
+        "actor_id": ctx.actor.user_id.as_str(),
+        "kind": "slot",
+    }))
+    .unwrap_or_default();
+    {
+        use std::io::Write;
+        let mut opts = std::fs::OpenOptions::new();
+        opts.create_new(true).write(true);
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::OpenOptionsExt;
+            opts.mode(0o640);
+        }
+        let mut file = opts.open(&tmp).map_err(|e| {
+            dr_error_api(
+                crm_core::ErrorCode::Internal,
+                "E_DR_BACKEND_UNAVAILABLE",
+                format!("写备份请求失败：{e}"),
+            )
+        })?;
+        file.write_all(&payload)
+            .and_then(|_| file.sync_all())
+            .map_err(|e| {
+                dr_error_api(
+                    crm_core::ErrorCode::Internal,
+                    "E_DR_BACKEND_UNAVAILABLE",
+                    format!("落盘备份请求失败：{e}"),
+                )
+            })?;
+    }
+    if let Err(e) = std::fs::rename(&tmp, &request) {
+        let _ = std::fs::remove_file(&tmp);
+        return Err(dr_error_api(
+            crm_core::ErrorCode::Internal,
+            "E_DR_BACKEND_UNAVAILABLE",
+            format!("提交备份请求失败：{e}"),
+        ));
+    }
+    Ok((
+        StatusCode::ACCEPTED,
+        Json(json!({
+            "ok": true,
+            "accepted": true,
+            "request": request.display().to_string(),
+        })),
+    ))
 }

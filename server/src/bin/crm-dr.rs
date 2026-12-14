@@ -3,20 +3,18 @@
 //! 退出码：0 成功；2 参数/校验/需要 identity；3 flock 冲突；4 运行/后端失败。
 //! identity 只在 `verify/restore/blob-fetch` 由 `--identity` 显式读取，永不写日志/status。
 
-use crm_core::backup;
 use crm_core::crypto::MasterKey;
-use crm_core::foundation::AppError;
-use crm_core::store::Db;
+use crm_core::foundation::{sha256_hex, AppError};
 use crm_core::ErrorCode;
 use crm_server::bootstrap;
 use crm_server::dr::archive;
 use crm_server::dr::backend::{BackendConfig, DrBackend, MemoryBackend, S3Backend, SftpBackend};
 use crm_server::dr::config::DrConfig;
 use crm_server::dr::keys;
-use crm_server::dr::retention;
 use crm_server::dr::run::{self, RunKind};
 use crm_server::dr::status;
 use crm_server::dr::{dr_error, reason_of};
+use crm_server::dr::{drill, restore, retention};
 use serde_json::json;
 use std::fs::OpenOptions;
 use std::io::Write;
@@ -65,7 +63,8 @@ fn usage() -> String {
     "用法：crm-dr keygen --offline [--out-dir DIR] [--recovery-code CODE] | key-fp (--recipient R | --config F) | \
      backup [--kind slot|daily] [--now RFC3339] [--config F] [--json] | prune [--now RFC3339] [--config F] [--json] | \
      verify --identity PATH [ARCHIVE] [--config F] | restore --identity PATH --target PATH [ARCHIVE] [--config F] | \
-     blob-fetch --identity PATH [--blob-root DIR] [--config F] | capacity [--config F] | status [--config F] | config-check [--config F]"
+     blob-fetch --identity PATH [--missing] [--blob-root DIR] [--config F] | capacity [--config F] | status [--config F] | config-check [--config F] | \
+     drill --local [--out DIR] [--manifest-mismatch] [--degraded] [--bandwidth [MBPS]] [--verify-blobs] [--corrupt] [--smoke] [--onfailure]"
         .to_string()
 }
 
@@ -82,6 +81,7 @@ fn run() -> Result<serde_json::Value, CliError> {
         Some("capacity") => cmd_capacity(&args),
         Some("status") => cmd_status(&args),
         Some("config-check") => cmd_config_check(&args),
+        Some("drill") => cmd_drill(&args),
         _ => Err(CliError::new(
             2,
             dr_error(ErrorCode::Validation, "E_DR_USAGE", usage()),
@@ -447,37 +447,9 @@ fn cmd_verify(args: &[String]) -> Result<serde_json::Value, CliError> {
         ),
         None => latest_archive(&cfg, backend.as_ref())?,
     };
-    let out_dir = temp_dir("verify");
-    let extracted =
-        archive::decrypt_and_extract(&bytes, Path::new(&identity), &cfg.instance_id, &out_dir)?;
-    let manifest = backup::verify_backup(&extracted.db_path, &extracted.master_key)?;
-    if manifest != extracted.manifest.backup_manifest {
-        return Err(CliError::new(
-            2,
-            dr_error(
-                ErrorCode::Internal,
-                "E_DR_VERIFY_FAILED",
-                "恢复清单与归档 manifest 不一致",
-            ),
-        ));
-    }
-    let result = json!({
-        "ok": true,
-        "command": "verify",
-        "archive": archive_key,
-        "archive_id": extracted.header.archive_id,
-        "slot": extracted.header.slot,
-        "kind": extracted.header.kind,
-        "db_sha256": extracted.header.db_sha256,
-        "db_bytes": extracted.header.db_bytes,
-        "master_key_fp": extracted.header.master_key_fp,
-        "dr_key_fps": extracted.header.dr_key_fps,
-        "blob_count": extracted.blobs.blob_count,
-        "blob_bytes": extracted.blobs.blob_bytes,
-        "manifest": manifest,
-    });
-    let _ = std::fs::remove_dir_all(&out_dir);
-    Ok(result)
+    // 密文层（header/magic/长度）+ 明文层（解密后 verify_backup 清单比对）。
+    let value = restore::verify_archive(&cfg, Path::new(&identity), &archive_key, &bytes)?;
+    Ok(value)
 }
 
 fn cmd_restore(args: &[String]) -> Result<serde_json::Value, CliError> {
@@ -529,35 +501,20 @@ fn cmd_restore(args: &[String]) -> Result<serde_json::Value, CliError> {
         ),
         None => latest_archive(&cfg, backend.as_ref())?,
     };
-    let out_dir = temp_dir("restore");
-    let extracted =
-        archive::decrypt_and_extract(&bytes, Path::new(&identity), &cfg.instance_id, &out_dir)?;
-    let manifest = backup::restore_to_path(&extracted.db_path, &target, &extracted.master_key)?;
-    if manifest != extracted.manifest.backup_manifest {
-        return Err(CliError::new(
-            2,
+    let report =
+        restore::restore_archive(&cfg, Path::new(&identity), &archive_key, &bytes, &target)?;
+    let mut value = serde_json::to_value(&report).map_err(|e| {
+        CliError::new(
+            4,
             dr_error(
                 ErrorCode::Internal,
                 "E_DR_VERIFY_FAILED",
-                "恢复后清单与归档不一致",
+                format!("序列化恢复报告失败：{e}"),
             ),
-        ));
-    }
-    std::fs::create_dir_all(&cfg.data_dir).ok();
-    let marker = cfg.data_dir.join(".dr-restored");
-    let _ = std::fs::write(
-        &marker,
-        format!("{archive_key}\n{}\n", chrono::Utc::now().to_rfc3339()),
-    );
-    let _ = std::fs::remove_dir_all(&out_dir);
-    Ok(json!({
-        "ok": true,
-        "command": "restore",
-        "archive": archive_key,
-        "target": target.display().to_string(),
-        "restored_marker": marker.display().to_string(),
-        "manifest": manifest,
-    }))
+        )
+    })?;
+    value["command"] = json!("restore");
+    Ok(value)
 }
 
 fn cmd_blob_fetch(args: &[String]) -> Result<serde_json::Value, CliError> {
@@ -577,17 +534,77 @@ fn cmd_blob_fetch(args: &[String]) -> Result<serde_json::Value, CliError> {
             .or_else(|| std::env::var("CRM_BLOB_DIR").ok())
             .unwrap_or_else(|| "data/blobs".into()),
     );
+    let missing_mode = has_flag(args, "--missing");
     let backend = make_backend(&cfg)?;
-    let (archive_key, bytes) = latest_archive(&cfg, backend.as_ref())?;
-    let out_dir = temp_dir("blobfetch");
-    let extracted =
-        archive::decrypt_and_extract(&bytes, Path::new(&identity), &cfg.instance_id, &out_dir)?;
+    let referenced: Vec<restore::MissingBlob> = if missing_mode {
+        // 以恢复报告为准补传：只处理本次恢复缺失的引用，复核 sha256。
+        let path = cfg.data_dir.join(restore::REPORT_FILE);
+        let text = std::fs::read_to_string(&path).map_err(|e| {
+            CliError::new(
+                2,
+                dr_error(
+                    ErrorCode::NotFound,
+                    "E_DR_NO_RESTORE_REPORT",
+                    format!("读取 {} 失败：{e}", path.display()),
+                ),
+            )
+        })?;
+        let value: serde_json::Value = serde_json::from_str(&text).map_err(|e| {
+            CliError::new(
+                2,
+                dr_error(
+                    ErrorCode::Validation,
+                    "E_DR_VERIFY_FAILED",
+                    format!("恢复报告非法：{e}"),
+                ),
+            )
+        })?;
+        serde_json::from_value::<Vec<restore::MissingBlob>>(
+            value.get("missing_blobs").cloned().unwrap_or(json!([])),
+        )
+        .map_err(|e| {
+            CliError::new(
+                2,
+                dr_error(
+                    ErrorCode::Validation,
+                    "E_DR_VERIFY_FAILED",
+                    format!("恢复报告 missing_blobs 非法：{e}"),
+                ),
+            )
+        })?
+    } else {
+        let (archive_key, bytes) = latest_archive(&cfg, backend.as_ref())?;
+        let out_dir = temp_dir("blobfetch");
+        let extracted =
+            archive::decrypt_and_extract(&bytes, Path::new(&identity), &cfg.instance_id, &out_dir)?;
+        let refs = extracted
+            .blobs
+            .blobs
+            .iter()
+            .map(|b| restore::MissingBlob {
+                content_hash: b.content_hash.clone(),
+                storage_key: b.storage_key.clone(),
+                size: b.size,
+            })
+            .collect();
+        let _ = std::fs::remove_dir_all(&out_dir);
+        let _ = archive_key;
+        refs
+    };
     let mut fetched = 0usize;
     let mut missing = 0usize;
     let mut mismatched = 0usize;
-    for blob in &extracted.blobs.blobs {
-        let target = blob_root.join(&blob.storage_key);
+    let mut skipped = 0usize;
+    for blob in &referenced {
+        let storage_key = if blob.storage_key.trim().is_empty() {
+            let hash = blob.content_hash.to_lowercase();
+            format!("blobs/{}/{}/{}", &hash[..2], &hash[2..4], hash)
+        } else {
+            blob.storage_key.clone()
+        };
+        let target = blob_root.join(&storage_key);
         if target.exists() {
+            skipped += 1;
             continue;
         }
         let hash = blob.content_hash.to_lowercase();
@@ -605,7 +622,8 @@ fn cmd_blob_fetch(args: &[String]) -> Result<serde_json::Value, CliError> {
         let mut body = Vec::new();
         match backend.get(&key, &mut body) {
             Ok(meta) => {
-                if blob.size >= 0 && meta.bytes != blob.size as u64 {
+                let size_ok = blob.size < 0 || meta.bytes == blob.size as u64;
+                if !size_ok || sha256_hex(&body) != hash {
                     mismatched += 1;
                     continue;
                 }
@@ -618,17 +636,56 @@ fn cmd_blob_fetch(args: &[String]) -> Result<serde_json::Value, CliError> {
             Err(_) => missing += 1,
         }
     }
-    let _ = std::fs::remove_dir_all(&out_dir);
     Ok(json!({
         "ok": true,
         "command": "blob-fetch",
-        "archive": archive_key,
-        "referenced": extracted.blobs.blob_count,
+        "mode": if missing_mode { "missing" } else { "all" },
+        "referenced": referenced.len(),
         "fetched": fetched,
+        "skipped": skipped,
         "missing": missing,
         "mismatched": mismatched,
         "blob_root": blob_root.display().to_string(),
     }))
+}
+
+fn cmd_drill(args: &[String]) -> Result<serde_json::Value, CliError> {
+    if !has_flag(args, "--local") {
+        return Err(CliError::new(
+            2,
+            dr_error(ErrorCode::Validation, "E_DR_USAGE", "drill 需要 --local"),
+        ));
+    }
+    let out_dir =
+        PathBuf::from(arg_value(args, "--out").unwrap_or_else(|| "s9/evidence/b4/drill".into()));
+    let bandwidth_mbps = if has_flag(args, "--bandwidth") {
+        let pos = args.iter().position(|a| a == "--bandwidth").unwrap_or(0);
+        Some(
+            args.get(pos + 1)
+                .and_then(|v| v.parse::<f64>().ok())
+                .unwrap_or(100.0),
+        )
+    } else {
+        None
+    };
+    let opts = drill::DrillOptions {
+        out_dir,
+        manifest_mismatch: has_flag(args, "--manifest-mismatch"),
+        degraded: has_flag(args, "--degraded"),
+        bandwidth_mbps,
+        verify_blobs: has_flag(args, "--verify-blobs"),
+        corrupt: has_flag(args, "--corrupt"),
+        smoke: has_flag(args, "--smoke"),
+        onfailure: has_flag(args, "--onfailure"),
+    };
+    let value = drill::run_local(&opts)?;
+    if value.get("ok").and_then(|v| v.as_bool()) != Some(true) {
+        return Err(CliError::new(
+            4,
+            dr_error(ErrorCode::Internal, "E_DR_DRILL_FAILED", "演练存在失败模式"),
+        ));
+    }
+    Ok(value)
 }
 
 fn cmd_capacity(args: &[String]) -> Result<serde_json::Value, CliError> {

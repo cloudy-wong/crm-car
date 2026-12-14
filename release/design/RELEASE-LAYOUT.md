@@ -82,3 +82,12 @@ dist/crm-car-v<version>/
 - `crm-seed`/`crm-perf` 是否进入发行包（倾向：不进入生产必需集，可在 `source/` 或可选目录）。
 - 是否新增 `.github/workflows`（建议但不阻塞发行；若加，只做测试/构建校验，不引入凭据）。
 - 是否执行 `git push`/GitHub Release（取决于凭据与用户授权）。
+
+## 6 R2 构建实现事实（2026-12-15）
+
+- 入口：仓库根执行 `bash scripts/release.sh`；产物先暂存到 git 忽略的 `dist/r2/`（R6 再组装 `dist/crm-car-v<version>/`），成功退出码 0，任一检查/构建/校验失败非 0 且输出原因。
+- `dist/r2/` 暂存布局：`arch/x86_64/crm-car-bin-<version>-<pkgrel>-x86_64.pkg.tar.zst`、`server/x86_64/{crm-server,crm-backup,crm-dr}`、`server/x86_64/optional/{crm-seed,crm-perf}`（可选开发工具，非生产必需集）、`server/migrations/*.sql`、`web/dist/`、`source/crm-car-<version>-src.tar.gz`、`licenses/LICENSE`、`BUILD-INFO`、`MANIFEST.md`、`SHA256SUMS`。
+- Tauri CLI 固定 `@tauri-apps/cli@2.13.1`，通过 `npx --yes --prefer-offline` 解析（不要求 `tauri` 在 PATH），npm 缓存固定在 `target/npm-cache`；CLI 不可用或版本不符即失败。pnpm 通过 `COREPACK_HOME=target/corepack` + `corepack prepare pnpm@12.15.0 --activate` 固定，全部 install/build 使用该版本且 `pnpm --version` 与固定值不一致即失败；构建日志、`BUILD-INFO`、`MANIFEST.md` 记录实际版本。corepack 失败（需网络或本地缓存）非 0 并给出原因。pnpm store 与 XDG/TMP 均在 `target/` 下，避免只读 HOME。
+- 每次运行真实重建：清空 `web/dist` 后 `pnpm --dir web install --frozen-lockfile && pnpm --dir web build`；`cargo clean --release -p crm-core -p crm-server` 后 `cargo build --release --workspace --bins --locked`（要求产出 `crm-server/crm-backup/crm-dr/crm-seed/crm-perf`，缺任一失败）；`cargo clean --release -p crm-desktop` 并删除旧 bundle 后 `npx ... build --bundles pacman --ci`。
+- PKGBUILD 所有权处理：tauri 生成后由脚本确定性把 `cp -a` 改为 `cp -a --no-preserve=ownership`，再执行 `makepkg -f --noconfirm`；缺 `makepkg` 在 preflight 失败（可用 `MAKEPKG_BIN` 指向其他路径或触发缺失反例）。
+- 校验：产物 mtime 必须晚于 HEAD 提交时间；解包 pacman 包后用 `diff -r` 比对包内 `usr/lib/CRM-Car/web-dist` 与仓库 `web/dist`；包内 `usr/bin/crm-desktop` 与本次构建二进制比对（归一化 Tauri 的 `__TAURI_BUNDLE_TYPE_VAR_UNK`→`_PAC` 打包标记）；`SHA256SUMS` 覆盖除自身外全部文件并可 `sha256sum -c`。工作区前置检查默认要求干净工作树，非干净即非 0 失败并列出待提交/未忽略文件；仅受控测试/开发可显式设 `RELEASE_ALLOW_DIRTY=1` 覆盖，覆盖状态记入 `BUILD-INFO` 的 `worktree_allow_dirty_override`。

@@ -219,8 +219,9 @@ pub fn view(status: DrStatus, now: DateTime<Utc>) -> StatusView {
         });
     let stale_secs = now.signed_duration_since(reference).num_seconds().max(0) as u64;
     let mut state = status.rpo_state.clone();
-    // RPO 违约口径：>15min+T 即 breach，独立于 30/60min 告警（不是等 45min）。
-    if state == "ok" && stale_secs > RPO_BREACH_SECS {
+    // RPO 违约口径：只要 last_ok 年龄 >15min+T 即 breach（无条件；首次失败写 at_risk 后
+    // 也会继续升级），未超阈值时保留 at_risk 供告警区分。独立于 30/60min。
+    if stale_secs > RPO_BREACH_SECS {
         state = "breach".into();
     }
     let space_low = status.capacity_bytes > 0

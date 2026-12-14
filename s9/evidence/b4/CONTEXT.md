@@ -37,7 +37,7 @@ bash s9/scripts/full-gate.sh b4 --skip-desktop
 
 ```text
 # cargo test -p crm-server --test s9_dr
-running 11 tests
+running 14 tests
 s9_dr_put_if_absent_conflict ... ok
 s9_dr_archive_encrypted ... ok
 s9_dr_retention_gfs ... ok
@@ -49,10 +49,10 @@ s9_dr_status_endpoint ... ok
 s9_dr_stale_levels ... ok
 s9_dr_restore_failures ... ok
 s9_dr_cli_contract ... ok
-test result: ok. 11 passed; 0 failed; 0 ignored
+test result: ok. 14 passed; 0 failed; 0 ignored
 
 # full-gate
-workspace 313 passed / 0 failed
+workspace 316 passed / 0 failed
 web 30 passed
 static ok=true checked=14
 verify hard_failures=[] warnings=[]
@@ -63,6 +63,20 @@ S9 GATE PASS · b4
        verify-blobs / corrupt / smoke / onfailure
 S9 DR DRILL PASS
 ```
+
+## 3.1 verifier 退回修复轮（第二轮）
+
+| # | 现象 | 处理 |
+|---|---|---|
+| V1 | verifier F1 疑似误判 retention 升序 | 核对为降序（最新优先），不改方向；加注释并强化 GFS 断言（最新 30 daily/12 月档、第 31/13 不保留、fresh daily 跑 prune 后仍在） |
+| V2 | F2 随机 `Ulid` 导致 sidecar 重跑 `E_DR_IMMUTABLE` | archive_id 确定性派生；`put_retry` Created/ExistsSame 均成功；skipped 时补传本地 sidecar；新增故障注入回归用例 |
+| V3 | F3 at_risk 后永不 breach | `view` 改为 stale>990s 无条件 breach，未超阈值保留 at_risk；补用例 |
+| V4 | F4 fmt 失败、SUMMARY 与 HEAD 不一致 | `cargo fmt --all`；用 `CARGO_HOME=$PWD/target/cargo-home` 在修复后重跑 full-gate，日志在提交后复跑 |
+| V5 | F5 recover/blob_pending 禁 prune/MinIO 假用例/flock | 新增 `recover` 子命令与往返测试；blob_pending 跳过 prune + 断言；MinIO 文档改为如实未测；新增 flock 用例 |
+| V6 | 测试编译：`Datelike` 未导入、月度日期用 31 天近似导致不足 13 个 | 导入 `Datelike`；月度档改用 `Months::new(m)` 生成真正每月 1 日 |
+
+定向测试：**14 passed / 0 failed**；全量门禁：workspace **316/0**、web 30、fmt/static/verify 全 0、`S9 GATE PASS`；drill 8/8 PASS。
+说明：本节日志均由修复后的工作树/HEAD 复跑生成；SUMMARY 中的数字与最终 HEAD 一致。
 
 ## 4. 证据落盘
 

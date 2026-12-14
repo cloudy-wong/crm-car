@@ -64,6 +64,7 @@ fn usage() -> String {
      backup [--kind slot|daily] [--now RFC3339] [--config F] [--json] | prune [--now RFC3339] [--config F] [--json] | \
      verify --identity PATH [ARCHIVE] [--config F] | restore --identity PATH --target PATH [ARCHIVE] [--config F] | \
      blob-fetch --identity PATH [--missing] [--blob-root DIR] [--config F] | capacity [--config F] | status [--config F] | config-check [--config F] | \
+     recover --recovery PATH (--passphrase PASS|--passphrase-file F) --out PATH | \
      drill --local [--out DIR] [--manifest-mismatch] [--degraded] [--bandwidth [MBPS]] [--verify-blobs] [--corrupt] [--smoke] [--onfailure]"
         .to_string()
 }
@@ -73,6 +74,7 @@ fn run() -> Result<serde_json::Value, CliError> {
     match args.get(1).map(String::as_str) {
         Some("keygen") => cmd_keygen(&args),
         Some("key-fp") => cmd_key_fp(&args),
+        Some("recover") => cmd_recover(&args),
         Some("backup") => cmd_backup(&args, false),
         Some("prune") => cmd_prune(&args),
         Some("verify") => cmd_verify(&args),
@@ -296,6 +298,102 @@ fn cmd_keygen(args: &[String]) -> Result<serde_json::Value, CliError> {
         out["recovery_fp"] = json!(fp);
     }
     Ok(out)
+}
+
+fn cmd_recover(args: &[String]) -> Result<serde_json::Value, CliError> {
+    let blob_path = PathBuf::from(arg_value(args, "--recovery").ok_or_else(|| {
+        CliError::new(
+            2,
+            dr_error(
+                ErrorCode::Validation,
+                "E_DR_USAGE",
+                "recover 需要 --recovery <dr-recovery.json>",
+            ),
+        )
+    })?);
+    let passphrase = match arg_value(args, "--passphrase") {
+        Some(code) => code,
+        None => match arg_value(args, "--passphrase-file") {
+            Some(path) => std::fs::read_to_string(&path)
+                .map_err(|e| {
+                    CliError::new(
+                        2,
+                        dr_error(
+                            ErrorCode::Validation,
+                            "E_DR_RECOVERY_DENIED",
+                            format!("读取口令文件失败：{e}"),
+                        ),
+                    )
+                })?
+                .trim()
+                .to_string(),
+            None => {
+                return Err(CliError::new(
+                    2,
+                    dr_error(
+                        ErrorCode::Validation,
+                        "E_DR_USAGE",
+                        "recover 需要 --passphrase 或 --passphrase-file",
+                    ),
+                ))
+            }
+        },
+    };
+    let out = PathBuf::from(arg_value(args, "--out").ok_or_else(|| {
+        CliError::new(
+            2,
+            dr_error(
+                ErrorCode::Validation,
+                "E_DR_USAGE",
+                "recover 需要 --out <identity path>",
+            ),
+        )
+    })?);
+    if out.exists() {
+        return Err(CliError::new(
+            2,
+            dr_error(
+                ErrorCode::Validation,
+                "E_DR_USAGE",
+                "identity 输出已存在，拒绝覆盖",
+            ),
+        ));
+    }
+    let bytes = std::fs::read(&blob_path).map_err(|e| {
+        CliError::new(
+            2,
+            dr_error(
+                ErrorCode::Validation,
+                "E_DR_RECOVERY_DENIED",
+                format!("读取恢复码文件失败：{e}"),
+            ),
+        )
+    })?;
+    let blob: keys::DrRecoveryBlob = serde_json::from_slice(&bytes).map_err(|e| {
+        CliError::new(
+            2,
+            dr_error(
+                ErrorCode::Validation,
+                "E_DR_RECOVERY_DENIED",
+                format!("恢复码文件非法：{e}"),
+            ),
+        )
+    })?;
+    // 只解出 identity 写 0600 文件；不打印 identity/明文到 stdout/stderr。
+    let identity = keys::unwrap_identity_with_recovery(&blob, &passphrase)?;
+    if let Some(parent) = out.parent() {
+        if !parent.as_os_str().is_empty() {
+            std::fs::create_dir_all(parent).ok();
+        }
+    }
+    write_mode(&out, identity.as_bytes(), 0o600)?;
+    Ok(json!({
+        "ok": true,
+        "command": "recover",
+        "identity_out": out.display().to_string(),
+        "mode": "0600",
+        "warning": "identity 离线双份保管；恢复码与 identity 分开放置；不得上传服务器/仓库/证据",
+    }))
 }
 
 fn cmd_key_fp(args: &[String]) -> Result<serde_json::Value, CliError> {

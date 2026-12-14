@@ -40,6 +40,15 @@
 - **drill 的 verify-blobs 使用 2 个 mock 对象**，不代表 200GB 全量 sidecar 规模。
 - **status 端点读文件**：服务与 `crm-dr` 通过同一 data 目录共享；部署时必须保证同一挂载与权限（0600/0640）。
 
+## 3.1 verifier 退回修复复核
+
+- F1 为**疑似误判**：`select_retained` 明确降序排序后 `take`，行为是最新优先；未按错误方向改代码，仅加注释并强化断言。
+- F2：确定性 `archive_id` + sidecar 已存在路径已由真实故障注入用例覆盖（非仅 sidecar 前失败）。
+- F3：breach 无条件升级，且成功写回 ok 后回落；at_risk 在阈值内保留。
+- F4：fmt 已过；本文件/SUMMARY 的数字来自修复后 HEAD 复跑。
+- F5：recover 往返、blob_pending 禁 prune、flock 退出码/GFS 强化均有新增用例；MinIO 文档已删除不存在的测试命令。
+- 仍存在风险：webhook 无 HMAC、真实 S3/SFTP/200GB/systemd 未测（同 §3）。
+
 ## 4. 无泄露核对
 
 - 演练 identity/恢复码由 `keys::generate_identity()` 在临时目录生成，`Base::drop` 删除；未写入仓库。

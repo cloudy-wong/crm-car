@@ -1,6 +1,6 @@
 //! S9.B4 batch A：DrBackend 幂等/归档加密/GFS 保留/状态不刷审计/重试/失败保留旧快照。
 
-use chrono::{DateTime, Duration as ChronoDuration, Utc};
+use chrono::{DateTime, Datelike, Duration as ChronoDuration, Utc};
 use crm_core::backup;
 use crm_core::crypto::MasterKey;
 use crm_core::foundation::{sha256_hex, AppError};
@@ -265,8 +265,9 @@ fn s9_dr_retention_gfs() {
         be.put_direct(&sidecar, body, t);
     }
     // 13 个月度档（每月 1 日），最早一个应被 12 个月保留策略删除
-    for m in 1..=13i64 {
-        let d = chrono::NaiveDate::from_ymd_opt(2026, 1, 1).unwrap() - ChronoDuration::days(31 * m);
+    for m in 0..13i64 {
+        let d =
+            chrono::NaiveDate::from_ymd_opt(2026, 1, 1).unwrap() - chrono::Months::new(m as u32);
         let t = d.and_hms_opt(2, 0, 0).unwrap().and_utc();
         let slot = d.format("%Y%m%d").to_string();
         let key = cfg.archive_key("daily", &slot, d);
@@ -283,6 +284,24 @@ fn s9_dr_retention_gfs() {
         .unwrap();
         be.put_direct(&sidecar, body, t);
     }
+    // 刚生成的 daily：同一轮 prune 必须保留（最新 daily）
+    let fresh_slot = now.format("%Y%m%d").to_string();
+    let fresh_key = cfg.archive_key("daily", &fresh_slot, now.date_naive());
+    let fresh_sidecar = cfg.sidecar_key("daily", &fresh_slot, now.date_naive());
+    be.put_direct(&fresh_key, b"archive".to_vec(), now);
+    be.put_direct(
+        &fresh_sidecar,
+        serde_json::to_vec(&BlobSidecar {
+            schema: 1,
+            blobs: vec![archive::BlobRef {
+                content_hash: format!("{:064x}", 1),
+                ..Default::default()
+            }],
+            ..Default::default()
+        })
+        .unwrap(),
+        now,
+    );
     let mut refs = Vec::new();
     for meta in be.list(&cfg.archive_prefix()).unwrap() {
         if let Some(r) = retention::parse_archive_key(&meta.key) {
@@ -302,6 +321,36 @@ fn s9_dr_retention_gfs() {
     assert!(
         kept_daily >= retention::DAILY_KEEP,
         "daily keep={kept_daily}"
+    );
+    // 降序 = 最新优先：最新 30 个 daily 全在保留集，第 31 个最旧的不在。
+    let mut dailies: Vec<&retention::ArchiveRef> =
+        refs.iter().filter(|r| r.kind == "daily").collect();
+    assert!(dailies.len() > retention::DAILY_KEEP + retention::MONTHLY_KEEP);
+    dailies.sort_by(|a, b| b.date.cmp(&a.date));
+    for r in dailies.iter().take(retention::DAILY_KEEP) {
+        assert!(keep.contains(&r.key), "最新 daily 未被保留：{}", r.key);
+    }
+    let oldest_daily = dailies[retention::DAILY_KEEP].key.clone();
+    assert!(
+        !keep.contains(&oldest_daily),
+        "第 {} 新的 daily 不应保留：{oldest_daily}",
+        retention::DAILY_KEEP + 1
+    );
+    // 最新 12 个月档（每月 1 日）在保留集，第 13 个不在。
+    let mut monthlies: Vec<&retention::ArchiveRef> = dailies
+        .iter()
+        .copied()
+        .filter(|r| r.date.day() == 1)
+        .collect();
+    monthlies.sort_by(|a, b| b.date.cmp(&a.date));
+    assert!(monthlies.len() >= retention::MONTHLY_KEEP + 1);
+    for r in monthlies.iter().take(retention::MONTHLY_KEEP) {
+        assert!(keep.contains(&r.key), "最新月档未保留：{}", r.key);
+    }
+    let old_monthly = monthlies[retention::MONTHLY_KEEP].key.clone();
+    assert!(
+        !keep.contains(&old_monthly),
+        "第 13 个月档不应保留：{old_monthly}"
     );
     // 最老 slot / 最老月度档不在保留集
     let oldest_slot = refs
@@ -336,6 +385,10 @@ fn s9_dr_retention_gfs() {
     assert!(be.head(&ref_key).unwrap().is_some(), "引用中 blob 不得删");
     assert!(be.head(&unref_key).unwrap().is_none(), "无引用超 7d 应删");
     assert!(be.head(&recent_key).unwrap().is_some(), "7d 宽限内不删");
+    assert!(
+        be.head(&fresh_key).unwrap().is_some(),
+        "同轮 prune 不得删除刚生成的 daily"
+    );
     for r in refs.iter().filter(|r| keep.contains(&r.key)) {
         assert!(
             be.head(&r.key).unwrap().is_some(),
@@ -832,6 +885,17 @@ fn s9_dr_stale_levels() {
     // breach 通过 >30min warn 暴露；>60min 才 critical（阈值独立于 RPO 口径）。
     assert_eq!(v.level, "warn");
 
+    // 首次失败置 at_risk 后，超过阈值仍必须升级 breach；未超阈值保留 at_risk。
+    st.rpo_state = "at_risk".into();
+    st.last_ok_at = Some((now - ChronoDuration::seconds(1000)).to_rfc3339());
+    assert_eq!(status::view(st.clone(), now).status.rpo_state, "breach");
+    st.last_ok_at = Some((now - ChronoDuration::seconds(60)).to_rfc3339());
+    assert_eq!(status::view(st.clone(), now).status.rpo_state, "at_risk");
+    // 成功运行写回 ok 后，breach 回落 ok。
+    st.rpo_state = "ok".into();
+    st.last_ok_at = Some(now.to_rfc3339());
+    assert_eq!(status::view(st.clone(), now).status.rpo_state, "ok");
+
     // 连续 3 次失败 → critical
     st.last_ok_at = Some(now.to_rfc3339());
     st.rpo_state = "ok".into();
@@ -1003,7 +1067,11 @@ fn s9_dr_cli_contract() {
     assert!(!target.exists());
 
     // verify 密文层：截断归档 exit 2 E_DR_TRUNCATED（不产生明文/恢复库）
-    let identity = write_identity(&dir, "cli-identity.agekey", "placeholder-identity-not-a-real-key");
+    let identity = write_identity(
+        &dir,
+        "cli-identity.agekey",
+        "placeholder-identity-not-a-real-key",
+    );
     let archive = dir.path().join("short.crmdr");
     std::fs::write(&archive, b"CRMDR1").unwrap();
     let out = Command::new(bin)
@@ -1064,4 +1132,285 @@ fn s9_dr_cli_contract() {
     );
     let stdout = String::from_utf8_lossy(&out.stdout);
     assert!(stdout.contains("\"missing\":1"), "{stdout}");
+}
+
+struct SidecarThenArchiveFail {
+    inner: MemoryBackend,
+    archive_failures: AtomicUsize,
+    sidecar_exists_same: AtomicUsize,
+}
+
+impl SidecarThenArchiveFail {
+    fn new(archive_failures: usize) -> Self {
+        SidecarThenArchiveFail {
+            inner: MemoryBackend::new(),
+            archive_failures: AtomicUsize::new(archive_failures),
+            sidecar_exists_same: AtomicUsize::new(0),
+        }
+    }
+}
+
+impl DrBackend for SidecarThenArchiveFail {
+    fn put_if_absent(
+        &self,
+        key: &str,
+        body: &mut dyn std::io::Read,
+        len: u64,
+        sha256: &str,
+    ) -> Result<PutOutcome, AppError> {
+        if key.ends_with(".crmdr")
+            && self
+                .archive_failures
+                .fetch_update(Ordering::SeqCst, Ordering::SeqCst, |v| v.checked_sub(1))
+                .is_ok()
+        {
+            return Err(crm_server::dr::dr_error(
+                ErrorCode::Internal,
+                "E_DR_BACKEND_UNAVAILABLE",
+                "注入：归档上传失败",
+            ));
+        }
+        let outcome = self.inner.put_if_absent(key, body, len, sha256)?;
+        if key.contains(".blobs.json") && outcome == PutOutcome::ExistsSame {
+            self.sidecar_exists_same.fetch_add(1, Ordering::SeqCst);
+        }
+        Ok(outcome)
+    }
+    fn get(&self, key: &str, out: &mut dyn std::io::Write) -> Result<ObjectMeta, AppError> {
+        self.inner.get(key, out)
+    }
+    fn head(&self, key: &str) -> Result<Option<ObjectMeta>, AppError> {
+        self.inner.head(key)
+    }
+    fn list(&self, prefix: &str) -> Result<Vec<ObjectMeta>, AppError> {
+        self.inner.list(prefix)
+    }
+    fn delete(&self, key: &str) -> Result<(), AppError> {
+        self.inner.delete(key)
+    }
+    fn name(&self) -> &'static str {
+        "sidecar-then-archive-fail"
+    }
+}
+
+#[test]
+fn s9_dr_sidecar_retry_no_immutable() {
+    let (_db, _dir, cfg, key, _id1, _id2) = env();
+    let now = fixed_now();
+    // sidecar 先成功，归档连续 4 次失败（初始 + 3 次退避）；第二轮必须同 slot 补传成功。
+    let be = SidecarThenArchiveFail::new(4);
+    let rec = Recorder::new();
+    let err = run::run_backup(&cfg, &be, &key, now, run::RunKind::Slot, &rec)
+        .expect_err("归档上传失败必须返回错误");
+    assert_eq!(
+        crm_server::dr::reason_of(&err),
+        Some("E_DR_BACKEND_UNAVAILABLE")
+    );
+    assert_eq!(
+        be.inner
+            .keys()
+            .iter()
+            .filter(|k| k.contains(".blobs.json"))
+            .count(),
+        1,
+        "sidecar 应已发布"
+    );
+    assert_eq!(
+        be.inner
+            .keys()
+            .iter()
+            .filter(|k| k.ends_with(".crmdr"))
+            .count(),
+        0,
+        "归档未发布"
+    );
+
+    // 第二轮：侧车已存在（ExistsSame），归档 put 成功；不出现 E_DR_IMMUTABLE。
+    let rec2 = Recorder::new();
+    let out = run::run_backup(&cfg, &be, &key, now, run::RunKind::Slot, &rec2)
+        .expect("同 slot 重跑必须成功（含 sidecar 已存在路径）");
+    assert!(!out.skipped);
+    assert_eq!(
+        be.sidecar_exists_same.load(Ordering::SeqCst),
+        1,
+        "必须真实走到 sidecar ExistsSame 路径"
+    );
+    assert_eq!(
+        be.inner
+            .keys()
+            .iter()
+            .filter(|k| k.ends_with(".crmdr"))
+            .count(),
+        1
+    );
+    assert_eq!(
+        be.inner
+            .keys()
+            .iter()
+            .filter(|k| k.contains(".blobs.json"))
+            .count(),
+        1
+    );
+
+    // 第三轮：归档已存在 → skipped，不产生第二份对象。
+    let rec3 = Recorder::new();
+    let again = run::run_backup(&cfg, &be, &key, now, run::RunKind::Slot, &rec3).unwrap();
+    assert!(again.skipped);
+    assert!(rec3.sleeps.lock().unwrap().is_empty());
+    assert_eq!(
+        be.inner
+            .keys()
+            .iter()
+            .filter(|k| k.ends_with(".crmdr"))
+            .count(),
+        1
+    );
+}
+
+#[test]
+fn s9_dr_blob_pending_no_prune() {
+    let (db, _dir, cfg, key, _id1, _id2) = env();
+    let now = fixed_now();
+    let hash = format!("{:064x}", 7);
+    let storage = format!("blobs/{}/{}/{}", &hash[..2], &hash[2..4], hash);
+    db.conn()
+        .execute(
+            "INSERT INTO blob (id,tenant_id,visibility,content_hash,size_bytes,chunk_size,
+                chunk_count,storage_key,storage_kind,encryption,key_id,cek_wrap,cek_nonce,kek_id,
+                state,ref_count,epoch,created_at,completed_at)
+             VALUES ('blob-pending','default','normal',?1,3,4194304,1,?2,'local_blob',
+                'aes-256-gcm-v0','legacy',NULL,NULL,NULL,'complete',1,1,?3,?3)",
+            rusqlite::params![hash, storage, now.to_rfc3339()],
+        )
+        .unwrap();
+    // 预置一份 100 天前的可删归档；blob_pending 时本轮不得 prune。
+    let be = MemoryBackend::new();
+    let old_date = now.date_naive() - ChronoDuration::days(100);
+    let old_slot = old_date.format("%Y%m%d").to_string();
+    let old_key = cfg.archive_key("daily", &old_slot, old_date);
+    let old_sidecar = cfg.sidecar_key("daily", &old_slot, old_date);
+    be.put_direct(
+        &old_key,
+        b"archive".to_vec(),
+        now - ChronoDuration::days(100),
+    );
+    be.put_direct(
+        &old_sidecar,
+        serde_json::to_vec(&BlobSidecar {
+            schema: 1,
+            blobs: vec![archive::BlobRef {
+                content_hash: hash.clone(),
+                ..Default::default()
+            }],
+            ..Default::default()
+        })
+        .unwrap(),
+        now - ChronoDuration::days(100),
+    );
+    let out = run::run_backup(&cfg, &be, &key, now, run::RunKind::Slot, &Recorder::new()).unwrap();
+    assert!(out.blob_pending, "本地缺 blob 文件必须标 pending");
+    assert!(
+        be.head(&old_key).unwrap().is_some(),
+        "blob_pending 时禁止 prune，旧归档必须保留"
+    );
+    let status = status::read_status(&status::status_path(&cfg.data_dir)).unwrap();
+    assert!(status.blob_pending);
+    assert_eq!(
+        status.rpo_state, "ok",
+        "DB 归档成功但附件积压：RPO_db 仍 ok"
+    );
+}
+
+#[test]
+fn s9_dr_recover_and_flock() {
+    use std::os::unix::fs::PermissionsExt;
+    use std::process::Command;
+    let dir = TempDir::new().unwrap();
+    let bin = env!("CARGO_BIN_EXE_crm-dr");
+    let keys_dir = dir.path().join("keys");
+    let passphrase = "CORRECT-RECOVERY-CODE-1234";
+    let out = Command::new(bin)
+        .args(["keygen", "--offline", "--out-dir"])
+        .arg(&keys_dir)
+        .args(["--recovery-code", passphrase])
+        .output()
+        .unwrap();
+    assert_eq!(
+        out.status.code(),
+        Some(0),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let stdout = String::from_utf8_lossy(&out.stdout);
+    assert!(!stdout.contains("AGE-SECRET-KEY"), "不得打印 identity");
+    let identity = std::fs::read(keys_dir.join("dr-identity.agekey")).unwrap();
+
+    // 错误口令 → exit 2 E_DR_RECOVERY_DENIED，不落 identity
+    let wrong_out = keys_dir.join("wrong.agekey");
+    let out = Command::new(bin)
+        .args(["recover", "--recovery"])
+        .arg(keys_dir.join("dr-recovery.json"))
+        .args(["--passphrase", "WRONG-RECOVERY-CODE-9999", "--out"])
+        .arg(&wrong_out)
+        .output()
+        .unwrap();
+    assert_eq!(out.status.code(), Some(2));
+    assert!(String::from_utf8_lossy(&out.stderr).contains("E_DR_RECOVERY_DENIED"));
+    assert!(!wrong_out.exists());
+
+    // 正确口令 → identity 往返一致且 0600
+    let restored = keys_dir.join("restored.agekey");
+    let out = Command::new(bin)
+        .args(["recover", "--recovery"])
+        .arg(keys_dir.join("dr-recovery.json"))
+        .args(["--passphrase", passphrase, "--out"])
+        .arg(&restored)
+        .output()
+        .unwrap();
+    assert_eq!(
+        out.status.code(),
+        Some(0),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    assert_eq!(std::fs::read(&restored).unwrap(), identity);
+    let mode = std::fs::metadata(&restored).unwrap().permissions().mode() & 0o777;
+    assert_eq!(mode, 0o600);
+
+    // DR-22：锁被占用时 backup 退出 3，且不触库。
+    let data = dir.path().join("lock-data");
+    std::fs::create_dir_all(&data).unwrap();
+    let lock = data.join("dr.lock");
+    std::fs::File::create(&lock).unwrap();
+    let mut holder = Command::new("flock")
+        .arg("-x")
+        .arg(&lock)
+        .args(["sleep", "5"])
+        .spawn()
+        .unwrap();
+    std::thread::sleep(Duration::from_millis(300));
+    let (_, recipient) = keys::generate_identity();
+    let db_path = dir.path().join("flock.db");
+    let config = dir.path().join("flock.toml");
+    std::fs::write(
+        &config,
+        format!(
+            "instance_id = flock-inst\ndata_dir = {}\nstaging_dir = {}\ndb_path = {}\nrecipient = {recipient}\n",
+            data.display(),
+            data.join("staging").display(),
+            db_path.display()
+        ),
+    )
+    .unwrap();
+    let out = Command::new(bin)
+        .args(["backup", "--config"])
+        .arg(&config)
+        .output()
+        .unwrap();
+    let _ = holder.kill();
+    let _ = holder.wait();
+    assert_eq!(out.status.code(), Some(3), "flock 冲突必须退出 3");
+    assert!(String::from_utf8_lossy(&out.stderr).contains("E_DR_RUN_PENDING"));
+    assert!(!db_path.exists(), "锁冲突时不得触库");
+    assert!(!status::status_path(&data).exists());
 }

@@ -236,6 +236,7 @@ fn put_retry(
     loop {
         let mut cursor = Cursor::new(bytes);
         match backend.put_if_absent(key, &mut cursor, bytes.len() as u64, &sha) {
+            // Created 与 ExistsSame 都视为成功（同 key 同 sha 幂等，不覆盖）。
             Ok(outcome) => return Ok(outcome),
             Err(err) if attempt < BACKOFF.len() && retryable(&err) => {
                 sleeper.sleep(BACKOFF[attempt]);
@@ -350,7 +351,19 @@ fn run_inner(
                 archive::verify_envelope(&bytes, Some(&cfg.instance_id))?;
             }
         }
-        let sidecar_present = backend.head(&sidecar_key)?.is_some();
+        let mut sidecar_present = backend.head(&sidecar_key)?.is_some();
+        // 设计 §3.1 step2：归档已存在（skipped）时，若本地 sidecar 仍在则补传/校验。
+        if !sidecar_present {
+            let local = cfg.local_sidecar_path(kind.as_str(), slot);
+            if let Ok(bytes) = std::fs::read(&local) {
+                match put_retry(backend, &sidecar_key, &bytes, sleeper) {
+                    Ok(_) => sidecar_present = true,
+                    Err(err) => {
+                        let _ = err;
+                    }
+                }
+            }
+        }
         let mut st = previous_status(cfg);
         st.updated_at = now.to_rfc3339();
         st.last_run_at = Some(now.to_rfc3339());
@@ -413,7 +426,12 @@ fn run_inner(
     let db_sha = sha256_hex(&db_enc);
 
     let snapshot_db = Db::open(&snapshot, master)?;
-    let archive_id = ulid::Ulid::new().to_string();
+    // archive_id 必须由 (instance_id, kind, slot) 确定性派生：sidecar 先发布、归档上传失败后
+    // 同 slot 重跑要得到同 key/同内容（ExistsSame），否则会永久 E_DR_IMMUTABLE。
+    let archive_id = {
+        let seed = format!("{}|{}|{}", cfg.instance_id, kind.as_str(), slot);
+        format!("dr-{}", &sha256_hex(seed.as_bytes())[..24])
+    };
     let (sidecar, sidecar_json) = archive::sidecar_from_snapshot(
         &snapshot_db,
         &cfg.instance_id,
@@ -509,7 +527,9 @@ fn run_inner(
     };
 
     let mut prune_outcome = retention::PruneOutcome::default();
-    if cfg.prune_enabled {
+    // blob_pending 时禁止 prune：附件未全部异地复制前删除归档，可能使唯一引用丢失。
+    // 状态保持 warn（E_DR_BLOB_PENDING），下轮 blob 补齐后再 prune。
+    if cfg.prune_enabled && !blob_pending {
         prune_outcome = retention::prune(cfg, backend, now)?;
     }
 

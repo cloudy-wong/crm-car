@@ -1,7 +1,7 @@
 # S9.B4 容灾实现（batch B）验收摘要
 
 > 分支：`s9/b4-dr`；batch A 基线：`bc9f9ef`（tag `s9.b3`）；本批只做恢复/监控/演练/MinIO 文档，不重写 batch A。
-> 结论：**PASS**（11 个 `s9_dr` 用例 + 8 个演练模式 + 全量门禁；真实 S3/SFTP 等无凭据项如实标未测）。
+> 结论：**PASS**（14 个 `s9_dr` 用例 + 8 个演练模式 + 全量门禁；verifier 退回 5 条已修复；真实 S3/SFTP 等无凭据项如实标未测）。
 
 ## 1. 改动文件（均在白名单内）
 
@@ -15,7 +15,7 @@
 | `server/src/state.rs` | `DrSettings`（dr.toml/instance/data/staging，`CRM_DR_*` 覆盖）；无迁移 |
 | `server/src/http.rs` | `GET /admin/dr/status`、`POST /admin/dr/run`（admin-only、原子请求文件、409） |
 | `server/src/bin/crm-dr.rs` | `restore`/`verify` 走新模块；`blob-fetch --missing` 复核 sha；新增 `drill` 子命令 |
-| `server/tests/s9_dr.rs` | 新增 5 个 batch B 用例（含 CLI 契约），与 batch A 6 个合计 11 个 |
+| `server/tests/s9_dr.rs` | 新增 8 个 batch B 用例（恢复/端点/阈值/CLI/侧车幂等/待补附件禁 prune/recover/flock），与 batch A 6 个合计 14 个 |
 | `scripts/s9_dr_drill.sh`（新，可执行） | 本地演练入口；0=PASS，非 0=FAIL；临时密钥/目录由 drill 自建并清理 |
 | `s9/design/dr-minio-deploy.md`（新） | 单节点 MinIO B 档部署（故障域/TLS/桶/IAM/容量/告警/验证命令/未测） |
 | `s9/evidence/b4/**` | 本摘要、REVIEW、CONTEXT、`drill/*.json` |
@@ -32,9 +32,9 @@
 | 4 | `cargo test -p crm-server --test s9_dr s9_dr_restore_failures`（错误 identity→`E_DR_DECRYPT`；M 不符→`E_DR_KEY_MISMATCH`；instance 不符→`E_DR_INSTANCE_MISMATCH`；截断→`E_DR_TRUNCATED`/`E_DR_DECRYPT`；目标存在拒绝且不覆盖；均不产生恢复库） | **PASS** | 同上 |
 | 5 | `cargo test -p crm-server --test s9_dr s9_dr_cli_contract`（无 identity exit 2 `E_DR_IDENTITY_REQUIRED`；截断归档 `E_DR_TRUNCATED`；`blob-fetch --missing` 缺报告 exit 2 / 有报告按 missing 补传并复核） | **PASS** | 同上 |
 | 6 | `bash scripts/s9_dr_drill.sh --local --manifest-mismatch --degraded --bandwidth --verify-blobs --corrupt --smoke --onfailure` | **PASS（8/8 模式）** | `s9/evidence/b4/drill/*.json`：`drill-local.json`、`manifest-mismatch.json`、`degraded.json`、`bandwidth.json`、`verify-blobs.json`、`corrupt.json`、`smoke.json`、`onfailure.json`、`summary.json` |
-| 7 | 全量门禁：`cargo test --workspace`、`pnpm --dir web test`、`cargo fmt --all --check`、`bash s9/scripts/full-gate.sh b4 --skip-desktop`、`bash scripts/s9_dr_drill.sh --local` | **PASS**：workspace **313 passed / 0 failed**；web **30 passed**；static `ok=true checked=14`；verify 硬错误 0、warnings 0；drill PASS | `s9/evidence/b4/full-gate-b.log`、`cargo_test.log`、`web_test.log`、`fmt.log`、`static.log`、`verify_report.log`、`drill-local-run.log` |
+| 7 | 全量门禁：`cargo test --workspace`、`pnpm --dir web test`、`cargo fmt --all --check`、`bash s9/scripts/full-gate.sh b4 --skip-desktop`、`bash scripts/s9_dr_drill.sh --local` | **PASS**：workspace **316 passed / 0 failed**；web **30 passed**；static `ok=true checked=14`；verify 硬错误 0、warnings 0；drill PASS | `s9/evidence/b4/full-gate-b.log`、`cargo_test.log`、`web_test.log`、`fmt.log`、`static.log`、`verify_report.log`、`drill-local-run.log` |
 
-定向测试汇总：`11 passed; 0 failed; finished in ~13s`。
+定向测试汇总：`14 passed; 0 failed; finished in ~14s`。
 
 ## 3. 演练模式实测（`drill/*.json`）
 
@@ -48,6 +48,19 @@
 | `corrupt` | 截断/尾块翻转均 `E_DR_*`、无恢复库；隔离副本保留、不删除、计数 2、告警行 |
 | `smoke` | user_version/表数/audit_seq/change_log_seq 与清单一致 |
 | `onfailure` | 模拟 unit/exit=4/`crm-dr-alert@...`/journald `dr.alert`（`real_systemd=false`） |
+
+## 3.1 verifier 退回修复（F1–F5）
+
+| 编号 | 修复位置 | 证据/断言 |
+|---|---|---|
+| F1（疑似误判） | `retention.rs:80` 保持降序 `take(N)=最新优先`，加注释防误读；**未改方向** | `s9_dr_retention_gfs` 断言最新 30 个 daily 全保留、第 31 新不保留；最新 12 个月档全保留、第 13 不保留；新增 fresh daily 跑真实 `prune` 后仍存在 |
+| F2（严重） | `run.rs` `archive_id` 改为 `(instance_id,kind,slot)` 的 sha256 前 24 hex + `dr-` 前缀；sidecar 字段/顺序确定；`put_retry` 明确 Created/ExistsSame 均为成功；归档已存在 skipped 时补传本地 sidecar | `s9_dr_sidecar_retry_no_immutable`：sidecar 成功后归档连续 4 次失败→首轮失败；同 slot 重跑成功（真实命中 sidecar `ExistsSame` 计数器）；恰好 1 archive+1 sidecar、无 `E_DR_IMMUTABLE`；第三轮 skipped |
+| F3 | `status.rs` view：`stale_secs > 990s` **无条件** breach；未超阈值保留 at_risk | `s9_dr_stale_levels` 新增 at_risk→1000s→breach、60s→仍 at_risk、成功写回 ok→回落 ok |
+| F4 | `cargo fmt --all`；用 `CARGO_HOME=$PWD/target/cargo-home` 在修复后重跑门禁 | `cargo fmt --all --check` exit 0；`full-gate-b.log` 为修复提交后复跑（S9 GATE PASS，workspace 316/0） |
+| F5① | `crm-dr recover`：读 recovery blob+口令→`unwrap_identity_with_recovery`→identity 0600，不打印明文 | `s9_dr_recover_and_flock`：keygen→recover 往返 identity 完全一致、mode 0600；错口令 exit 2 `E_DR_RECOVERY_DENIED` 且不落文件 |
+| F5② | `run.rs`：`blob_pending` 时跳过 prune（状态 warn，下轮补 blob 后再删） | `s9_dr_blob_pending_no_prune`：预置可删旧档，本轮待补附件时旧档仍在、status.blob_pending=true |
+| F5③ | `dr-minio-deploy.md` 删除不存在的 `dr_s3_roundtrip` 测试命令，改为「真实 S3/MinIO 往返未实现自动用例（无凭据），仅编译门禁+Memory 契约」并给证据路径 | 文档 §7 |
+| F5④ | DR-22：`s9_dr_recover_and_flock` 用 `flock -x` 占用锁后跑 `crm-dr backup` | exit 3、`E_DR_RUN_PENDING`、目标库未创建、无 status 文件 |
 
 ## 4. 覆盖映射（设计 §7）
 
@@ -70,8 +83,8 @@
 ## 6. 门禁命令与退出码
 
 ```bash
-cargo test -p crm-server --test s9_dr        # exit 0，11 passed
-cargo test --workspace                       # exit 0，313 passed / 0 failed
+cargo test -p crm-server --test s9_dr        # exit 0，14 passed
+cargo test --workspace                       # exit 0，316 passed / 0 failed
 pnpm --dir web test                          # exit 0，30 passed
 cargo fmt --all --check                      # exit 0
 bash s9/scripts/full-gate.sh b4 --skip-desktop  # exit 0（S9 GATE PASS）

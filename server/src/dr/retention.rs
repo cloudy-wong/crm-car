@@ -78,6 +78,8 @@ pub fn select_retained(refs: &[ArchiveRef], now: DateTime<Utc>) -> BTreeSet<Stri
             keep.insert(r.key.clone());
         }
     }
+    // 注意：这里按 date 降序（最新在前），take(N) 取的是**最新 N 个**，不是最旧。
+    // monthly 也基于同一降序列表：day==1 的前 12 个即最近 12 个月。
     let mut dailies: Vec<&ArchiveRef> = refs.iter().filter(|r| r.kind == "daily").collect();
     dailies.sort_by(|a, b| b.date.cmp(&a.date));
     for r in dailies.iter().take(DAILY_KEEP) {

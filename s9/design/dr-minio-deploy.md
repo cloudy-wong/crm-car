@@ -172,10 +172,10 @@ mc ls --recursive dr/crm-dr | head
 curl -s -o /dev/null -w '%{http_code}\n' https://dr.example.internal:9000/crm-dr/
 # dr-put 不得能删：手工 DELETE 预期 403
 mc rm dr/crm-dr/INSTANCE/__probe 2>&1 | grep -i 'denied\|forbidden\|Access'
-# 客户端契约测试（env 提供 endpoint/凭据）
-cd repo && S9_DR_S3_ENDPOINT=https://dr.example.internal:9000 \
-  S9_DR_S3_BUCKET=crm-dr S9_DR_S3_ACCESS_KEY=... S9_DR_S3_SECRET_KEY=... \
-  cargo test -p crm-server --test s9_dr dr_s3_roundtrip -- --ignored
+# 真实 S3/MinIO 往返未实现自动用例（无 endpoint/凭据，不能伪造通过）。
+# 本单元只做：cargo check -p crm-server --bins 编译门禁 + MemoryBackend 契约测试。
+# 证据：s9/evidence/b4/IMPL-A.md（batch A 编译检查）与 s9/evidence/b4/s9_dr-tests-b.log
+# 有真实环境后再补 dr_s3_roundtrip（DR-03）并以真实 endpoint/凭据跑，不写入仓库。
 ```
 
 ## 8. 管理员离线备份（非本方案自动项）

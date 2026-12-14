@@ -133,10 +133,30 @@ s9/            S9 计划、设计、证据与状态
 - **审计**：只追加的 `audit_log` 记录操作人、前后值、结果与原因；审计写入失败会回滚业务写入与缓存失效。
 - **部署边界**：CRM-Car 面向单团队自托管部署，不是多租户 SaaS。对外暴露前请先阅读下方已知边界。
 
+## 📦 发行
+
+当前版本：**0.1.0**（发行单元 R1–R6 准备可交付发行包）。R1 只补齐发行元数据：版本一致性断言、
+变更日志、发行说明、已知限制、第三方声明与 SBOM。发行产物（pacman 包、服务端二进制、源码归档）尚未构建，
+由 R2 产出；部署/运维文档由 R3/R4 补齐，安装演练在 R5，组装发行包在 R6。
+
+| 发行文档 | 内容 |
+|---|---|
+| [发行说明](./docs/release/RELEASE-NOTES.md) | 0.1.0 范围、当前发行状态、升级注意 |
+| [已知限制](./docs/release/KNOWN-LIMITATIONS.md) | 验收报告 §10.2 全部 17 条未测项与非目标边界 |
+| [CHANGELOG](./CHANGELOG.md) | 0.1.0 能力摘要（S0–S9）与升级注意 |
+| [第三方声明](./docs/release/THIRD-PARTY-NOTICES.md) | 由锁文件离线生成的依赖名/版本/许可证清单 |
+| [SBOM](./docs/release/SBOM.json) | CycloneDX 1.5 JSON 依赖清单（与第三方声明同一数据源） |
+| [发行文档索引](./docs/release/README.md) | 发行文档索引与生成/校验命令 |
+
+版本断言：`bash scripts/release/check-versions.sh`；重新生成第三方声明/SBOM：
+`python3 scripts/release/gen-third-party.py`。
+
 ## 📖 文档
 
 | 文档 | 内容 |
 |---|---|
+| [发行文档](./docs/release/README.md) | 发行说明、已知限制、第三方声明、SBOM |
+| [CHANGELOG](./CHANGELOG.md) | 版本历史与升级注意 |
 | [施工与验收报告](./deliverables/施工与验收报告.md) | 11 节正文 + R-001…R-018 验收矩阵 + 未测清单 |
 | [STATUS](./docs/STATUS.md) | 当前阶段、门禁、交接信息与可复现命令 |
 | [R → 用例矩阵](./docs/R-MATRIX.md) | R-001…R-018 与对应用例 |

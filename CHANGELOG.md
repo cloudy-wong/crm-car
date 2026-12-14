@@ -1,0 +1,67 @@
+# Changelog
+
+本项目变更日志遵循“阶段收口即记录”的约定。版本号与 `Cargo.toml` 四处版本字段保持一致。
+
+## [0.1.0] - 2026-12
+
+初版发行元数据版本：对应已收口的 **S0–S8、S8.1–S8.4、S9**（tag `s9`）；本次 R1 补齐发行层元数据，
+不改变业务逻辑。完整验收矩阵、命令与证据见
+[`deliverables/施工与验收报告.md`](./deliverables/施工与验收报告.md) 与 [`docs/STATUS.md`](./docs/STATUS.md)。
+
+### Added
+
+- **S0–S1 基础**：monorepo（`core/`、`desktop/`、`web/`、`server/`、`migrations/`）、6 个端口、
+  ULID/时间/金额基础类型、错误码、日志、迁移框架与可复现门禁。
+- **S2 数据**：22 张业务实体表与支撑表（当前 44 表、`PRAGMA user_version = 6`）、公共列、
+  条件唯一索引、只追加触发器、SQLCipher AES-256 页加密与可逆迁移。
+- **S3 同步**：设备注册、`push`/`pull`、`since`/`seq` 游标、`row_version` 乐观锁、
+  `base_fields` 字段级不相交合并、`conflict` 表与裁决、墓碑、字段裁剪与 `change_id` 幂等。
+- **S4 横切**：统一写入链 `M7 鉴权 → M10 审计（同事务）→ M11 缓存失效`、RBAC/记录 scope、
+  字段掩码、只追加审计、登录/会话/令牌绑定与锁定策略。
+- **S5–S6 业务**：客户层级 ≤5 与防环、客户/商机/合同/任务状态机、合同明细行合计校验、
+  去重（BR-01）、合并与 7 天撤销（BR-02）、提醒（BR-03）、停滞（BR-04）、自动转客户（BR-05）、
+  赢单校验（BR-06）等 16 条业务规则。
+- **S7 扩展治理**：12 种自定义字段类型、保存视图（私有/团队/所有）、服务端搜索、
+  附件 blob 去重与 200 MB 上限、CSV/XLSX 导入预检/分块回滚、带掩码的过滤导出、批量操作。
+- **S8 分析验收**：12 项指标（M-01…M-12）、10 张图表（C-01…C-10）、CSV/PNG 导出与下钻、
+  指标缓存失效、备份恢复演练与六项 P95 验收。
+- **S8.1–S8.4 补丁**：XLSX 导入导出；Clock 注入、密钥来源（0600/0400）、备份调度、真实 Chromium PNG 与 Tauri 窗口；
+  桌面内嵌 axum + SQLCipher、本地 profile 与离线只读；导出落盘、DiskFiles 附件、pacman 包、托盘、首启引导；
+  本地库 ↔ 远端 server 自动同步；15 分钟 WAL 页级增量备份（base + 后缀段）。
+- **S9 多用户与运行边界**：用户管理 API/UI、团队与角色、`self/team/team_tree/all` scope、
+  服务端字段掩码与最后管理员保护；身份同步；桌面多 profile；附件服务端/客户端分块同步（200 MB、4 MiB 分块、TTL 24h）；
+  归属/团队转交与 `rejected(server)` 可见拒绝；30 用户并发压测；S3/SFTP 加密异地快照设计与 `crm-dr` 容灾 CLI。
+- **发行元数据（R1）**：四处版本一致性断言脚本（`scripts/release/check-versions.sh`）；
+  本 `CHANGELOG.md`；`docs/release/` 下的发行说明、已知限制、第三方声明与 SBOM；
+  README 发行段与文档索引；根 `.gitignore` 增加 `/dist/`。
+
+### Changed
+
+- 版本保持 `0.1.0` 且四处一致（根 `Cargo.toml`、`desktop/src-tauri/Cargo.toml`、
+  `desktop/src-tauri/tauri.conf.json`、`web/package.json`）；R1 未改动版本号，
+  新增版本一致性断言脚本。
+- 依赖声明与许可元数据由 `Cargo.lock`、`desktop/src-tauri/Cargo.lock`、`web/pnpm-lock.yaml` 离线生成；
+  本版未引入新业务依赖。
+
+### Upgrade notes
+
+- 升级前先备份数据库、密钥与恢复码；数据库迁移 `user_version = 6`，可用配套 `*.down.sql` 回退。
+- 旧版（pre-S9）数据库以 `CRM_DB` 启动时触发一次 `LegacyMigrate` 到 `admin` profile；迁移前保留备份。
+- 生产部署不得复用开发密钥/默认管理员密码；显式配置密钥来源（`CRM_KEY_FILE`/systemd 凭据）与
+  `CRM_ADMIN_PASSWORD`，并首登改密。部署件与详细步骤由 R3/R4 提供。
+- 本版不包含自动更新；升级与回滚文档由 R4 提供，发行包与 `SHA256SUMS` 由 R6 组装。
+
+### Known limitations
+
+- 已知限制与未测边界见 [`docs/release/KNOWN-LIMITATIONS.md`](./docs/release/KNOWN-LIMITATIONS.md)：
+  逐条保留 `deliverables/施工与验收报告.md` §10.2 的 17 条未测项（未测/部分/不做/不交付），不改写为 PASS。
+- 非目标：Windows/Android 客户端、deb/rpm/AppImage、自动更新、代码签名/公证、多租户 SaaS、默认迁移 Postgres、
+  HA 自动切换、新业务功能。
+- 第三方依赖与许可证见 [`docs/release/THIRD-PARTY-NOTICES.md`](./docs/release/THIRD-PARTY-NOTICES.md)
+  与 [`docs/release/SBOM.json`](./docs/release/SBOM.json)；本地缺少许可元数据的条目如实标记
+  `UNKNOWN（本地无 license 元数据）`。
+
+### Security
+
+- 沿用既有安全边界：SQLCipher AES-256 页加密、附件 AES-256-GCM、Argon2id 口令哈希、
+  服务端权限裁剪与只追加审计；无新增加密算法或密钥策略变更。

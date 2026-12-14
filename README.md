@@ -133,10 +133,31 @@ s9/            S9 plans, designs, evidence and state
 - **Audit.** Append-only `audit_log` records actor, before/after values, result and reason. Audit failure rolls back the business write and cache invalidation.
 - **Deployment boundary.** CRM-Car is a single-team, self-hosted deployment — not a multi-tenant SaaS. Review the boundaries below before exposing it beyond a trusted network.
 
+## 📦 Release
+
+Current version: **0.1.0** (release units R1–R6 prepare the distributable). R1 adds release metadata only:
+version-consistency assertion, changelog, release notes, known limitations, third-party notices and SBOM.
+Release artifacts (pacman package, server binaries, source archive) are not built yet; those are produced in R2,
+deployment/operations docs in R3/R4, installation drills in R5, and the assembled release in R6.
+
+| Release document | Contents |
+|---|---|
+| [Release notes](./docs/release/RELEASE-NOTES.md) | 0.1.0 scope, current release status, upgrade notes |
+| [Known limitations](./docs/release/KNOWN-LIMITATIONS.md) | All 17 untested items from acceptance report §10.2 and non-goal boundaries |
+| [CHANGELOG](./CHANGELOG.md) | 0.1.0 capability summary (S0–S9) and upgrade notes |
+| [Third-party notices](./docs/release/THIRD-PARTY-NOTICES.md) | Dependency names/versions/licenses generated offline from the lockfiles |
+| [SBOM](./docs/release/SBOM.json) | CycloneDX 1.5 JSON dependency inventory (same source as the notices) |
+| [Release docs index](./docs/release/README.md) | Index of release documents and generation/check commands |
+
+Version check: `bash scripts/release/check-versions.sh`. Regenerate notices/SBOM:
+`python3 scripts/release/gen-third-party.py`.
+
 ## 📖 Documentation
 
 | Document | Contents |
 |---|---|
+| [Release documents](./docs/release/README.md) | Release notes, known limitations, third-party notices, SBOM |
+| [CHANGELOG](./CHANGELOG.md) | Version history and upgrade notes |
 | [Acceptance report](./deliverables/施工与验收报告.md) | Chinese; 11 sections, R-001…R-018 acceptance matrix, evidence and untested items |
 | [Status](./docs/STATUS.md) | Current stage, gates, handoff notes and reproducible commands |
 | [Requirement → test matrix](./docs/R-MATRIX.md) | R-001…R-018 and their test cases |

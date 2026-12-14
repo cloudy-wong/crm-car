@@ -1,0 +1,41 @@
+# 已知限制（Known Limitations）
+
+> 适用版本：`0.1.0`（发行单元 R1 整理；条目来自 `deliverables/施工与验收报告.md` §10.2 未测清单，共 17 条）。
+> 本文件逐条照录原文与状态，不改写为 PASS。未测项的原因与影响同时保留，供安装、部署与验收时判断边界。
+> 补充的非目标边界见文末；许可与依赖清单见 [`THIRD-PARTY-NOTICES.md`](./THIRD-PARTY-NOTICES.md) 与 [`SBOM.json`](./SBOM.json)。
+
+## 1. 报告 §10.2 未测清单（17 条）
+
+| # | 项（§10.2 原文） | 状态（照录） | 原因 | 影响 |
+|---|---|---|---|---|
+| 1 | S9 真实 S3/MinIO、SFTP 往返 | 未测（原因） | 无 endpoint/凭据/服务；仅内存后端语义与编译门禁 | 异地容灾/加密快照在真实 S3/MinIO 或 SFTP 后端上的往返未验证；内存后端的语义测试不能替代真实后端联调。 |
+| 2 | S9 200GB 附件恢复与带宽 | 未测（原因） | `bandwidth` 模式仅公式核算（242.42Mbps 阈值），无真实链路 | 200GB 恢复时长与带宽占用只是公式估算，缺少真实链路实测；容量规划与 RTO 评估需现场验证。 |
+| 3 | S9 真实 systemd OnFailure | 未测（原因） | 本地模拟 unit/退出码/journald；无真实主机 | 真实主机上 systemd `OnFailure` 的触发、通知与恢复行为未验证；仅本地模拟了 unit/退出码语义。 |
+| 4 | S9 生产库 E19 `action=restore` | 未测（原因） | 恢复只写旁路 JSON/`.dr-restored`，未改恢复库 audit_seq | 生产库恢复不会写入 E19 `action=restore` 审计行；恢复审计依赖旁路 JSON/`.dr-restored` 核对，审计链与业务写入链不一致。 |
+| 5 | S9 webhook HMAC | 未测（原因） | 仅 HTTP POST、5s 超时、失败记录；设计 HMAC 未实现 | 外发 webhook 没有 HMAC 签名校验；接收方无法据此验证来源与完整性，重放/伪造防护未实现。 |
+| 6 | S9 真实桌面 GTK 解锁/首登与第二实例 | 未测（原因） | 无显示环境自动化；只覆盖环境变量覆盖路径、core 锁子进程、HTTP 契约 | GTK 解锁/首登对话框与第二实例交互未在真实显示环境自动化验证；现有证据来自环境变量覆盖路径、core 锁子进程与 HTTP 契约。 |
+| 7 | S9 真实 TCP 双端身份/归属/附件联调 | 未测（原因） | 各单元用 router/DirectTransport 或单端 TCP；桌面端到端未做 | 桌面端↔同步服务端经真实 TCP 的身份、归属与附件端到端联调未完成；单元级 router/DirectTransport 或单端 TCP 覆盖不能替代该联调。 |
+| 8 | S9 客户端 200MB 附件/断点/崩溃 | 未测（原因） | 客户端用例用 MemoryTransport；真实 HTTP 200MB e2e 与 kill -9 未跑 | 客户端真实 HTTP 下的 200MB 附件下载、断点续传与崩溃恢复未验证；现有客户端用例基于 MemoryTransport。 |
+| 9 | S9 内部附件 UI 查看器 | 未测（原因） | 在线仅内存/base64 IPC 读取，未接 memfd/查看器 | 内部附件没有 UI 查看器；仅通过内存/base64 IPC 读取，管理员查看体验受限。 |
+| 10 | S9 用户管理 UI 真实浏览器 | 未测（原因） | jsdom + mock ApiClient；真实浏览器/剪贴板未覆盖 | 用户管理界面仅在 jsdom + mock ApiClient 下验证；真实浏览器渲染、剪贴板等交互未覆盖。 |
+| 11 | S9 profile 恢复码路径 | 未测（原因） | profile 启动走 LegacyMigrate；恢复码展示未回归测试 | profile 启动的 LegacyMigrate 路径与恢复码展示未做回归测试；恢复码换机流程的展示环节未得到验证。 |
+| 12 | 系统 `/` 的 `pacman -U` | 未测（原因） | sudo 需密码；隔离 root 的真实 pacman 安装/运行/卸载已验 | 系统根 `/` 上的真实 `pacman -U` 安装未执行；已在隔离 root 验证真实 pacman 安装/运行/卸载事务，系统环境安装仍需现场复核。 |
+| 13 | Secret Service PAM 登出重登 | 部分 | PAM 首启写入/重启解锁已实测；未重放登出→解锁→登录全流程 | PAM 首启写入与重启解锁已实测，但未重放登出→解锁→登录全流程；长时间多会话与重新登录行为未完全覆盖。 |
+| 14 | deb/rpm/AppImage、自动更新、签名 | 不做 | 仅 Arch pacman；其余另立项 | 不提供 deb/rpm/AppImage 安装包，不提供自动更新与代码签名；这些分发形式不在本期发行范围，需另立项。 |
+| 15 | 旧版 `.xls`/ODS 导入导出 | 未测（原因） | 只实现 CSV+XLSX；错误回流仍为 CSV | 仅支持 CSV 与 XLSX 导入导出；旧版 `.xls` 与 ODS 不支持，导入错误回流文件仍为 CSV。 |
+| 16 | 15min 增量在超大写入/小库的收益 | 部分 | WAL 页镜像，小库段可大于 base；checkpoint/关连接/跨日重建 base；跨大版本不承诺 | 15 分钟 WAL 页级增量在超大写入或小库场景下的存储收益未量化；小库的增量段可能大于 base；跨大版本恢复不承诺；checkpoint/关闭连接/跨日会重建 base。 |
+| 17 | Windows/Android 客户端 | 不交付 | 非目标 N6；只留 core 模型位与 sync-v1 协议位 | Windows 与 Android 客户端不交付；仓库中仅保留 core 模型位与 sync-v1 协议位，不能作为可用客户端。 |
+
+## 2. 非目标边界
+
+- **平台**：本期只交付 Arch Linux x86_64 桌面（pacman）与 Web/自托管同步服务；Windows、Android 客户端不交付（见第 17 条）。
+- **安装包**：只做 Arch pacman；deb、rpm、AppImage、自动更新、代码签名/公证不做（见第 14 条）。
+- **部署形态**：单团队自托管；多租户 SaaS、默认迁移 Postgres、跨机房 HA 自动切换不在本期范围。
+- **未测项处理**：以上 17 条在 `docs/STATUS.md`、`s9/STATE.md` 与验收报告中保持原状态；本文件不将其改写为 PASS。后续版本若要改变状态，需提供新的可复现证据并单独更新本文件。
+
+## 3. 关联入口
+
+- 原始未测清单：`deliverables/施工与验收报告.md` §10.2（本文件逐条照录）。
+- 验收与风险边界：`deliverables/施工与验收报告.md` §11、`docs/STATUS.md`。
+- 发行状态与范围：`docs/release/RELEASE-NOTES.md`、`docs/release/README.md`。
+- 依赖与许可证：`docs/release/THIRD-PARTY-NOTICES.md`、`docs/release/SBOM.json`。

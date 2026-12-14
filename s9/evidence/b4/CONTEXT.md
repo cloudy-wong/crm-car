@@ -80,7 +80,7 @@ S9 DR DRILL PASS
 
 ## 4. 证据落盘
 
-- `s9/evidence/b4/s9_dr-tests-b.log`：11 用例。
+- `s9/evidence/b4/s9_dr-tests-b.log`：14 用例（6 条必测 + 8 条 batch B/修复新增与强化）。
 - `s9/evidence/b4/full-gate-b.log` 及 `cargo_test.log`/`web_test.log`/`fmt.log`/`static.log`/`verify_report.log`。
 - `s9/evidence/b4/drill-local-run.log`：验收命令 `--local`。
 - `s9/evidence/b4/drill-all.log`：8 模式全跑。
@@ -89,6 +89,6 @@ S9 DR DRILL PASS
 
 ## 5. 环境说明
 
-- 沙箱 `~/.cargo` 只读；构建使用 `CARGO_HOME=/tmp/cargo-home`（临时，不落仓库）。这会影响 README/门禁在受限环境下的复现；正常开发机直接 `cargo` 即可。
+- 沙箱 `~/.cargo` 只读；构建使用仓库内 `CARGO_HOME=$PWD/target/cargo-home`（git 忽略，1.1GB），主代理收口门禁亦用同一路径复跑。正常开发机直接 `cargo` 即可。
 - 无 S3/SFTP/MinIO 服务与凭据；所有真实后端项按「未测」记录。
-- 未创建计划任务、未合并 master、未打 tag（batch B 待验收）。
+- 本单元不创建 S9.12 计划任务；merge/tag 由主代理在独立验收 PASS 后执行（见 `REVIEW.md` §5）。

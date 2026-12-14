@@ -55,3 +55,10 @@
 - `dr-status.json` / 恢复报告只含指纹/实例/slot/清单，不含 M/identity/口令；用例断言状态响应不含测试主密钥 hex。
 - 证据目录只保留 JSON/`*.md`；`*.log` 由 `.gitignore` 排除，不提交。
 - MinIO 文档中口令/密钥均为占位符。
+
+## 5. 独立 verifier 结论（FAIL → 修复 → PASS）
+
+- 第 1 轮（HEAD `ece21b9`）：**FAIL**。严重 F2（每轮随机 `archive_id` 写入 sidecar，sidecar 先发布后归档失败→同 slot 重跑永久 `E_DR_IMMUTABLE`）、F3（breach 仅在 `ok` 时升级）；一般 F4（证据时间戳早于 HEAD）、F5（缺 `recover`/pending 仍 prune/MinIO 假用例/缺 flock 用例）。F1（保留最旧）经核对为误判：`select_retained` 本就是降序取最新。
+- 修复（HEAD `2c51d74`）：确定性 `archive_id=sha256(instance|kind|slot)[..24]`；新增 `s9_dr_sidecar_retry_no_immutable` 真实命中 sidecar `ExistsSame`；breach 改 `stale_secs>990` 无条件；`recover` 子命令/往返测试；blob_pending 跳过 prune；MinIO 文档删除不存在的测试命令；flock exit 3 用例；GFS 断言改为“最新 30/12 在、第 31/13 不在 + fresh daily 真实 prune 后仍在”。
+- 第 2 轮（HEAD `2c51d74`）：**PASS**，无新增严重项。残余一般：若 staging 快照丢失且 blob 集变化，sidecar 内容仍可能不同（未触发不可变冲突用例）；`CONTEXT.md` 用例数已修正为 14。
+- 主代理独立门禁（HEAD `2c51d74`，`s9/evidence/b4/root-gate-final.log`）：`s9_dr` 14/0、full-gate **S9 GATE PASS**、drill 8/8 **PASS**。

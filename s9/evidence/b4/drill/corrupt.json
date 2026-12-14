@@ -17,5 +17,5 @@
   "mode": "corrupt",
   "note": "隔离副本保留，不删除、不产生恢复库；真实对象存储隔离未测",
   "ok": true,
-  "quarantined": "/tmp/crm-dr-drill-16-1797232646039833514/quarantine/truncated.crmdr"
+  "quarantined": "/tmp/crm-dr-drill-1404-1797233260662959834/quarantine/truncated.crmdr"
 }

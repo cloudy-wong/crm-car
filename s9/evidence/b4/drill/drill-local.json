@@ -1,6 +1,6 @@
 {
   "archive": "drill-inst/archive/2026/12/14/crm-slot-20261214T0715.crmdr",
-  "archive_bytes": 719353,
+  "archive_bytes": 719263,
   "aria_note": "真实 S3/SFTP/200GB 附件/真实 systemd 未测（无凭据/无真实主机）",
   "degraded": false,
   "manifest": {
@@ -65,7 +65,7 @@
   "ok": true,
   "plaintext_temp_files": [],
   "report_json_exists": true,
-  "restore_report_path": "/tmp/crm-dr-drill-16-1797232642323108755/data/dr-restore-report.json",
+  "restore_report_path": "/tmp/crm-dr-drill-1404-1797233256947797957/data/dr-restore-report.json",
   "rto": {
     "budget_secs": 2640,
     "measured_secs": 0,
@@ -86,21 +86,21 @@
   ],
   "segments": [
     {
-      "detail": "identity 可读：/tmp/crm-dr-drill-16-1797232642323108755/dr-identity.agekey",
+      "detail": "identity 可读：/tmp/crm-dr-drill-1404-1797233256947797957/dr-identity.agekey",
       "duration_ms": 0,
       "id": "S1",
       "name": "授权/确认 slot",
       "ok": true
     },
     {
-      "detail": "目标不存在、配置通过：/tmp/crm-dr-drill-16-1797232642323108755/restore/crm.db",
+      "detail": "目标不存在、配置通过：/tmp/crm-dr-drill-1404-1797233256947797957/restore/crm.db",
       "duration_ms": 0,
       "id": "S2",
       "name": "目标与配置",
       "ok": true
     },
     {
-      "detail": "719353 字节，slot=20261214T0715 kind=slot",
+      "detail": "719263 字节，slot=20261214T0715 kind=slot",
       "duration_ms": 0,
       "id": "S3",
       "name": "读归档+sidecar",
@@ -114,8 +114,8 @@
       "ok": true
     },
     {
-      "detail": "M 指纹一致（sha256:630dcd2966c43366）；dr_key_fps=[\"sha256:f921fb8028158c1c\"]",
-      "duration_ms": 302,
+      "detail": "M 指纹一致（sha256:630dcd2966c43366）；dr_key_fps=[\"sha256:cf4fad61077e8f64\"]",
+      "duration_ms": 301,
       "id": "S5",
       "name": "age 解密+escrow 还原 M",
       "ok": true
@@ -128,7 +128,7 @@
       "ok": true
     },
     {
-      "detail": "user_version=6，blob 根=/tmp/.tmppMPwRl/blobs",
+      "detail": "user_version=6，blob 根=/tmp/.tmp5yFKTW/blobs",
       "duration_ms": 3,
       "id": "S7",
       "name": "启动前置检查",
@@ -142,7 +142,7 @@
       "ok": true
     }
   ],
-  "target": "/tmp/crm-dr-drill-16-1797232642323108755/restore/crm.db",
+  "target": "/tmp/crm-dr-drill-1404-1797233256947797957/restore/crm.db",
   "target_mode": "600",
   "total_ms": 323
 }

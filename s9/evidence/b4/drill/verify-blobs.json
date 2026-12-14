@@ -1,0 +1,8 @@
+{
+  "matched": 2,
+  "mismatched": 0,
+  "mode": "verify-blobs",
+  "note": "sidecar 引用集逐 hash 复核；真实 200GB 附件未测（mock 2 个对象）",
+  "ok": true,
+  "referenced": 2
+}

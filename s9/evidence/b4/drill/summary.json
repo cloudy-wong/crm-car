@@ -1,0 +1,48 @@
+{
+  "backend": "memory",
+  "credentialed_backend_tested": false,
+  "modes": [
+    {
+      "mode": "local",
+      "ok": true,
+      "path": "/mnt/persistent/DSH NEXT/CRM-Car/s9/evidence/b4/drill/drill-local.json"
+    },
+    {
+      "mode": "manifest-mismatch",
+      "ok": true,
+      "path": "/mnt/persistent/DSH NEXT/CRM-Car/s9/evidence/b4/drill/manifest-mismatch.json"
+    },
+    {
+      "mode": "degraded",
+      "ok": true,
+      "path": "/mnt/persistent/DSH NEXT/CRM-Car/s9/evidence/b4/drill/degraded.json"
+    },
+    {
+      "mode": "bandwidth",
+      "ok": true,
+      "path": "/mnt/persistent/DSH NEXT/CRM-Car/s9/evidence/b4/drill/bandwidth.json"
+    },
+    {
+      "mode": "verify-blobs",
+      "ok": true,
+      "path": "/mnt/persistent/DSH NEXT/CRM-Car/s9/evidence/b4/drill/verify-blobs.json"
+    },
+    {
+      "mode": "corrupt",
+      "ok": true,
+      "path": "/mnt/persistent/DSH NEXT/CRM-Car/s9/evidence/b4/drill/corrupt.json"
+    },
+    {
+      "mode": "smoke",
+      "ok": true,
+      "path": "/mnt/persistent/DSH NEXT/CRM-Car/s9/evidence/b4/drill/smoke.json"
+    },
+    {
+      "mode": "onfailure",
+      "ok": true,
+      "path": "/mnt/persistent/DSH NEXT/CRM-Car/s9/evidence/b4/drill/onfailure.json"
+    }
+  ],
+  "note": "真实 S3/SFTP/200GB 附件/真实 systemd 未测（无凭据/无真实主机）",
+  "ok": true
+}

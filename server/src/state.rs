@@ -45,6 +45,43 @@ pub struct ServerState {
     pub busy_timeout_ms: u64,
     pub busy_retries: u32,
     pub busy_backoff_ms: u64,
+    /// S9.B4 DR 配置位（dr.toml/instance/data/staging），只做端点定位，不建表。
+    pub dr: DrSettings,
+}
+
+/// DR 运行时配置定位（无迁移；`CRM_DR_*` 环境变量覆盖）。
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct DrSettings {
+    pub enabled: bool,
+    pub config_path: Option<PathBuf>,
+    pub instance_id: Option<String>,
+    pub data_dir: Option<PathBuf>,
+    pub staging_dir: Option<PathBuf>,
+}
+
+impl DrSettings {
+    pub fn from_env() -> Self {
+        let config_path = env_string("CRM_DR_CONFIG").map(PathBuf::from);
+        let instance_id = env_string("CRM_DR_INSTANCE_ID");
+        let data_dir = env_string("CRM_DR_DATA_DIR").map(PathBuf::from);
+        let staging_dir = env_string("CRM_DR_STAGING_DIR").map(PathBuf::from);
+        let enabled = env_bool("CRM_DR_ENABLED")
+            || config_path.is_some()
+            || instance_id.is_some()
+            || data_dir.is_some();
+        DrSettings {
+            enabled,
+            config_path,
+            instance_id,
+            data_dir,
+            staging_dir,
+        }
+    }
+
+    pub fn is_configured(&self) -> bool {
+        self.enabled
+            && (self.config_path.is_some() || self.instance_id.is_some() || self.data_dir.is_some())
+    }
 }
 
 /// 只读 handler 持有的连接：来自读池，或单连接退化时来自写连接。
@@ -104,6 +141,7 @@ impl ServerState {
             busy_timeout_ms,
             busy_retries,
             busy_backoff_ms,
+            dr: DrSettings::from_env(),
         }
     }
 
@@ -166,6 +204,23 @@ impl ServerState {
         crm_core::foundation::iso(self.clock.now())
     }
 
+    /// 测试/嵌入方覆盖 DR 配置定位（S9.B4）；不触发迁移/联网。
+    pub fn with_dr(mut self, dr: DrSettings) -> Self {
+        self.dr = dr;
+        self
+    }
+
+    /// DR 端点使用的 data 目录：显式配置 → 库文件同目录 `data/`；内存库返回 None。
+    pub fn dr_data_dir(&self) -> Option<PathBuf> {
+        if let Some(dir) = &self.dr.data_dir {
+            return Some(dir.clone());
+        }
+        let db = self.db.lock().ok()?;
+        db.path()
+            .and_then(|p| p.parent())
+            .map(|parent| parent.join("data"))
+    }
+
     /// 测试/嵌入方覆盖附件 blob 根（S9.B2）；调用方保证目录可写。
     pub fn with_blob_root(mut self, root: impl Into<PathBuf>) -> Self {
         self.blob_root = root.into();
@@ -190,6 +245,20 @@ fn default_blob_root_for(db_path: Option<&Path>) -> PathBuf {
         .map(|d| d.as_nanos())
         .unwrap_or(0);
     std::env::temp_dir().join(format!("crm-car-blobs-{}-{nanos}", std::process::id()))
+}
+
+fn env_string(name: &str) -> Option<String> {
+    std::env::var(name)
+        .ok()
+        .map(|v| v.trim().to_string())
+        .filter(|v| !v.is_empty())
+}
+
+fn env_bool(name: &str) -> bool {
+    matches!(
+        std::env::var(name).ok().as_deref(),
+        Some("1") | Some("true") | Some("yes")
+    )
 }
 
 fn env_u64(name: &str, default: u64) -> u64 {

@@ -1,0 +1,15 @@
+{
+  "core_restore_ok": true,
+  "missing_blobs": [
+    {
+      "content_hash": "abababababababababababababababababababababababababababababababab",
+      "size": 3,
+      "storage_key": "blobs/ab/ab/abababababababababababababababababababababababababababababababab"
+    }
+  ],
+  "missing_count": 1,
+  "mode": "degraded",
+  "note": "核心 DB 先恢复即可启动；缺附件写报告、客户端收到 E_BLOB_PENDING，由 blob-fetch 补传",
+  "ok": true,
+  "startup_blocked": false
+}

@@ -27,6 +27,18 @@ pub struct BackupManifest {
     pub audit_seq: i64,
     /// audit_log 最新记录时间（空库为 None）。
     pub audit_latest_at: Option<String>,
+    /// S9.B4：快照对应的 blob epoch（旧清单缺省 0）。
+    #[serde(default)]
+    pub blob_epoch: i64,
+    /// 快照时的 live blob 数量（B2 未上线为 0）。
+    #[serde(default)]
+    pub blob_count: i64,
+    /// 快照时的 live blob 总字节。
+    #[serde(default)]
+    pub blob_bytes: u64,
+    /// `blob_manifest`（sidecar）的 sha256；旧清单为空。
+    #[serde(default)]
+    pub blob_manifest_hash: String,
 }
 
 /// 读取当前库的清单。表清单来自 sqlite_master，新增表无需改代码。
@@ -63,6 +75,10 @@ pub fn manifest(conn: &Connection) -> Result<BackupManifest> {
         change_log_seq,
         audit_seq,
         audit_latest_at,
+        blob_epoch: 0,
+        blob_count: 0,
+        blob_bytes: 0,
+        blob_manifest_hash: String::new(),
     })
 }
 

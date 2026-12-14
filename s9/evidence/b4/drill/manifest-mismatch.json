@@ -1,0 +1,10 @@
+{
+  "mode": "manifest-mismatch",
+  "note": "篡改行数/audit seq 后清单必不相等；恢复目标已存在一律拒绝，保持原库",
+  "ok": true,
+  "original_audit_seq": 0,
+  "reason": "E_DR_RESTORE_EXISTS",
+  "tampered_audit_seq": 1,
+  "target_overwritten": false,
+  "verify_failed": true
+}

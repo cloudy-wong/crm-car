@@ -1,0 +1,148 @@
+{
+  "archive": "drill-inst/archive/2026/12/14/crm-slot-20261214T0715.crmdr",
+  "archive_bytes": 719263,
+  "aria_note": "真实 S3/SFTP/200GB 附件/真实 systemd 未测（无凭据/无真实主机）",
+  "degraded": false,
+  "manifest": {
+    "audit_latest_at": null,
+    "audit_seq": 0,
+    "blob_bytes": 0,
+    "blob_count": 0,
+    "blob_epoch": 0,
+    "blob_manifest_hash": "",
+    "change_log_seq": 0,
+    "schema_version": 6,
+    "tables": {
+      "account": 0,
+      "activity": 0,
+      "attachment": 0,
+      "attachment_ref": 0,
+      "audit_log": 0,
+      "background_job": 0,
+      "blob": 0,
+      "blob_chunk": 0,
+      "blob_kek": 0,
+      "blob_meta": 4,
+      "blob_upload": 0,
+      "cache_epoch": 0,
+      "change_log": 0,
+      "conflict": 0,
+      "contact": 0,
+      "contract": 0,
+      "contract_line": 0,
+      "custom_field_def": 0,
+      "custom_field_value": 0,
+      "device": 0,
+      "fx_rate": 0,
+      "import_batch": 0,
+      "import_row_error": 0,
+      "merge_log": 0,
+      "metric_cache": 0,
+      "notification": 0,
+      "opportunity": 0,
+      "password_history": 0,
+      "product": 0,
+      "role": 5,
+      "saved_view": 0,
+      "session": 0,
+      "settings": 0,
+      "stage_history": 0,
+      "storage_usage": 1,
+      "sync_applied": 0,
+      "sync_conflict": 0,
+      "sync_entity": 0,
+      "sync_state": 0,
+      "tag": 0,
+      "tag_link": 0,
+      "task": 0,
+      "team": 3,
+      "user": 6
+    }
+  },
+  "manifest_match": true,
+  "marker_exists": true,
+  "missing_blobs": [],
+  "ok": true,
+  "plaintext_temp_files": [],
+  "report_json_exists": true,
+  "restore_report_path": "/tmp/crm-dr-drill-1404-1797233256947797957/data/dr-restore-report.json",
+  "rto": {
+    "budget_secs": 2640,
+    "measured_secs": 0,
+    "target_secs": 7200,
+    "within_budget": true,
+    "within_target": true
+  },
+  "segment_count": 8,
+  "segment_ids": [
+    "S1",
+    "S2",
+    "S3",
+    "S4",
+    "S5",
+    "S6",
+    "S7",
+    "S8"
+  ],
+  "segments": [
+    {
+      "detail": "identity 可读：/tmp/crm-dr-drill-1404-1797233256947797957/dr-identity.agekey",
+      "duration_ms": 0,
+      "id": "S1",
+      "name": "授权/确认 slot",
+      "ok": true
+    },
+    {
+      "detail": "目标不存在、配置通过：/tmp/crm-dr-drill-1404-1797233256947797957/restore/crm.db",
+      "duration_ms": 0,
+      "id": "S2",
+      "name": "目标与配置",
+      "ok": true
+    },
+    {
+      "detail": "719263 字节，slot=20261214T0715 kind=slot",
+      "duration_ms": 0,
+      "id": "S3",
+      "name": "读归档+sidecar",
+      "ok": true
+    },
+    {
+      "detail": "magic/version/header/age/长度 通过；db=712704B",
+      "duration_ms": 0,
+      "id": "S4",
+      "name": "完整性校验",
+      "ok": true
+    },
+    {
+      "detail": "M 指纹一致（sha256:630dcd2966c43366）；dr_key_fps=[\"sha256:cf4fad61077e8f64\"]",
+      "duration_ms": 301,
+      "id": "S5",
+      "name": "age 解密+escrow 还原 M",
+      "ok": true
+    },
+    {
+      "detail": "目标 0600；表 44 张、audit_seq=0、change_log_seq=0",
+      "duration_ms": 14,
+      "id": "S6",
+      "name": "DB 拷入+清单比对",
+      "ok": true
+    },
+    {
+      "detail": "user_version=6，blob 根=/tmp/.tmp5yFKTW/blobs",
+      "duration_ms": 3,
+      "id": "S7",
+      "name": "启动前置检查",
+      "ok": true
+    },
+    {
+      "detail": "audit_seq=0 change_log_seq=0 audit_latest_at=-",
+      "duration_ms": 2,
+      "id": "S8",
+      "name": "冒烟（清单/审计/元数据）",
+      "ok": true
+    }
+  ],
+  "target": "/tmp/crm-dr-drill-1404-1797233256947797957/restore/crm.db",
+  "target_mode": "600",
+  "total_ms": 323
+}

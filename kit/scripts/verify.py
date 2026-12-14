@@ -20,6 +20,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import re
 import sys
 import tempfile
@@ -140,11 +141,15 @@ def check_report(report: Path, results) -> None:
 
 def scan_repo(repo: Path, results) -> None:
     files = []
-    for p in repo.rglob("*"):
-        if any(part in SKIP_DIRS for part in p.parts):
-            continue
-        if p.is_file() and p.stat().st_size < 2 * 1024 * 1024:
-            files.append(p)
+    for dirpath, dirnames, filenames in os.walk(repo):
+        dirnames[:] = [d for d in dirnames if d not in SKIP_DIRS]
+        for name in filenames:
+            p = Path(dirpath) / name
+            try:
+                if p.stat().st_size < 2 * 1024 * 1024:
+                    files.append(p)
+            except OSError:
+                continue
     blob = []
     for p in files:
         try:

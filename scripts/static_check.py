@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import re
 import sys
 from pathlib import Path
@@ -32,11 +33,17 @@ def ok(results, name, detail=""):
     results.append({"name": name, "ok": True, "detail": detail})
 
 
+def walk_files(root: Path, suffixes=None):
+    """遍历文件并在进入目录前剪枝；避免 rglob 扫进 target/node_modules。"""
+    for dirpath, dirnames, filenames in os.walk(root):
+        dirnames[:] = [d for d in dirnames if d not in SKIP_DIRS]
+        for name in filenames:
+            if suffixes is None or name.endswith(suffixes):
+                yield Path(dirpath) / name
+
+
 def rust_files(repo: Path):
-    for p in repo.rglob("*.rs"):
-        if any(part in SKIP_DIRS for part in p.parts):
-            continue
-        yield p
+    yield from walk_files(repo, (".rs",))
 
 
 def main() -> int:
@@ -48,10 +55,8 @@ def main() -> int:
 
     # K1：SQL/迁移中禁止绝对路径
     hits = []
-    for p in repo.rglob("*"):
-        if any(part in SKIP_DIRS for part in p.parts):
-            continue
-        if p.is_file() and (p.suffix in (".sql", ".ddl") or "migration" in p.name.lower()):
+    for p in walk_files(repo):
+        if p.suffix in (".sql", ".ddl") or "migration" in p.name.lower():
             body = p.read_text(encoding="utf-8", errors="replace")
             for pat, label in [(r"/mnt/", "/mnt/"), (r"/home/", "/home/"), (r"[A-Za-z]:\\\\", "windows")]:
                 if re.search(pat, body):
@@ -62,7 +67,7 @@ def main() -> int:
         ok(results, "K1 业务 SQL 无绝对路径")
 
     # K1：附件只存 content_hash/storage_key/storage_kind
-    src = "\n".join(p.read_text(encoding="utf-8", errors="replace") for p in repo.rglob("*.sql") if "target" not in p.parts)
+    src = "\n".join(p.read_text(encoding="utf-8", errors="replace") for p in walk_files(repo, (".sql",)))
     if "content_hash" in src and "storage_key" in src and "storage_kind" in src and "file_path" not in src:
         ok(results, "K1 附件内容寻址字段")
     else:
@@ -106,7 +111,7 @@ def main() -> int:
         ok(results, "R-002 写入只经统一链路")
 
     # K3：业务表公共列 + ULID 主键 + 禁自增
-    ddl = "\n".join(p.read_text(encoding="utf-8", errors="replace") for p in repo.rglob("*.sql") if "target" not in p.parts)
+    ddl = "\n".join(p.read_text(encoding="utf-8", errors="replace") for p in walk_files(repo, (".sql",)))
     blocks = {}
     for m in re.finditer(r"CREATE TABLE\s+(\w+)\s*\((.*?)\);", ddl, re.S):
         blocks[m.group(1)] = m.group(2)

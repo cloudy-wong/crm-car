@@ -1,11 +1,11 @@
 # S9 状态（唯一进度源）
 
-> 最后更新：2026-12-14 15:30（**S9.B4 完成并打 tag `s9.b4`**；B1→B4 链终点，S9.12 等待用户确认）
-> 基线：tag `s9.b4`（merge `05a5138`）；0A/0B/0C 设计 + A1–A6 + B1–B4 已收口。
-> 当前单元：**B4 完成**。14 用例（7 条必测：put_if_absent 不可变/归档加密/GFS/不刷 E19/重试幂等/恢复演练/失败保留旧档 + 7 条附加与回归）；verifier 第 1 轮 FAIL → 修复 → delta PASS；workspace 316 / web 30 / static 14 ok / verify 硬错误 0；drill 8/8 PASS。
-> 下一步：**等待用户确认 S9.12 整合**；确认前不排期、不启动。B4 为 B1→B4 链终点，链已停。
-> 链状态：`s9/queue/CHAIN` = `enabled=0, next=S9.12`；`S9.B4.lock` 已删；**未创建 S9.12 schedule**。
-> B1→B4 规则：`s9/prompts/units/chain-b1-b4.md`；B4 收口后 `enabled=0,next=S9.12`，**不排期 S9.12**。
+> 最后更新：2026-12-15（**S9.12 整合完成并打 tag `s9`**；S9 全部单元收口）
+> 基线：tag `s9.b4`（merge `05a5138`）→ S9.12 整合提交 tag `s9`；0A/0B/0C + A1–A6 + B1–B4 + 12 已收口。
+> 当前单元：**S9.12 完成**。合并校验（10 个分支均并入 master）、全量门禁 PASS（workspace 316 / Web 30 / desktop 8 / static 14 ok / verify 硬错误 0）、根 `docs/STATUS.md` 与报告 §4/§8/§10/§11 回填、tag `s9`。
+> 下一步：S9 已收口；后续新需求先更新 `EXECUTION-CONTRACT.md` 与需求基线再立项，不自动排期。
+> 链状态：`s9/queue/CHAIN` = `enabled=0, next=none`；**未创建后续 schedule**。
+> B1→B4 规则：`s9/prompts/units/chain-b1-b4.md`；B4 收口后链已停，S9.12 由用户确认后在本会话完成。
 
 ## 1. 已确认决策
 
@@ -38,7 +38,7 @@
 | B2 附件服务端/协议 | 完成 | 0005 六表+v0 回填（version 6）；24 用例（真实 TCP/续传/去重/Range/internal/GC）；verifier 2 轮 FAIL→PASS（F1 旧 `/blob` 绕过已修）；`evidence/b2/`；tag `s9.b2` |
 | B3 附件客户端 | 完成 | 15 用例（8 必测 + 3 附加 + 4 回归）；verifier 首轮 PASS + delta PASS（F1–F6 已修）；workspace 302/0；full-gate PASS；merge `e8baf90`；tag `s9.b3`；见 `evidence/b3/` |
 | B4 容灾实现 | 完成 | 14 用例；verifier FAIL→PASS；workspace 316/0；full-gate PASS；drill 8/8；merge `05a5138`；tag `s9.b4`；见 `evidence/b4/` |
-| 12 整合/tag s9 | 未开始 | 依赖全部；**等待用户确认后启动**，B4 会话不排期 |
+| 12 整合/tag s9 | 完成 | 10 个 s9 分支均已并入 master；`bash s9/scripts/full-gate.sh 12` PASS（`s9/evidence/12/`）；根 `docs/STATUS.md`、报告 §4/§8/§10/§11 回填；修复 static_check/verify 扫描剪枝；tag `s9` |
 
 ## 3. 门禁状态
 
@@ -88,6 +88,7 @@
 | S9.B4 定向测试 | `cargo test -p crm-server --test s9_dr` 14 passed / 0 failed（7 条必测 + sidecar 重试幂等/pending 禁 prune/recover+flock/端点/stale/CLI 契约/恢复失败/GFS 强化） |
 | S9.B4 全量门禁 | `CARGO_HOME=$PWD/target/cargo-home bash s9/scripts/full-gate.sh b4 --skip-desktop` PASS：workspace 316、web 30、tsc/fmt/fmt_desktop 0、static ok=true checked=14、verify 硬错误 0；`bash scripts/s9_dr_drill.sh` 8/8 PASS；主代理 HEAD 后独立复跑（`evidence/b4/root-gate-final.log`） |
 | S9.B4 评审 | verifier 第 1 轮 **FAIL**（F2 随机 archive_id 致 sidecar 永久 `E_DR_IMMUTABLE`；F3 breach 不升级；F4/F5）→ 修复 F2/F3/F5 + 强化 F1 断言 → delta **PASS**；见 `evidence/b4/REVIEW.md` §5；merge `05a5138`；tag `s9.b4` |
+| S9.12 整合 | `bash s9/scripts/full-gate.sh 12` PASS：workspace 316、web 30、desktop 8、tsc/fmt 0、static ok=true checked=14、verify 硬错误 0/warnings 0；根 STATUS/报告回填；tag `s9` |
 
 ## 4. 会话日志
 
@@ -112,6 +113,7 @@
 | 2026-12-14 | S9.B2 附件服务端/协议 | 完成（24 用例；verifier 2 轮 FAIL→PASS，F1 旧 `/blob` 已修；workspace 287/0；full-gate PASS；tag `s9.b2`） | 等 B3 会话（07:15）；启动读 `s9/prompts/units/b3.md`，开分支 `s9/b3-attachment-client` |
 | 2026-12-14 | S9.B3 附件客户端 | 完成（15 用例；verifier PASS + delta PASS；F1–F6 已修；workspace 302/0；full-gate PASS；merge `e8baf90`；tag `s9.b3`） | 等 B4 会话（12:43）；启动读 `s9/prompts/units/b4.md`，开分支 `s9/b4-dr` |
 | 2026-12-14 | S9.B4 容灾实现 | 完成（14 用例；verifier FAIL→修复→PASS；workspace 316/0；full-gate PASS；drill 8/8；merge `05a5138`；tag `s9.b4`；B1→B4 链终点已停） | 等待用户确认 S9.12；确认后再按 ROADMAP 生成任务包，不预排、不并行 |
+| 2026-12-15 | S9.12 整合与报告 | 完成（合并校验、全量门禁 PASS、根 STATUS/报告 §4/§8/§10/§11 回填、tag `s9`） | S9 已收口；新需求先更新契约与需求基线再立项 |
 
 ## 5. 已知小尾巴
 
@@ -123,7 +125,8 @@
 - 0C 设计残余（B4a 首日处理，见 `design/dr.md` §8/§9）：MinIO versioning 7d、WAL 增量是否列 B4c、242.42Mbps 恢复带宽的书面降级、`dr` feature default-on、sidecar v2 升级；另 B4a 需补 `prune_backup_dir` 的 pending 参数、`last_ok/last_full_ok` 更新语义、`put_if_absent` 单写者措辞。
 - 0C 已知边界：identity+恢复码同失不可恢复；server 沦陷可投毒、root 可读删除凭据；单异地目标 SPOF；首次 200GB 播种@20Mbps≈22.2h；SFTP rename 竞态窗口需实测。
 - B4 拆分按 `design/dr.md` §9：B4a 基础/后端/密钥/测试环境，B4b 恢复/监控/演练，B4c WAL 增量（待定）；附件容灾仍依赖 B2。
-- A1 幂等 `sync_applied.result_json` 明文保留临时密码 24h（design §3.1 重放契约）；S9.12 安全复核时再决定是否改为一次性令牌。
+- A1 幂等 `sync_applied.result_json` 明文保留临时密码 24h（design §3.1 重放契约）；S9.12 安全复核后保留该契约、未改一次性令牌，风险写入报告 §11.1。
+- S9.12 收口残余：未测清单见报告 §10.2（真实 S3/MinIO/SFTP、200GB 恢复带宽、真实 systemd OnFailure、桌面 GTK 自动化、真实 TCP 双端身份/归属/附件联调、客户端 200MB e2e、内部附件查看器等）；`scripts/static_check.py` 与 `kit/scripts/verify.py` 改用 `os.walk` 剪枝 target/node_modules（输出不变，非业务逻辑变更）；`desktop/src-tauri/Cargo.lock` 已按 S9 新增依赖（crm-server 的 age/object_store/ssh2/tar 等）同步，否则 `--locked` 桌面构建会失败。
 - A1 已知小尾巴：`revoke-all` 审计 entity_type=session 但 entity_id 用 user_id；自降权只靠 last-admin 兜底；缺“禁用即吊销 session+device / 团队移动子树 path / down 4→3 / 设备重注册撞主键”测试。均记录在 `evidence/a1/REVIEW.md`。
 - A2 已知小尾巴：last-admin 统计依赖 `listUsers(status=active,limit=200)`，>200 时偏保守禁用且次级请求失败整页不渲染；编辑弹窗角色下拉可绕过行内 last-admin 禁用（server 409 兜底）；列表设备数为逐行 `getUser` 的 N+1；审计弹层只取最新 50 条再客户端过滤；团队 CRUD 面板未做。见 `evidence/a2/REVIEW.md`。
 - A3 已知边界：`/auth/me` 的 `permissions_epoch` 取 max(permission, identity:global)（A1 用例证明必要，与设计“identity:user ?? global”略偏）；`identity_apply` 删除为整行墓碑 upsert（依赖整行 payload）；role 无管理写路径（测试用 append_change 补 role 行）；A1 无团队 DELETE（停用仅 active=0）；身份 >500 人分页与真实 TCP 双端联调未做（属 A5/A6）。见 `evidence/a3/REVIEW.md`。
@@ -146,4 +149,4 @@
 - 不在 `crm-car-design/` 下读写。
 - 代码单元从当前 master 开分支 `s9/<unit>`；不直接改 master。
 - 设计单元（0A/0B/0C）只改 `s9/` 文档，可直接在 master 提交。
-- 链状态在 `s9/queue/CHAIN`（git 忽略）：`enabled=0, next=S9.12`；A2→A6、B1–B4 已收口；B1→B4 链已按用户授权在 B4 停止，S9.12 仍等待用户确认。
+- 链状态在 `s9/queue/CHAIN`（git 忽略）：`enabled=0, next=none`；S9 全部单元（含 S9.12）已收口；未排期后续单元。

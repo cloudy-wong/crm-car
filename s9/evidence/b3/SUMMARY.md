@@ -74,3 +74,7 @@
 - GC 只清理 `att_cache` 登记项；未登记孤儿 blob 不在本单元范围。
 - `Cargo.lock` 的 `futures-util` 行是既有 lock 漂移，cargo 自动补写；已还原，不纳入提交。
 - 未 merge / 未打 tag / 未改 s9/queue。
+
+## 6. 验收后修复
+
+verifier 首轮 PASS（`REVIEW.md`）但列 6 项一般 finding；主会话已修复并新增 `FIX.md`：真实 HTTP 分块读保留已收字节（F1）、`downloading` 状态（F2）、403 `E_RATE_LIMITED` 退避（F3）、`quota_exceeded`（F4）、桌面 `attachment_read_cached`/`attachment_read_internal` 命令（F5）、`read_internal_online` 校验 internal（F6）。修复 commit `df1555b`；delta 复核见 `REVIEW-round2.md`。

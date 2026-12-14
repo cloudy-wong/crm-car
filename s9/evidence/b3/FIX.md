@@ -17,7 +17,7 @@
 ## 修复后验证
 
 ```text
-cargo test -p crm-core --test s9_attachment_client   → 11 passed / 0 failed（0.44s）
+cargo test -p crm-core --test s9_attachment_client   → 15 passed / 0 failed（新增 rate-limit/downloading/internal-online/quota 4 例）
 cargo fmt --all --check                              → exit 0
 cargo fmt --manifest-path desktop/src-tauri/Cargo.toml --check → exit 0
 cargo test --manifest-path desktop/src-tauri/Cargo.toml       → 见 desktop-test.log（修复后）

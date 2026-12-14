@@ -472,6 +472,141 @@ fn s9_att3_export_states_json_contains_state() {
     assert!(!client.prefetch_enabled().unwrap());
 }
 
+#[test]
+fn s9_att3_rate_limited_retries_with_backoff() {
+    let fx = fixture();
+    let dir = fx._dir.path().join("blobs");
+    let files = DiskFiles::new(dir.as_path()).unwrap();
+    let key = test_key();
+    let clock = fake_clock(&fx);
+    let actor = fx.admin.clone();
+    let client = AttachmentClient::new(&fx.db, &files, &key, &actor, &clock);
+    let plain = b"rate-limited-then-ok".to_vec();
+    let (id, _, _) = insert_attachment(&fx, &plain, false);
+    client.enqueue(&id).unwrap();
+
+    let transport = MemoryTransport::new();
+    transport.push(Ok(BlobReply {
+        status: 403,
+        body: br#"{"error":"DENIED","details":{"reason":"E_RATE_LIMITED"}}"#.to_vec(),
+        content_range_start: None,
+        complete: true,
+        retry_after: Some(1),
+    }));
+    client.process(&transport).unwrap();
+    let st = state(&client, &id);
+    assert_eq!(st.state, "pending", "403 E_RATE_LIMITED 按暂时失败退避");
+    assert_eq!(st.last_error.as_deref(), Some("E_RATE_LIMITED"));
+    assert!(st.next_retry_at.is_some());
+
+    // 退避期内不重发；推进时钟后恢复。
+    clock.advance_secs(61);
+    transport.push(Ok(good(&plain)));
+    client.process(&transport).unwrap();
+    assert_eq!(state(&client, &id).state, "ready");
+    assert_eq!(client.read_cached(&id).unwrap(), plain);
+    assert_eq!(transport.calls().len(), 2);
+}
+
+#[test]
+fn s9_att3_downloading_state_recovers_after_crash() {
+    let fx = fixture();
+    let dir = fx._dir.path().join("blobs");
+    let files = DiskFiles::new(dir.as_path()).unwrap();
+    let key = test_key();
+    let clock = fake_clock(&fx);
+    let actor = fx.admin.clone();
+    let client = AttachmentClient::new(&fx.db, &files, &key, &actor, &clock);
+    let plain = b"crashed-while-downloading".to_vec();
+    let (id, _, _) = insert_attachment(&fx, &plain, false);
+    let mut st = client.enqueue(&id).unwrap();
+
+    // 模拟下载中进程崩溃：持久化状态停留在 downloading。
+    st.state = "downloading".into();
+    fx.db
+        .conn()
+        .execute(
+            "INSERT INTO sync_state (key, value, updated_at) VALUES (?1,?2,?3)
+             ON CONFLICT(key) DO UPDATE SET value=excluded.value, updated_at=excluded.updated_at",
+            rusqlite::params![
+                format!("att_state:{id}"),
+                serde_json::to_string(&st).unwrap(),
+                fx.now
+            ],
+        )
+        .unwrap();
+
+    let transport = MemoryTransport::new();
+    transport.push(Ok(good(&plain)));
+    client.process(&transport).unwrap();
+    assert_eq!(
+        state(&client, &id).state,
+        "ready",
+        "downloading 崩溃后可重试"
+    );
+    assert_eq!(client.read_cached(&id).unwrap(), plain);
+}
+
+#[test]
+fn s9_att3_internal_online_memory_only() {
+    let fx = fixture();
+    let dir = fx._dir.path().join("blobs");
+    let files = DiskFiles::new(dir.as_path()).unwrap();
+    let key = test_key();
+    let clock = fake_clock(&fx);
+    let actor = fx.admin.clone();
+    let client = AttachmentClient::new(&fx.db, &files, &key, &actor, &clock);
+    let plain = b"internal-online-memory-only".to_vec();
+    let (id, _, storage_key) = insert_attachment(&fx, &plain, true);
+
+    let transport = MemoryTransport::new();
+    transport.push(Ok(good(&plain)));
+    let bytes = client.read_internal_online(&id, &transport).unwrap();
+    assert_eq!(bytes, plain);
+    assert!(!files.exists(&storage_key), "内部附件在线读也不落盘");
+    assert!(client.state(&id).unwrap().is_none(), "不产生持久下载状态");
+
+    // 非内部附件不得走该接口（F6）。
+    let (normal_id, _, _) = insert_attachment(&fx, b"normal-not-internal", false);
+    let err = client
+        .read_internal_online(&normal_id, &transport)
+        .unwrap_err();
+    assert!(err.message.contains("E_INTERNAL_ATTACHMENT"));
+}
+
+#[test]
+fn s9_att3_quota_exceeded_reported() {
+    let fx = fixture();
+    let dir = fx._dir.path().join("blobs");
+    let files = DiskFiles::new(dir.as_path()).unwrap();
+    let key = test_key();
+    let clock = fake_clock(&fx);
+    let actor = fx.admin.clone();
+    let client = AttachmentClient {
+        db: &fx.db,
+        files: &files,
+        key: &key,
+        actor: &actor,
+        clock: &clock,
+        cfg: AttachmentClientConfig {
+            cache_quota_bytes: 1,
+            ..AttachmentClientConfig::default()
+        },
+    };
+    let plain = b"quota-observable".to_vec();
+    let (id, _, storage_key) = insert_attachment(&fx, &plain, false);
+    client.enqueue(&id).unwrap();
+    let transport = MemoryTransport::new();
+    transport.push(Ok(good(&plain)));
+    client.process(&transport).unwrap();
+
+    let report = client.gc(&fx.now).unwrap();
+    assert!(report.quota_exceeded, "引用中的 blob 超配额可观测");
+    assert_eq!(report.removed, 0, "被引用 blob 绝不淘汰");
+    assert_eq!(report.kept, 1);
+    assert!(files.exists(&storage_key));
+}
+
 // 显式引用主密钥类型，避免测试夹具里的 `MasterKey` import 被误删。
 #[allow(dead_code)]
 fn _assert_key_type(key: &MasterKey) -> &MasterKey {

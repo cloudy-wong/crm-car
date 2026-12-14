@@ -11,6 +11,7 @@
 - 本次要做：版本四处一致性断言（含反例脚本）、根 `CHANGELOG.md`、`docs/release/RELEASE-NOTES.md` 骨架与 `KNOWN-LIMITATIONS.md`（逐条保留报告 §10.2 的 17 条未测项）、`THIRD-PARTY-NOTICES.md` 与 `SBOM.json` 生成方式、README 发行段/索引、根 `.gitignore` 加 `/dist/`。
 - 出口：版本断言（正例+反例）可复现；文档/声明/许可入口就绪；`full-gate.sh r1` 通过；独立 verifier PASS；`evidence/r1/`；不改业务逻辑。
 - 下次第一条命令：`bash release/scripts/workspace-selfcheck.sh && bash release/scripts/full-gate.sh r1`
+- 会话链：**已开启（用户 2026-12-15 授权，R1–R6）**；`queue/CHAIN` = `enabled=1, next=R1, max_units=6`；R1 由一次性 schedule `schedule-1d3b206b-384d-4d8d-8595-e42cf26c2a3a`（`target:new`，2026-12-15 04:52:19 +08:00）启动新会话；每个单元 PASS 后由该会话按 `release/CHAIN.md` 调度下一单元；R6 完成即停链；FAIL 则停链并写 STATE。
 
 ## 单元状态
 
@@ -51,6 +52,7 @@
 |---|---|---|---|
 | 2026-12-15 | 工作区交付 | 完成（审计初稿、契约、路线图、任务、提示词、脚本） | 读 `release/README.md` → `release/STATE.md` → `release/prompts/units/r0.md` |
 | 2026-12-15 | R0 复核缺口与契约定稿 | 完成：worker + 独立 verifier PASS；full-gate r0 PASS（316/30/8）；`REL.R0` + `rel.r0` | `bash release/scripts/workspace-selfcheck.sh && bash release/scripts/full-gate.sh r1` |
+| 2026-12-15 | 链控制（非单元） | 用户授权开启 R1–R6；`queue/CHAIN enabled=1, next=R1, max_units=6`；R1 调度 `schedule-1d3b206b-384d-4d8d-8595-e42cf26c2a3a`（见 `queue/r1.lock`） | 新会话按 `release/CHAIN.md` 读 STATE/CHAIN 开工，PASS 后调度下一单元 |
 
 ## 开工前检查
 

@@ -1,0 +1,8 @@
+# 发行工作区本地/临时产物：不提交
+worktrees/
+evidence/**/*.log
+evidence/**/target/
+queue/*.lock
+*.db
+*.db-wal
+*.db-shm

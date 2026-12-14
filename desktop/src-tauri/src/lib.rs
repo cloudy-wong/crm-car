@@ -460,14 +460,26 @@ fn http_blob_reply(resp: ureq::Response) -> CoreResult<BlobReply> {
         .header("Retry-After")
         .and_then(|v| v.trim().parse::<u64>().ok());
     let mut body = Vec::new();
-    resp.into_reader()
-        .read_to_end(&mut body)
-        .map_err(|e| AppError::internal(format!("读取附件响应失败：{e}")))?;
+    let mut reader = resp.into_reader();
+    let mut buf = vec![0u8; 64 * 1024];
+    let mut complete = true;
+    loop {
+        match reader.read(&mut buf) {
+            Ok(0) => break,
+            Ok(n) => body.extend_from_slice(&buf[..n]),
+            // 连接中断：把已收字节交回客户端写 partial，下一轮用 Range 续传；
+            // 不能返回 Err 丢掉已收到的字节。
+            Err(_) => {
+                complete = false;
+                break;
+            }
+        }
+    }
     Ok(BlobReply {
         status,
         body,
         content_range_start: range_start,
-        complete: true,
+        complete,
         retry_after,
     })
 }
@@ -507,6 +519,21 @@ fn attachment_files() -> Result<DiskFiles, String> {
     DiskFiles::new(crm_core::ports::default_blob_root()).map_err(|e| e.message)
 }
 
+fn active_profile_key(boot: &Boot) -> Result<MasterKey, String> {
+    let guard = boot.manager.lock().map_err(|_| "profile lock")?;
+    let manager = guard
+        .as_ref()
+        .ok_or_else(|| "本地 profile 未初始化".to_string())?;
+    let record = manager
+        .active()
+        .map(|active| active.record.clone())
+        .ok_or_else(|| "无活跃 profile".to_string())?;
+    manager
+        .store
+        .load_key(&record, manager.vault())
+        .map_err(|e| e.message)
+}
+
 #[tauri::command]
 fn attachment_enqueue(state: State<'_, AppState>, id: String) -> Result<Value, String> {
     with_local(&state, |local| {
@@ -533,20 +560,7 @@ fn attachment_process(
     token: String,
     online: bool,
 ) -> Result<Value, String> {
-    let key = {
-        let guard = boot.manager.lock().map_err(|_| "profile lock")?;
-        let manager = guard
-            .as_ref()
-            .ok_or_else(|| "本地 profile 未初始化".to_string())?;
-        let record = manager
-            .active()
-            .map(|active| active.record.clone())
-            .ok_or_else(|| "无活跃 profile".to_string())?;
-        manager
-            .store
-            .load_key(&record, manager.vault())
-            .map_err(|e| e.message)?
-    };
+    let key = active_profile_key(boot.inner())?;
     let transport = HttpAttachmentTransport {
         server,
         token: token.trim().to_string(),
@@ -566,6 +580,64 @@ fn attachment_process(
         let report = client.process(&transport).map_err(|e| e.message)?;
         let items = client.list_states().map_err(|e| e.message)?;
         Ok(json!({"report": report, "items": items}))
+    })
+}
+
+#[tauri::command]
+fn attachment_read_cached(state: State<'_, AppState>, id: String) -> Result<Value, String> {
+    use base64::Engine;
+    with_local(&state, |local| {
+        let files = attachment_files()?;
+        let clock = crm_core::SystemClock;
+        let client = AttachmentClient {
+            db: &local.db,
+            files: &files,
+            key: local.db.key(),
+            actor: &local.actor,
+            clock: &clock,
+            cfg: AttachmentClientConfig::default(),
+        };
+        let bytes = client.read_cached(&id).map_err(|e| e.message)?;
+        // 200MB 级响应后续应改流式/临时句柄；本期先给查看器最小可用通道。
+        Ok(json!({
+            "bytes_base64": base64::engine::general_purpose::STANDARD.encode(bytes),
+        }))
+    })
+}
+
+#[tauri::command]
+fn attachment_read_internal(
+    state: State<'_, AppState>,
+    boot: State<'_, Boot>,
+    server: String,
+    token: String,
+    online: bool,
+    id: String,
+) -> Result<Value, String> {
+    use base64::Engine;
+    let key = active_profile_key(boot.inner())?;
+    let transport = HttpAttachmentTransport {
+        server,
+        token: token.trim().to_string(),
+        online,
+    };
+    with_local(&state, |local| {
+        let files = attachment_files()?;
+        let clock = crm_core::SystemClock;
+        let client = AttachmentClient {
+            db: &local.db,
+            files: &files,
+            key: &key,
+            actor: &local.actor,
+            clock: &clock,
+            cfg: AttachmentClientConfig::default(),
+        };
+        let bytes = client
+            .read_internal_online(&id, &transport)
+            .map_err(|e| e.message)?;
+        Ok(json!({
+            "bytes_base64": base64::engine::general_purpose::STANDARD.encode(bytes),
+        }))
     })
 }
 
@@ -1663,7 +1735,9 @@ pub fn run() {
             save_export_file,
             attachment_enqueue,
             attachment_process,
-            attachment_states
+            attachment_states,
+            attachment_read_cached,
+            attachment_read_internal
         ])
         .run(tauri::generate_context!())
         .expect("tauri run");

@@ -101,6 +101,8 @@ pub struct GcReport {
     pub removed: usize,
     pub kept: usize,
     pub bytes_after: u64,
+    /// 引用中的 blob 超过缓存配额（按设计引用中的 blob 绝不被淘汰，只报告）。
+    pub quota_exceeded: bool,
 }
 
 #[derive(Debug, Clone)]
@@ -370,7 +372,7 @@ impl<'a> AttachmentClient<'a> {
                 }
                 continue;
             }
-            if st.state == "pending"
+            if (st.state == "pending" || st.state == "downloading")
                 && st
                     .next_retry_at
                     .as_deref()
@@ -417,6 +419,10 @@ impl<'a> AttachmentClient<'a> {
         let partial_key = files::partial_storage_key(&row.content_hash);
         let prefix = self.read_partial(&partial_key, &row.content_hash)?;
         let offset = prefix.len() as u64;
+        // 写入 downloading 便于 UI 可见与崩溃恢复（崩溃后视为可重试）。
+        st.state = "downloading".into();
+        st.updated_at = now.clone();
+        self.save_state(st)?;
         let reply = match transport.download(&row.attachment_id, (offset > 0).then_some(offset)) {
             Ok(reply) => reply,
             Err(_) => {
@@ -434,7 +440,12 @@ impl<'a> AttachmentClient<'a> {
             200 | 206 => self.apply_body(st, row, &partial_key, prefix, reply, &now),
             403 | 404 | 409 | 422 => {
                 let reason = reason_from_body(reply.status, &reply.body);
-                self.permanent_failure(st, &reason, &now)?;
+                if reason == "E_RATE_LIMITED" {
+                    // design §5：403 E_RATE_LIMITED 按暂时失败退避重试。
+                    self.temporary_failure(st, &reason, &now)?;
+                } else {
+                    self.permanent_failure(st, &reason, &now)?;
+                }
                 Ok(0)
             }
             _ => {
@@ -749,6 +760,11 @@ impl<'a> AttachmentClient<'a> {
             )));
         }
         let row = self.load_row(attachment_id)?;
+        if !row.is_internal {
+            return Err(AppError::validation(
+                "E_INTERNAL_ATTACHMENT：该接口仅用于内部附件的在线只读",
+            ));
+        }
         let reply = transport
             .download(&row.attachment_id, None)
             .map_err(|_| AppError::denied(format!("{E_OFFLINE}：内部附件需联网在线读取")))?;
@@ -815,6 +831,7 @@ impl<'a> AttachmentClient<'a> {
             report.removed += 1;
         }
         report.bytes_after = referenced;
+        report.quota_exceeded = report.bytes_after > self.cfg.cache_quota_bytes;
         Ok(report)
     }
 }

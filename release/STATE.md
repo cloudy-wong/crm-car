@@ -11,7 +11,7 @@
 - 本次要做：`scripts/release.sh`（或等价）从干净检出产出 web dist、server 二进制（含 `crm-dr`）、pacman 包、源码归档、产物清单与 sha256；记录工具链/构建信息；缺工具（tauri CLI/makepkg 等）须非 0 失败并给出原因；产物晚于 HEAD、不提交产物、不改业务逻辑。
 - 出口：干净检出可一条命令重出全部发行产物；失败即非 0；`full-gate.sh r2` 通过；独立 verifier PASS；`evidence/r2/`。
 - 下次第一条命令：`bash release/scripts/workspace-selfcheck.sh && bash release/scripts/full-gate.sh r2`
-- 会话链：**已开启（用户 2026-12-15 授权，R1–R6）**；`queue/CHAIN` = `enabled=1, next=R2, max_units=6`；R1 已于 2026-12-15 完成（`REL.R1` + tag `rel.r1`）；R2 由一次性 schedule（`target:new`，见 `queue/r2.lock`）启动新会话；每个单元 PASS 后由该会话按 `release/CHAIN.md` 调度下一单元；R6 完成即停链；FAIL 则停链并写 STATE。
+- 会话链：**已开启（用户 2026-12-15 授权，R1–R6）**；`queue/CHAIN` = `enabled=1, next=R2, max_units=6`；R1 已于 2026-12-15 完成（`REL.R1` + tag `rel.r1`）；R2 由一次性 schedule `schedule-8116c58f-1f98-41f9-8790-c8e3d07ff5a4`（`target:new`，2026-12-15 05:26:23 +08:00，见 `queue/r2.lock`）启动新会话；每个单元 PASS 后由该会话按 `release/CHAIN.md` 调度下一单元；R6 完成即停链；FAIL 则停链并写 STATE。
 
 ## 单元状态
 
@@ -56,6 +56,7 @@
 | 2026-12-15 | R0 复核缺口与契约定稿 | 完成：worker + 独立 verifier PASS；full-gate r0 PASS（316/30/8）；`REL.R0` + `rel.r0` | `bash release/scripts/workspace-selfcheck.sh && bash release/scripts/full-gate.sh r1` |
 | 2026-12-15 | R1 版本与分发元数据 | 完成：worker + 独立 verifier PASS；full-gate r1 PASS（316/30/8）；`REL.R1` + `rel.r1`；证据 `evidence/r1/` | `bash release/scripts/workspace-selfcheck.sh && bash release/scripts/full-gate.sh r2` |
 | 2026-12-15 | 链控制（非单元） | 用户授权开启 R1–R6；`queue/CHAIN enabled=1, next=R1, max_units=6`；R1 调度 `schedule-1d3b206b-384d-4d8d-8595-e42cf26c2a3a`（见 `queue/r1.lock`） | 新会话按 `release/CHAIN.md` 读 STATE/CHAIN 开工，PASS 后调度下一单元 |
+| 2026-12-15 | 链控制（非单元） | R1 PASS 后调度 R2；`queue/CHAIN enabled=1, next=R2, max_units=6`；R2 调度 `schedule-8116c58f-1f98-41f9-8790-c8e3d07ff5a4`（见 `queue/r2.lock`） | 新会话按 `release/CHAIN.md` 读 STATE/CHAIN 开工，PASS 后调度下一单元 |
 
 ## 开工前检查
 

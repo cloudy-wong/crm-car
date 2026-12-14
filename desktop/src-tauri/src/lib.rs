@@ -5,10 +5,11 @@
 mod keyboot;
 
 use crate::keyboot::{BootKey, EnvSources};
+use crm_core::attachment_client::{AttachmentClient, AttachmentClientConfig};
 use crm_core::crypto::{KeyProvider, LibSecretProvider, MasterKey};
 use crm_core::foundation::{AppError, ErrorCode, Id, Result as CoreResult};
 use crm_core::models::*;
-use crm_core::ports::{DiskFiles, Files};
+use crm_core::ports::{AttachmentTransport, BlobReply, DiskFiles, Files};
 use crm_core::profile::{
     self, BootGate, DeviceRegistration, FirstLoginRequest, IdentitySnapshot, LoginGrant,
     ProfileApi, ProfileManager, ProfileStore, SessionMode, TokenPair,
@@ -21,6 +22,7 @@ use crm_server::{bootstrap, ServerState};
 use serde::Deserialize;
 use serde_json::{json, Value};
 use std::collections::HashMap;
+use std::io::Read;
 use std::path::{Path, PathBuf};
 #[cfg(debug_assertions)]
 use std::sync::OnceLock;
@@ -429,6 +431,234 @@ fn with_local<T>(
     let mut guard = state.0.lock().map_err(|_| "state lock")?;
     let local = guard.as_mut().ok_or_else(|| "本地库未初始化".to_string())?;
     f(local)
+}
+
+// ---------------------------------------------------------------------------
+// S9.B3 附件客户端：HTTP 传输 + 最小命令接线（token 只进内存，不写日志）
+// ---------------------------------------------------------------------------
+
+struct HttpAttachmentTransport {
+    server: String,
+    token: String,
+    online: bool,
+}
+
+fn content_range_start(raw: &str) -> Option<u64> {
+    raw.trim()
+        .strip_prefix("bytes ")?
+        .split('-')
+        .next()?
+        .trim()
+        .parse()
+        .ok()
+}
+
+fn http_blob_reply(resp: ureq::Response) -> CoreResult<BlobReply> {
+    let status = resp.status();
+    let range_start = resp.header("Content-Range").and_then(content_range_start);
+    let retry_after = resp
+        .header("Retry-After")
+        .and_then(|v| v.trim().parse::<u64>().ok());
+    let mut body = Vec::new();
+    let mut reader = resp.into_reader();
+    let mut buf = vec![0u8; 64 * 1024];
+    let mut complete = true;
+    loop {
+        match reader.read(&mut buf) {
+            Ok(0) => break,
+            Ok(n) => body.extend_from_slice(&buf[..n]),
+            // 连接中断：把已收字节交回客户端写 partial，下一轮用 Range 续传；
+            // 不能返回 Err 丢掉已收到的字节。
+            Err(_) => {
+                complete = false;
+                break;
+            }
+        }
+    }
+    Ok(BlobReply {
+        status,
+        body,
+        content_range_start: range_start,
+        complete,
+        retry_after,
+    })
+}
+
+impl AttachmentTransport for HttpAttachmentTransport {
+    fn download(&self, attachment_id: &str, range_from: Option<u64>) -> CoreResult<BlobReply> {
+        if !self.online {
+            return Err(AppError::internal("E_OFFLINE：当前离线"));
+        }
+        let url = format!(
+            "{}/attachments/{}/content",
+            self.server.trim_end_matches('/'),
+            attachment_id
+        );
+        let mut req = ureq::get(&url)
+            .timeout(std::time::Duration::from_secs(30))
+            .set("Authorization", &format!("Bearer {}", self.token));
+        if let Some(from) = range_from {
+            req = req.set("Range", &format!("bytes={from}-"));
+        }
+        match req.call() {
+            Ok(resp) => http_blob_reply(resp),
+            Err(ureq::Error::Status(_, resp)) => http_blob_reply(resp),
+            Err(ureq::Error::Transport(t)) => {
+                eprintln!("附件下载连接失败：{t}");
+                Err(AppError::internal("E_OFFLINE：附件下载连接失败"))
+            }
+        }
+    }
+
+    fn is_online(&self) -> bool {
+        self.online
+    }
+}
+
+fn attachment_files() -> Result<DiskFiles, String> {
+    DiskFiles::new(crm_core::ports::default_blob_root()).map_err(|e| e.message)
+}
+
+fn active_profile_key(boot: &Boot) -> Result<MasterKey, String> {
+    let guard = boot.manager.lock().map_err(|_| "profile lock")?;
+    let manager = guard
+        .as_ref()
+        .ok_or_else(|| "本地 profile 未初始化".to_string())?;
+    let record = manager
+        .active()
+        .map(|active| active.record.clone())
+        .ok_or_else(|| "无活跃 profile".to_string())?;
+    manager
+        .store
+        .load_key(&record, manager.vault())
+        .map_err(|e| e.message)
+}
+
+#[tauri::command]
+fn attachment_enqueue(state: State<'_, AppState>, id: String) -> Result<Value, String> {
+    with_local(&state, |local| {
+        let files = attachment_files()?;
+        let clock = crm_core::SystemClock;
+        let client = AttachmentClient {
+            db: &local.db,
+            files: &files,
+            key: local.db.key(),
+            actor: &local.actor,
+            clock: &clock,
+            cfg: AttachmentClientConfig::default(),
+        };
+        let fetched = client.enqueue(&id).map_err(|e| e.message)?;
+        Ok(json!({"state": fetched}))
+    })
+}
+
+#[tauri::command]
+fn attachment_process(
+    state: State<'_, AppState>,
+    boot: State<'_, Boot>,
+    server: String,
+    token: String,
+    online: bool,
+) -> Result<Value, String> {
+    let key = active_profile_key(boot.inner())?;
+    let transport = HttpAttachmentTransport {
+        server,
+        token: token.trim().to_string(),
+        online,
+    };
+    with_local(&state, |local| {
+        let files = attachment_files()?;
+        let clock = crm_core::SystemClock;
+        let client = AttachmentClient {
+            db: &local.db,
+            files: &files,
+            key: &key,
+            actor: &local.actor,
+            clock: &clock,
+            cfg: AttachmentClientConfig::default(),
+        };
+        let report = client.process(&transport).map_err(|e| e.message)?;
+        let items = client.list_states().map_err(|e| e.message)?;
+        Ok(json!({"report": report, "items": items}))
+    })
+}
+
+#[tauri::command]
+fn attachment_read_cached(state: State<'_, AppState>, id: String) -> Result<Value, String> {
+    use base64::Engine;
+    with_local(&state, |local| {
+        let files = attachment_files()?;
+        let clock = crm_core::SystemClock;
+        let client = AttachmentClient {
+            db: &local.db,
+            files: &files,
+            key: local.db.key(),
+            actor: &local.actor,
+            clock: &clock,
+            cfg: AttachmentClientConfig::default(),
+        };
+        let bytes = client.read_cached(&id).map_err(|e| e.message)?;
+        // 200MB 级响应后续应改流式/临时句柄；本期先给查看器最小可用通道。
+        Ok(json!({
+            "bytes_base64": base64::engine::general_purpose::STANDARD.encode(bytes),
+        }))
+    })
+}
+
+#[tauri::command]
+fn attachment_read_internal(
+    state: State<'_, AppState>,
+    boot: State<'_, Boot>,
+    server: String,
+    token: String,
+    online: bool,
+    id: String,
+) -> Result<Value, String> {
+    use base64::Engine;
+    let key = active_profile_key(boot.inner())?;
+    let transport = HttpAttachmentTransport {
+        server,
+        token: token.trim().to_string(),
+        online,
+    };
+    with_local(&state, |local| {
+        let files = attachment_files()?;
+        let clock = crm_core::SystemClock;
+        let client = AttachmentClient {
+            db: &local.db,
+            files: &files,
+            key: &key,
+            actor: &local.actor,
+            clock: &clock,
+            cfg: AttachmentClientConfig::default(),
+        };
+        let bytes = client
+            .read_internal_online(&id, &transport)
+            .map_err(|e| e.message)?;
+        Ok(json!({
+            "bytes_base64": base64::engine::general_purpose::STANDARD.encode(bytes),
+        }))
+    })
+}
+
+#[tauri::command]
+fn attachment_states(state: State<'_, AppState>) -> Result<Value, String> {
+    with_local(&state, |local| {
+        let files = attachment_files()?;
+        let clock = crm_core::SystemClock;
+        let client = AttachmentClient {
+            db: &local.db,
+            files: &files,
+            key: local.db.key(),
+            actor: &local.actor,
+            clock: &clock,
+            cfg: AttachmentClientConfig::default(),
+        };
+        let items = client.list_states().map_err(|e| e.message)?;
+        let prefetch = client.prefetch_enabled().map_err(|e| e.message)?;
+        let cached_bytes = client.cached_bytes().map_err(|e| e.message)?;
+        Ok(json!({"items": items, "prefetch": prefetch, "cached_bytes": cached_bytes}))
+    })
 }
 
 #[tauri::command]
@@ -1502,7 +1732,12 @@ pub fn run() {
             local_sync_status,
             sync_pull,
             sync_push,
-            save_export_file
+            save_export_file,
+            attachment_enqueue,
+            attachment_process,
+            attachment_states,
+            attachment_read_cached,
+            attachment_read_internal
         ])
         .run(tauri::generate_context!())
         .expect("tauri run");

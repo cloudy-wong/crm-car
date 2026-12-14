@@ -1,6 +1,7 @@
 use crate::foundation::{AppError, Clock, Id, Result};
 use crate::models::Actor;
-use std::collections::HashMap;
+use std::collections::{HashMap, VecDeque};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 
 pub use crate::files::{default_blob_root, DiskFiles};
@@ -149,6 +150,84 @@ impl Fx for StaticFx {
             .rates
             .get(&(base.to_string(), quote.to_string()))
             .copied())
+    }
+}
+
+// ---------------------------------------------------------------------------
+// S9.B3 附件下载传输端口（宿主注入 HTTP，测试注入内存脚本）
+// ---------------------------------------------------------------------------
+
+/// 一次附件内容 GET 的结果；`body` 是已收到的**明文**字节。
+#[derive(Debug, Clone)]
+pub struct BlobReply {
+    /// 200/206/403/404/409/422…（与 server 既有错误映射一致）。
+    pub status: u16,
+    pub body: Vec<u8>,
+    /// 206 时服务端回显的起点（`Content-Range: bytes N-...`）。
+    pub content_range_start: Option<u64>,
+    /// false = 连接中断/body 只是部分。
+    pub complete: bool,
+    pub retry_after: Option<u64>,
+}
+
+/// 附件内容传输端口：桌面用 ureq，测试用 `MemoryTransport`。
+pub trait AttachmentTransport: Send + Sync {
+    /// `range_from=Some(n)` 表示断点续传，请求 `Range: bytes=n-`。
+    fn download(&self, attachment_id: &str, range_from: Option<u64>) -> Result<BlobReply>;
+    fn is_online(&self) -> bool {
+        true
+    }
+}
+
+/// 可编排的传输 mock：按 `push` 顺序返回回复，并记录每次调用 `(id, range)`。
+#[derive(Default)]
+pub struct MemoryTransport {
+    replies: Mutex<VecDeque<Result<BlobReply>>>,
+    calls: Mutex<Vec<(String, Option<u64>)>>,
+    online: AtomicBool,
+}
+
+impl MemoryTransport {
+    pub fn new() -> Self {
+        Self {
+            replies: Mutex::new(VecDeque::new()),
+            calls: Mutex::new(Vec::new()),
+            online: AtomicBool::new(true),
+        }
+    }
+
+    /// `Err` 表示网络错误（连接中断/超时），不消耗任何已下载字节。
+    pub fn push(&self, reply: Result<BlobReply>) {
+        self.replies
+            .lock()
+            .expect("transport replies lock")
+            .push_back(reply);
+    }
+
+    pub fn set_online(&self, on: bool) {
+        self.online.store(on, Ordering::SeqCst);
+    }
+
+    pub fn calls(&self) -> Vec<(String, Option<u64>)> {
+        self.calls.lock().expect("transport calls lock").clone()
+    }
+}
+
+impl AttachmentTransport for MemoryTransport {
+    fn download(&self, attachment_id: &str, range_from: Option<u64>) -> Result<BlobReply> {
+        self.calls
+            .lock()
+            .expect("transport calls lock")
+            .push((attachment_id.to_string(), range_from));
+        self.replies
+            .lock()
+            .expect("transport replies lock")
+            .pop_front()
+            .unwrap_or_else(|| Err(AppError::internal("MemoryTransport 无脚本回复")))
+    }
+
+    fn is_online(&self) -> bool {
+        self.online.load(Ordering::SeqCst)
     }
 }
 

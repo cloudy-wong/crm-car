@@ -13,6 +13,7 @@
 //! - `testkit`：集成测试与性能脚本共用的造数夹具。
 
 pub mod app;
+pub mod attachment_client;
 pub mod backup;
 pub mod crypto;
 pub mod files;

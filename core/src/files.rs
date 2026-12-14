@@ -251,6 +251,13 @@ pub fn session_dir_key(upload_id: &str) -> String {
     format!("sessions/{upload_id}")
 }
 
+/// 客户端下载续传 partial 逻辑键：`partials/<content_hash>.part`。
+///
+/// partial 内容为分块 AES-256-GCM 密文（无明文），仍走 `Files`，不进数据库路径。
+pub fn partial_storage_key(content_hash: &str) -> String {
+    format!("partials/{}.part", content_hash.trim().to_lowercase())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

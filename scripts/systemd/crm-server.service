@@ -1,0 +1,39 @@
+[Unit]
+Description=CRM-Car 同步与 Web API 服务
+After=network.target
+Wants=network.target
+
+[Service]
+Type=simple
+User=crm
+Group=crm
+WorkingDirectory=/var/lib/crm
+EnvironmentFile=/etc/crm/crm-server.env
+# 主密钥由 systemd 从 /etc/crm/crm.key 读取并放入 $CREDENTIALS_DIRECTORY/crm_key，
+# 与 server/src/bootstrap.rs 的 key_from_sources 第三个来源一致；密钥本身不经命令行/环境传递。
+LoadCredential=crm_key:/etc/crm/crm.key
+ExecStart=/usr/local/bin/crm-server
+Restart=on-failure
+RestartSec=5
+TimeoutStartSec=30
+TimeoutStopSec=30
+
+# 数据目录：systemd 创建 /var/lib/crm，属主 crm:crm，模式 0750。
+# CRM_DB 与 CRM_BLOB_DIR 必须位于此目录下（环境模板默认 /var/lib/crm/crm.db 与 /var/lib/crm/blobs）。
+StateDirectory=crm
+StateDirectoryMode=0750
+
+# 最小必要加固：系统其余只读、仅数据目录可写；不隐藏 /etc、/usr 或 systemd 凭据目录。
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+RestrictSUIDSGID=true
+LockPersonality=true
+ReadWritePaths=/var/lib/crm
+
+[Install]
+WantedBy=multi-user.target

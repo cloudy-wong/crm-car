@@ -1,0 +1,27 @@
+# CRM-Car 同源反向代理示例（Caddy v2）
+# 拓扑：浏览器 --TLS--> Caddy（/ 静态 web/dist，/api/* 剥离前缀后转发）--> crm-server 127.0.0.1:8787
+# 部署路径约定（见 docs/release/DEPLOY.md）：
+#   Web 静态根：/usr/share/crm-car/web（由 scripts/proxy/install-web.sh 部署，含 crm-runtime-config.js）
+# 公网域名由 Caddy 自动申请 TLS 证书；内网/无公网域名时在站点块内加 `tls internal` 或 `tls <cert> <key>`。
+# 后端只绑定 127.0.0.1:8787；同源请求不需要 CORS（CORS 仅用于开发 localhost:5173）。
+
+crm.example.com {
+    encode zstd gzip
+    root * /usr/share/crm-car/web
+
+    # 附件上限 200 MiB（server 侧 BLOB_MAX_BYTES=200 MiB；单块 4 MiB）。
+    request_body {
+        max_size 200MiB
+    }
+
+    # handle_path 会剥离 /api 前缀：/api/health -> http://127.0.0.1:8787/health。
+    handle_path /api/* {
+        reverse_proxy 127.0.0.1:8787
+    }
+
+    # 同源静态资源与 SPA 回退；运行期配置 /crm-runtime-config.js 与 index.html 同目录。
+    handle {
+        try_files {path} /index.html
+        file_server
+    }
+}

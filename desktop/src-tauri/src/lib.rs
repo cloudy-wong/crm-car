@@ -1255,7 +1255,8 @@ impl ProfileApi for HttpProfileApi {
         let value = self.send(
             "POST",
             "/sync/devices",
-            Some(json!({"name": "CRM-Car desktop", "platform": "desktop", "device_id": device_id})),
+            // 平台枚举必须与服务端迁移 device.platform CHECK 一致（本发行仅 Arch Linux 桌面）。
+            Some(json!({"name": "CRM-Car desktop", "platform": "linux", "device_id": device_id})),
             Some(access_token),
         )?;
         Ok(DeviceRegistration {
@@ -1821,7 +1822,7 @@ mod tests {
                 .unwrap()
                 .push(json!({"endpoint": "devices", "auth": bearer(&headers), "body": body}));
             Json(
-                json!({"device_id": body["device_id"], "token": "device-token-1", "platform": "desktop"}),
+                json!({"device_id": body["device_id"], "token": "device-token-1", "platform": "linux"}),
             )
         }
 
@@ -1933,7 +1934,7 @@ mod tests {
         assert_eq!(events[1]["endpoint"], "devices");
         assert_eq!(events[1]["auth"], "Bearer access-1");
         assert_eq!(events[1]["body"]["device_id"], DEVICE_ID);
-        assert_eq!(events[1]["body"]["platform"], "desktop");
+        assert_eq!(events[1]["body"]["platform"], "linux");
         assert_eq!(events[2]["endpoint"], "identity");
         assert_eq!(events[2]["auth"], "Bearer access-1");
         assert_eq!(events[2]["since"], "0");

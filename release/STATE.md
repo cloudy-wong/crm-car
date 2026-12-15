@@ -11,7 +11,7 @@
 - 本次要做：全量门禁；隔离根 pacman 安装/卸载/运行（复用/改编 `scripts/s8_4_install_test.sh`，安装 R2 产出的新包，输出到 `release/evidence/r5/`，既有交付证据只读）；服务端冒烟（临时 DB/密钥、`/health` 200、管理员初始化、`crm-backup` 最小 tick/`--help`）；`SHA256SUMS` 生成/校验与篡改反例；扫描发行包无 `target/`/`node_modules/`/密钥/临时库/日志；文档一致性脚本可作复验。
 - 出口：全量门禁 + 安装/校验/冒烟演练通过并有正反例证据；独立 verifier PASS；`evidence/r5/`；不改业务代码。
 - 下次第一条命令：`bash release/scripts/workspace-selfcheck.sh && bash release/scripts/full-gate.sh r5`
-- 会话链：**已开启（用户 2026-12-15 授权，R1–R6）**；`queue/CHAIN` = `enabled=1, next=R5, max_units=6`；R1/R2/R3/R4 已于 2026-12-15 完成（`REL.R1` + `rel.r1`、`REL.R2` + `rel.r2`、`REL.R3` + `rel.r3`、`REL.R4` + `rel.r4`）；R5 待本会话在 R4 提交后按 `release/CHAIN.md` 调度；每个单元 PASS 后由该会话调度下一单元；R6 完成即停链；FAIL 则停链并写 STATE。
+- 会话链：**已开启（用户 2026-12-15 授权，R1–R6）**；`queue/CHAIN` = `enabled=1, next=R5, max_units=6`；R1/R2/R3/R4 已于 2026-12-15 完成（`REL.R1` + `rel.r1`、`REL.R2` + `rel.r2`、`REL.R3` + `rel.r3`、`REL.R4` + `rel.r4`）；R5 由一次性 schedule `schedule-c0f2a48d-29c7-463d-a56a-8dbd3664b0e2`（`target:new`，2026-12-15 09:18:50 +08:00，见 `queue/r5.lock`）启动新会话；每个单元 PASS 后由该会话调度下一单元；R6 完成即停链；FAIL 则停链并写 STATE。
 
 ## 单元状态
 
@@ -66,6 +66,7 @@
 | 2026-12-15 | R2 可复现构建与产物生产 | 完成：worker + 独立 verifier PASS；full-gate r2 PASS（316/30/8）；`REL.R2` + `rel.r2`；证据 `evidence/r2/` | `bash release/scripts/workspace-selfcheck.sh && bash release/scripts/full-gate.sh r3` |
 | 2026-12-15 | R3 部署件与运维文档 | 完成：worker + 独立 verifier PASS；full-gate r3 PASS（316/30/8）；`REL.R3` + `rel.r3`；证据 `evidence/r3/` | `bash release/scripts/workspace-selfcheck.sh && bash release/scripts/full-gate.sh r4` |
 | 2026-12-15 | R4 发行文档与声明 | 完成：worker + 独立 verifier PASS；full-gate r4 PASS（316/30/8）；checker 正例/反例通过；`REL.R4` + `rel.r4`；证据 `evidence/r4/` | `bash release/scripts/workspace-selfcheck.sh && bash release/scripts/full-gate.sh r5` |
+| 2026-12-15 | 链控制（非单元） | R4 PASS 后调度 R5；`queue/CHAIN enabled=1, next=R5, max_units=6`；R5 调度 `schedule-c0f2a48d-29c7-463d-a56a-8dbd3664b0e2`（见 `queue/r5.lock`） | 新会话按 `release/CHAIN.md` 读 STATE/CHAIN 开工，PASS 后调度下一单元 |
 | 2026-12-15 | 链控制（非单元） | R3 PASS 后调度 R4；`queue/CHAIN enabled=1, next=R4, max_units=6`；R4 调度 `schedule-5f04cae9-9722-4650-88f1-6e499cea9b1d`（见 `queue/r4.lock`） | 新会话按 `release/CHAIN.md` 读 STATE/CHAIN 开工，PASS 后调度下一单元 |
 | 2026-12-15 | 链控制（非单元） | R2 PASS 后调度 R3；`queue/CHAIN enabled=1, next=R3, max_units=6`；R3 调度 `schedule-a7cd1e9b-e1a4-465c-8ac5-b7d65b2d3513`（见 `queue/r3.lock`） | 新会话按 `release/CHAIN.md` 读 STATE/CHAIN 开工，PASS 后调度下一单元 |
 | 2026-12-15 | 链控制（非单元） | 用户授权开启 R1–R6；`queue/CHAIN enabled=1, next=R1, max_units=6`；R1 调度 `schedule-1d3b206b-384d-4d8d-8595-e42cf26c2a3a`（见 `queue/r1.lock`） | 新会话按 `release/CHAIN.md` 读 STATE/CHAIN 开工，PASS 后调度下一单元 |

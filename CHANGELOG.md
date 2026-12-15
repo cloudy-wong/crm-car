@@ -34,6 +34,18 @@
 - **发行元数据（R1）**：四处版本一致性断言脚本（`scripts/release/check-versions.sh`）；
   本 `CHANGELOG.md`；`docs/release/` 下的发行说明、已知限制、第三方声明与 SBOM；
   README 发行段与文档索引；根 `.gitignore` 增加 `/dist/`。
+- **可复现构建（R2）**：`scripts/release.sh` 从干净工作树一条命令重建 Web、服务端（含 `crm-dr`）、
+  桌面 pacman 包与源码归档，产物暂存于 git 忽略的 `dist/r2/`（含 `BUILD-INFO`、`MANIFEST.md`、
+  `SHA256SUMS` 25 项）；失败即非 0 并输出原因（脏工作树、缺工具、缺产物、版本不符等反例已验证）。
+- **部署件与运维（R3）**：`scripts/systemd/crm-server.service`（非 root、`LoadCredential`、最小加固）、
+  `scripts/systemd/crm-server.env.example`（无真实密钥/默认口令）、`scripts/proxy/`（nginx/Caddy 同源反代、
+  `runtime-config.js`、`install-web.sh`）与 `docs/release/DEPLOY.md`；`/health` 冒烟、首启管理员登录、
+  0644 密钥拒绝反例与同源运行期注入验证。
+- **发行文档与声明（R4）**：`docs/release/INSTALL.md`、`UPGRADE.md`、`ROLLBACK.md`（桌面/服务端/Web 安装、
+  升级、回滚与恢复）；`DEPLOY.md` 统稿并保留 R3 未测边界；`RELEASE-NOTES.md`、`KNOWN-LIMITATIONS.md`、
+  `THIRD-PARTY-NOTICES.md`、`SBOM.json` 与 README 中英文发行索引更新；新增只读文档一致性校验
+  `scripts/release/check-release-docs.py`（路径/互链/环境变量/版本/占位符/绝对路径；正例与反例证据在
+  `release/evidence/r4/`）。
 
 ### Changed
 
@@ -42,14 +54,19 @@
   新增版本一致性断言脚本。
 - 依赖声明与许可元数据由 `Cargo.lock`、`desktop/src-tauri/Cargo.lock`、`web/pnpm-lock.yaml` 离线生成；
   本版未引入新业务依赖。
+- 发行构建产物位于 git 忽略的 `dist/r2/`；`docs/release/DEPLOY.md` 在 R3 事实基础上
+  补齐与 `INSTALL.md`/`UPGRADE.md`/`ROLLBACK.md` 的交叉引用，未删改 R3 未测声明。
 
 ### Upgrade notes
 
-- 升级前先备份数据库、密钥与恢复码；数据库迁移 `user_version = 6`，可用配套 `*.down.sql` 回退。
+- 升级前先备份数据库、主密钥与恢复码/DR identity；数据库迁移目标 `user_version = 6`（44 张表，
+  启动时自动执行）。`migrations/` 的 `.down.sql` 用于测试可逆性，生产回退用备份恢复，详见
+  [`docs/release/UPGRADE.md`](./docs/release/UPGRADE.md) 与 [`docs/release/ROLLBACK.md`](./docs/release/ROLLBACK.md)。
 - 旧版（pre-S9）数据库以 `CRM_DB` 启动时触发一次 `LegacyMigrate` 到 `admin` profile；迁移前保留备份。
 - 生产部署不得复用开发密钥/默认管理员密码；显式配置密钥来源（`CRM_KEY_FILE`/systemd 凭据）与
-  `CRM_ADMIN_PASSWORD`，并首登改密。部署件与详细步骤由 R3/R4 提供。
-- 本版不包含自动更新；升级与回滚文档由 R4 提供，发行包与 `SHA256SUMS` 由 R6 组装。
+  `CRM_ADMIN_PASSWORD`，并首登改密；安装步骤见 [`docs/release/INSTALL.md`](./docs/release/INSTALL.md)。
+- 本版不包含自动更新；最终发行包与发行级 `SHA256SUMS` 由 R6 组装，R5（隔离安装/升级/回滚演练与验证）
+  与 R6（组装与发布）尚待完成。
 
 ### Known limitations
 

@@ -1,17 +1,17 @@
 # 发行状态（唯一进度源）
 
 > 读法：先看「当前单元」，再看对应 `ROADMAP.md` 单元与 `TASKS.md` 验收；会话结束必须更新本文件。
-> 更新时间：2026-12-15（R3 完成、独立 verifier PASS）。
+> 更新时间：2026-12-15（R4 完成、独立 verifier PASS）。
 
 ## 当前单元
 
-**R4 · 发行文档与声明**（待开始；由 R3 PASS 后调度）。
+**R5 · 验证与安装演练**（待开始；由 R4 PASS 后调度）。
 
-- 进入条件：先读本文件 → `EXECUTION-CONTRACT.md` → `ROADMAP.md` R4 → `TASKS.md` R4 → `prompts/units/r4.md`；确认 `queue/CHAIN.next=R4` 一致后开工，并先复跑上一单元门禁 `bash release/scripts/full-gate.sh r3`（确认基线绿）。
-- 本次要做：`docs/release/INSTALL.md`（桌面/服务端/Web，命令可复制）、`UPGRADE.md`、`ROLLBACK.md`、`DEPLOY.md` 统稿、`RELEASE-NOTES.md` + `CHANGELOG.md` 0.1.0；`KNOWN-LIMITATIONS.md` 逐条保留报告 §10.2 的 17 条；第三方声明/SBOM/许可证与 README 索引；文档路径/变量/脚本与 R2/R3 产物一致性校验，反例引用不存在文件必须被检出。
-- 出口：安装/升级/回滚/部署文档与 R2/R3 产物一致；未测清单如实；`full-gate.sh r4` 通过；独立 verifier PASS；`evidence/r4/`；不改业务代码。
-- 下次第一条命令：`bash release/scripts/workspace-selfcheck.sh && bash release/scripts/full-gate.sh r4`
-- 会话链：**已开启（用户 2026-12-15 授权，R1–R6）**；`queue/CHAIN` = `enabled=1, next=R4, max_units=6`；R1/R2/R3 已于 2026-12-15 完成（`REL.R1` + `rel.r1`、`REL.R2` + `rel.r2`、`REL.R3` + `rel.r3`）；R4 由一次性 schedule `schedule-5f04cae9-9722-4650-88f1-6e499cea9b1d`（`target:new`，2026-12-15 08:11:00 +08:00，见 `queue/r4.lock`）启动新会话；每个单元 PASS 后由该会话调度下一单元；R6 完成即停链；FAIL 则停链并写 STATE。
+- 进入条件：先读本文件 → `EXECUTION-CONTRACT.md` → `ROADMAP.md` R5 → `TASKS.md` R5 → `prompts/units/r5.md`；确认 `queue/CHAIN.next=R5` 一致后开工，并先复跑上一单元门禁 `bash release/scripts/full-gate.sh r4`（确认基线绿）。
+- 本次要做：全量门禁；隔离根 pacman 安装/卸载/运行（复用/改编 `scripts/s8_4_install_test.sh`，安装 R2 产出的新包，输出到 `release/evidence/r5/`，既有交付证据只读）；服务端冒烟（临时 DB/密钥、`/health` 200、管理员初始化、`crm-backup` 最小 tick/`--help`）；`SHA256SUMS` 生成/校验与篡改反例；扫描发行包无 `target/`/`node_modules/`/密钥/临时库/日志；文档一致性脚本可作复验。
+- 出口：全量门禁 + 安装/校验/冒烟演练通过并有正反例证据；独立 verifier PASS；`evidence/r5/`；不改业务代码。
+- 下次第一条命令：`bash release/scripts/workspace-selfcheck.sh && bash release/scripts/full-gate.sh r5`
+- 会话链：**已开启（用户 2026-12-15 授权，R1–R6）**；`queue/CHAIN` = `enabled=1, next=R5, max_units=6`；R1/R2/R3/R4 已于 2026-12-15 完成（`REL.R1` + `rel.r1`、`REL.R2` + `rel.r2`、`REL.R3` + `rel.r3`、`REL.R4` + `rel.r4`）；R5 待本会话在 R4 提交后按 `release/CHAIN.md` 调度；每个单元 PASS 后由该会话调度下一单元；R6 完成即停链；FAIL 则停链并写 STATE。
 
 ## 单元状态
 
@@ -21,12 +21,13 @@
 | R1 | 版本与分发元数据 | **完成（verifier PASS）** | `evidence/r1/` | `rel.r1` |
 | R2 | 可复现构建与产物生产 | **完成（verifier PASS）** | `evidence/r2/` | `rel.r2` |
 | R3 | 部署件与运维文档 | **完成（verifier PASS）** | `evidence/r3/` | `rel.r3` |
-| R4 | 发行文档与声明 | 待开始 | `evidence/r4/` | — |
+| R4 | 发行文档与声明 | **完成（verifier PASS）** | `evidence/r4/` | `rel.r4` |
 | R5 | 验证与安装演练 | 待开始 | `evidence/r5/` | — |
 | R6 | 组装与发布 | 待开始 | `evidence/r6/` | `v0.1.0` |
 
 ## 已完成
 
+- **R4（2026-12-15）**：新增 `docs/release/{INSTALL.md,UPGRADE.md,ROLLBACK.md}`（桌面 pacman/服务端 systemd/Web 反代安装、备份先行升级 `user_version=6`、代码/备份/DR/桌面 profile 回滚）与 `scripts/release/check-release-docs.py`（唯一白名单扩展：校验四处版本、路径/互链/`CRM_*` 环境变量/占位符/`crm-dr` CLI flag；被忽略的构建产物根缺失时跳过并计 skipped）；更新 `DEPLOY.md` 统稿、`RELEASE-NOTES.md`、`KNOWN-LIMITATIONS.md`（17 条原样保留 + Windows/Android 不交付、deb/rpm/AppImage 不做）、`docs/release/README.md`、`CHANGELOG.md`、中英文 README 发行段；校验正例 exit 0（path_refs=1314、links=153、skipped=0、crm_dr 15 命令/21 flag），反例（缺失引用、未知 env、crm-dr 位置参数/未知 flag）均 exit 1 检出，干净检出正例 skipped=61；`full-gate.sh r4` PASS（cargo 316 passed/0 failed、Web 30、desktop 8、tsc/fmt 0、static ok=true checked=14、verify 硬错误 0 warnings=[]、workspace PASS）；独立 verifier 首轮 FAIL（1 严重：`ROLLBACK.md` 的 `crm-dr` 归档位置参数与实现只认 `--archive` 不符；1 一般：checker 干净检出假失败；2 建议），worker 修复后 fresh verifier 复核 PASS（无新问题）；提交 `REL.R4`，tag `rel.r4`。未测：真实主机安装/systemd/反代与 TLS/备份与 DR 恢复（留 R5），17 条未测状态未改。
 - **R3（2026-12-15）**：新增 `scripts/systemd/crm-server.service`（非 root `crm`、`EnvironmentFile`、`LoadCredential=crm_key`、`StateDirectory`、`Restart`、最小加固 + `ReadWritePaths`）、`crm-server.env.example`（无密钥/默认口令，警示代码缺省回退）、`scripts/proxy/{nginx.conf,caddy.Caddyfile,runtime-config.js,install-web.sh}`（同源静态、`/api` 剥离、TLS、200MiB、运行期 API base 注入）、`docs/release/DEPLOY.md`；冒烟 `/health` 200、admin 首启登录 200、`/auth/me` 200、0644 key exit 2 且不建库、隔离 root `systemd-analyze verify` exit 0；`full-gate.sh r3` PASS（cargo 316 passed/0 failed、Web 30、desktop 8、tsc/fmt 0、static ok=true checked=14、verify 硬错误 0 warnings=[]、workspace PASS）；独立 verifier PASS（4 项文档/配置 findings 已修正并复核 PASS，复现脚本建议留 R5）；提交 `REL.R3`，tag `rel.r3`。未测：真实 nginx/Caddy 语法/TLS、真实 systemd 实例、备份恢复与 crm-dr 后端。
 - **R2（2026-12-15）**：新增 `scripts/release.sh`（从仓库根一条命令：预检/版本断言/web 构建 → `cargo build --release --workspace --bins --locked`（含 `crm-dr`）→ Tauri CLI 2.13.1 + `makepkg` pacman 包 → `git archive HEAD` 源码归档；默认要求干净工作树、失败非 0；pnpm 经 corepack 固定 12.15.0；产物输出 git 忽略的 `dist/r2/`，含 BUILD-INFO/MANIFEST/SHA256SUMS；反例：缺 makepkg/缺前端 dist/缺 `crm-dr`/脏工作树/pnpm 版本不符均 exit 1 且原因清晰）；主会话独立干净 clone（无 target/node_modules/dist）默认 `bash scripts/release.sh` exit 0、453s、`worktree_clean=yes`、源码归档 479 项含脚本、`sha256sum -c` 25 项 PASS；`full-gate.sh r2` PASS（cargo 316 passed/0 failed、Web 30、desktop 8、tsc/fmt 0、static ok=true checked=14、verify 硬错误 0、workspace PASS）；独立 fresh verifier PASS（3 条建议：提交后干净树复跑、补版本不符反例、脚本 `set -e` 建议）；提交 `REL.R2`，tag `rel.r2`；提交后在主仓库干净树复跑 `bash scripts/release.sh` exit 0（179s、clean=yes、tags=rel.r2）。
 - **R1（2026-12-15）**：版本四处一致断言 `scripts/release/check-versions.sh`（正例 exit 0；隔离副本改 `web/package.json` 反例 exit 1 并指出该文件）；`CHANGELOG.md`、`docs/release/{RELEASE-NOTES.md,KNOWN-LIMITATIONS.md,THIRD-PARTY-NOTICES.md,SBOM.json,README.md}` 索引；`KNOWN-LIMITATIONS.md` 逐条照录报告 §10.2 的 17 条（未测 13/部分 2/不做 1/不交付 1）；`scripts/release/gen-third-party.py` 离线生成（SBOM 860 组件 = Rust 600 + npm 260，UNKNOWN 190；固定 `--timestamp` 重跑逐字节 diff=0）；README 中英文发行段与索引；根 `.gitignore` 增加 `/dist/`；`full-gate.sh r1` PASS（cargo 316 passed/0 failed、web 30、desktop 8、tsc/fmt 0、static ok=true checked=14、verify 硬错误 0、workspace PASS）；独立 fresh verifier PASS（仅 2 条建议，权限已统一 644、CHANGELOG 措辞已微调）；提交 `REL.R1`，tag `rel.r1`。
@@ -34,15 +35,16 @@
 - 工作区交付（2026-12-15）：按 S9 形态建立本工作区（入口、契约、审计、路线图、任务、角色提示词、单元任务包、门禁脚本、证据/交接/队列目录）。
 - 既有 S9 状态只读：`s9/STATE.md`、`docs/STATUS.md`、`deliverables/施工与验收报告.md`。报告 §10.2 未测清单（17 条）必须在发行说明中如实保留。
 
-## 基线（R3 完成确认）
+## 基线（R4 完成确认）
 
-- HEAD 为 `REL.chain` 提交（记录 R4 调度）；R3 收口提交为 `REL.R3`，tag `rel.r3`；`rel.r0`/`rel.r1`/`rel.r2` 保留；tag `s9` → `4f8531e` 未动；R4 开工前 `git status --short` 应为空。
-- 全量门禁（R3 完成，2026-12-15）：workspace 316 passed / Web 30 / desktop 8 / tsc、fmt 0 / static ok=true checked=14 / verify 硬错误 0 warnings=[] / workspace PASS；证据 `release/evidence/r3/SUMMARY.md`。
+- R4 收口提交为 `REL.R4`，tag `rel.r4`；随后由 `REL.chain` 记录 R5 调度；`rel.r0`–`rel.r3` 保留；tag `s9` → `4f8531e` 未动；R5 开工前 `git status --short` 应为空。
+- 全量门禁（R4 完成，2026-12-15）：workspace 316 passed / Web 30 / desktop 8 / tsc、fmt 0 / static ok=true checked=14 / verify 硬错误 0 warnings=[] / workspace PASS；`python3 scripts/release/check-release-docs.py` exit 0；证据 `release/evidence/r4/SUMMARY.md`。
 - 版本四处为 `0.1.0`：根 `Cargo.toml`、`desktop/src-tauri/Cargo.toml`、`desktop/src-tauri/tauri.conf.json`、`web/package.json`；断言 `bash scripts/release/check-versions.sh`。
 - 构建入口：`bash scripts/release.sh`（默认要求干净工作树；`RELEASE_ALLOW_DIRTY=1` 仅受控覆盖并记 BUILD-INFO）；产物在 git 忽略的 `dist/r2/`：pacman 包、`server/x86_64/{crm-server,crm-backup,crm-dr}`（+`optional/{crm-seed,crm-perf}`）、web/dist、源码归档、`BUILD-INFO`/`MANIFEST.md`/`SHA256SUMS`。当前 `dist/r2/` 为提交后干净树构建（HEAD=`b57c6a1…`、tag=`rel.r2`、`worktree_clean=yes`、179s）：pacman `f0433d6a…`、crm-server `b4d866e5…`、crm-backup `6b46c436…`、crm-dr `107b2eda…`、源码 `7753b9f1…`（479 项含 `scripts/release.sh`）、`SHA256SUMS` `0a306e16…`；完整清单见 `evidence/r2/SUMMARY.md`。
 - R2 工具链事实：Tauri CLI 通过 `npx --yes --prefer-offline @tauri-apps/cli@2.13.1` 固定（不要求 PATH 有 `tauri`）；pnpm 通过 `COREPACK_HOME=target/corepack` + `corepack prepare pnpm@12.15.0 --activate` 固定；首次解析依赖 npm registry（缓存 `target/npm-cache`、`target/corepack`）；PKGBUILD 由脚本确定性把 `cp -a` 改为 `cp -a --no-preserve=ownership`。跨路径 server 二进制 hash 不同、pacman 含 `builddate`，非逐字节可复现（已如实记录）。
 - 发行元数据入口：`CHANGELOG.md`、`docs/release/*`、`scripts/release/{check-versions.sh,gen-third-party.py}`；`KNOWN-LIMITATIONS.md` 已逐条整理报告 §10.2 的 17 条，是 R4 的直接输入。
 - 部署入口（R3）：`scripts/systemd/crm-server.service`、`scripts/systemd/crm-server.env.example`、`scripts/proxy/{nginx.conf,caddy.Caddyfile,runtime-config.js,install-web.sh}`、`docs/release/DEPLOY.md`；冒烟与 0644 反例证据 `release/evidence/r3/SUMMARY.md`。
+- 发行文档入口（R4）：`docs/release/{INSTALL,UPGRADE,ROLLBACK,DEPLOY,RELEASE-NOTES,KNOWN-LIMITATIONS,THIRD-PARTY-NOTICES,README}.md`、`docs/release/SBOM.json`、`scripts/release/check-release-docs.py`；`crm-dr verify/restore` 归档必须用 `--archive <归档路径>`（实现忽略位置参数；usage 文本 `[ARCHIVE]` 与实现不一致已如实记录，代码侧待后续修正）。
 
 ## 阻塞 / 待用户决策
 
@@ -50,6 +52,7 @@
 - R1 无新增阻塞：190 条依赖本地无许可元数据已如实标 `UNKNOWN（本地无 license 元数据）`，非阻塞；完整缓存环境可重跑生成器补齐。
 - R2 前置已解除：`tauri` CLI 通过固定版本 npx 解析、pnpm 经 corepack 固定；首次解析依赖网络，缓存落 `target/`（全新断网环境未测，非阻塞）。R2 产物仅含构建层，R3 部署件/R4 文档/R5 演练/R6 组装未做。
 - R3 无新增阻塞：本机无 nginx/caddy、无 `crm` 用户/root，反代真实语法/TLS 与真实 systemd 启动未测；已写入 `DEPLOY.md` §9 与 `evidence/r3/`。`crm-dr` 当前从 `dr.toml` 读取 S3/SFTP 凭据，与 `s9/design/dr.md` 的 LoadCredential 设计差异已在 DEPLOY §7 标注，留 R4/R5 如实记录。
+- R4 无新增阻塞：文档一致性脚本的构建产物路径引用在对应产物根缺失时跳过（干净检出正例 skipped=61），根存在时仍校验；真实主机安装/systemd/反代/TLS/备份与 DR 恢复留 R5；`crm-dr` usage 文本 `[ARCHIVE]` 与实现 `--archive` 不一致属代码侧，R4 未改业务代码，已在 `ROLLBACK.md`/`DEPLOY.md` 如实记录。
 - R6 的 `git push` 与 GitHub Release 依赖远端凭据；R0 未验证凭据、未推送；无凭据时记为 blocked，不伪造发布结果；最终 `v<version>` tag 必须保留。
 - R0 已确认契约默认值（记 DESIGN §5）：版本保持 `0.1.0`；发行布局采用 `design/RELEASE-LAYOUT.md`；`crm-seed`/`crm-perf` 不进生产必需集；`.github/workflows` 可选、默认不新增；布局可在 R1/R2/R3 细化并回写设计文件。
 
@@ -62,6 +65,7 @@
 | 2026-12-15 | R1 版本与分发元数据 | 完成：worker + 独立 verifier PASS；full-gate r1 PASS（316/30/8）；`REL.R1` + `rel.r1`；证据 `evidence/r1/` | `bash release/scripts/workspace-selfcheck.sh && bash release/scripts/full-gate.sh r2` |
 | 2026-12-15 | R2 可复现构建与产物生产 | 完成：worker + 独立 verifier PASS；full-gate r2 PASS（316/30/8）；`REL.R2` + `rel.r2`；证据 `evidence/r2/` | `bash release/scripts/workspace-selfcheck.sh && bash release/scripts/full-gate.sh r3` |
 | 2026-12-15 | R3 部署件与运维文档 | 完成：worker + 独立 verifier PASS；full-gate r3 PASS（316/30/8）；`REL.R3` + `rel.r3`；证据 `evidence/r3/` | `bash release/scripts/workspace-selfcheck.sh && bash release/scripts/full-gate.sh r4` |
+| 2026-12-15 | R4 发行文档与声明 | 完成：worker + 独立 verifier PASS；full-gate r4 PASS（316/30/8）；checker 正例/反例通过；`REL.R4` + `rel.r4`；证据 `evidence/r4/` | `bash release/scripts/workspace-selfcheck.sh && bash release/scripts/full-gate.sh r5` |
 | 2026-12-15 | 链控制（非单元） | R3 PASS 后调度 R4；`queue/CHAIN enabled=1, next=R4, max_units=6`；R4 调度 `schedule-5f04cae9-9722-4650-88f1-6e499cea9b1d`（见 `queue/r4.lock`） | 新会话按 `release/CHAIN.md` 读 STATE/CHAIN 开工，PASS 后调度下一单元 |
 | 2026-12-15 | 链控制（非单元） | R2 PASS 后调度 R3；`queue/CHAIN enabled=1, next=R3, max_units=6`；R3 调度 `schedule-a7cd1e9b-e1a4-465c-8ac5-b7d65b2d3513`（见 `queue/r3.lock`） | 新会话按 `release/CHAIN.md` 读 STATE/CHAIN 开工，PASS 后调度下一单元 |
 | 2026-12-15 | 链控制（非单元） | 用户授权开启 R1–R6；`queue/CHAIN enabled=1, next=R1, max_units=6`；R1 调度 `schedule-1d3b206b-384d-4d8d-8595-e42cf26c2a3a`（见 `queue/r1.lock`） | 新会话按 `release/CHAIN.md` 读 STATE/CHAIN 开工，PASS 后调度下一单元 |

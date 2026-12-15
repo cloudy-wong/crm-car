@@ -1,8 +1,8 @@
 # CRM-Car 服务端部署与运维（DEPLOY）
 
 > 适用：CRM-Car `0.1.0`，Arch Linux x86_64 自托管同步服务端 + 同源 Web。
-> 本文覆盖 R3 范围：部署拓扑、服务端/systemd、密钥与环境、首次管理员、同源 Web 与反向代理、备份、容灾入口、日志与边界。
-> 安装包操作、升级与回滚正文由 R4 编写（`docs/release/INSTALL.md`、`docs/release/UPGRADE.md`、`docs/release/ROLLBACK.md`，当前尚未生成）；R3 实测证据见 `release/evidence/r3/SUMMARY.md`。
+> 本文覆盖 R3 范围并经 R4 统稿：部署拓扑、服务端/systemd、密钥与环境、首次管理员、同源 Web 与反向代理、备份、容灾入口、日志与边界。
+> 首次安装见 [`INSTALL.md`](./INSTALL.md)，升级见 [`UPGRADE.md`](./UPGRADE.md)，回滚与恢复见 [`ROLLBACK.md`](./ROLLBACK.md)；R3 实测证据见 `release/evidence/r3/SUMMARY.md`。
 > 文中命令按当前仓库（R2 产物在 git 忽略的 `dist/r2/`）与 R6 组装后的发行包路径分别标注；R6 发行包目录尚未生成。
 
 ## 1 拓扑与职责
@@ -36,7 +36,7 @@ crm-dr（CLI，按需配置）→ 异地对象存储（S3/MinIO 或 SFTP，仅�
 | 对象 | 路径 / 值 | 权限 / 属主 | 说明 |
 |---|---|---|---|
 | 服务端二进制 | `/usr/local/bin/crm-server` | `0755 root:root` | systemd 单元 `ExecStart` |
-| 备份/容灾 CLI | `/usr/local/bin/crm-backup`、`/usr/local/bin/crm-dr` | `0755 root:root` | R2 产物 `dist/r2/server/x86_64/`；R6 发行包为 `server/x86_64/` |
+| 备份/容灾 CLI | `/usr/local/bin/crm-backup`、`/usr/local/bin/crm-dr` | `0755 root:root` | R2 产物 `dist/r2/server/x86_64/`；R6 发行包内按布局使用同名文件 |
 | 运行用户 | 系统用户/组 `crm` | 无登录 shell | `useradd --system --home-dir /var/lib/crm --shell /usr/bin/nologin crm` |
 | 配置与密钥 | `/etc/crm` | `0750 root:crm` | env、主密钥、可选 DR 配置 |
 | 环境文件 | `/etc/crm/crm-server.env` | `0600 root:root` | 由 systemd root 读取；含首次启动口令时务必保持 0600 |
@@ -48,7 +48,7 @@ crm-dr（CLI，按需配置）→ 异地对象存储（S3/MinIO 或 SFTP，仅�
 
 > 路径边界：单元设置了 `ProtectSystem=strict`、`ProtectHome=true`、`ReadWritePaths=/var/lib/crm`。如果把 `CRM_DB` 或 `CRM_BLOB_DIR` 改到 `/var/lib/crm` 之外，必须同步修改 unit 的 `StateDirectory`/`ReadWritePaths` 以及 `crm-backup.service` 的库路径参数，否则服务将无法写入或被加固阻止。不要把库、密钥或附件放在 `/root`、`/home` 下。
 
-安装（R2 产物路径当前存在；R6 组装后把 `dist/r2/server/x86_64/` 换成发行包内 `server/x86_64/`）：
+安装（R2 产物路径当前存在；R6 组装后把 `dist/r2/server/x86_64/` 换成发行包内的同名目录，布局见 `release/design/RELEASE-LAYOUT.md`）：
 
 ```bash
 sudo useradd --system --home-dir /var/lib/crm --shell /usr/bin/nologin crm
@@ -117,7 +117,7 @@ curl -fsS http://127.0.0.1:8787/health
 
 健康响应（本机 R3 冒烟实测）：`{"ok":true,"protocol":"sync-v1","service":"crm-server"}`（HTTP 200）。`/health` 只返回固定 JSON，不访问数据库；更深的可用性检查应做一次登录/API 调用，或运行 `crm-backup verify`。
 
-数据库迁移在 `crm-server` 启动时由 `bootstrap::open_from_env()` 调用 `db.migrate()` 自动执行（迁移 SQL 由 `include_str!` 编入二进制）；没有独立的在线迁移命令。升级前先备份，步骤见 R4 的 `UPGRADE.md`。
+数据库迁移在 `crm-server` 启动时由 `bootstrap::open_from_env()` 调用 `db.migrate()` 自动执行（迁移 SQL 由 `include_str!` 编入二进制）；没有独立的在线迁移命令。升级前先备份，步骤见 [`UPGRADE.md`](./UPGRADE.md)。
 
 ## 4 首次管理员初始化与改密
 
@@ -214,7 +214,7 @@ sudo -u crm env CRM_KEY_FILE=/etc/crm/crm.key crm-backup verify /var/lib/crm/bac
 sudo -u crm env CRM_KEY_FILE=/etc/crm/crm.key crm-backup restore /var/lib/crm/backups/daily/crm-<日期>.db /tmp/crm-restored.db
 ```
 
-线上恢复边界：先停止 `crm-server`，保留当前库/WAL 副本，校验通过后再替换 `/var/lib/crm/crm.db`（并处理残留 `-wal`/`-shm`），确认属主 `crm:crm`，启动后检查 `/health`、登录与数据；替换前不得删除不可替代备份。具体升级/回滚流程由 R4 的 `UPGRADE.md`/`ROLLBACK.md` 统稿。
+线上恢复边界：先停止 `crm-server`，保留当前库/WAL 副本，校验通过后再替换 `/var/lib/crm/crm.db`（并处理残留 `-wal`/`-shm`），确认属主 `crm:crm`，启动后检查 `/health`、登录与数据；替换前不得删除不可替代备份。完整升级/回滚流程见 [`UPGRADE.md`](./UPGRADE.md) 与 [`ROLLBACK.md`](./ROLLBACK.md)。
 
 ## 7 异地容灾入口（crm-dr）
 
@@ -225,10 +225,11 @@ sudo -u crm env CRM_KEY_FILE=/etc/crm/crm.key crm-backup restore /var/lib/crm/ba
   - 路径：`data_dir`（默认 `data`）、`staging_dir`（默认 `data/dr-staging`）、`db_path`（默认 `data/crm-server.db`）；
   - 后端：`backend=memory|s3|sftp`；S3 键 `s3_endpoint`、`s3_bucket`、`s3_region`、`s3_access_key`、`s3_secret_key`、`s3_path_style`、`s3_ca_pem`；SFTP 键 `sftp_host`、`sftp_port`、`sftp_user`、`sftp_password`、`sftp_key_file`、`sftp_known_hosts`、`sftp_root`；
   - 其他：`capacity_bytes`、`min_free_bytes`、`prune_enabled`。
-- **凭据现状（以代码为准）**：当前 `crm-dr` 从 `dr.toml` 字段读取 S3/SFTP 凭据（不支持 env 展开）；`s9/design/dr.md` 中“凭据只从 LoadCredential/dr.env 读”的设计尚未在这个实现里落地。因此含后端密钥的 `dr.toml` 必须按密钥文件保管（如 `/etc/crm/dr.toml` `0600`，属主为运行 `crm-dr` 的用户），且不要把身份私钥写进去；若只放公钥 recipient 可放宽为只读。请 R4/R5 记录此差异并在后续实现中收敛。
+- **凭据现状（以代码为准）**：当前 `crm-dr` 从 `dr.toml` 字段读取 S3/SFTP 凭据（不支持 env 展开）；`s9/design/dr.md` 中“凭据只从 LoadCredential/dr.env 读”的设计尚未在这个实现里落地。因此含后端密钥的 `dr.toml` 必须按密钥文件保管（如 `/etc/crm/dr.toml` `0600`，属主为运行 `crm-dr` 的用户），且不要把身份私钥写进去；若只放公钥 recipient 可放宽为只读。该差异已在本文与 R4 发行文档中如实记录，R5 继续复测，后续实现收敛。
 - **密钥分离**：主密钥 M 仍在 `/etc/crm/crm.key`（0400/0600），供服务端/备份/DR 的 `master-key.escrow` 使用；DR identity（age 私钥）只在离线工作站用 `crm-dr keygen --offline --out-dir <离线目录>` 生成，**永不复制到服务器**。只有 `crm-dr verify/restore/blob-fetch` 通过显式 `--identity <path>` 读取 identity；恢复码与 identity 分开放置，两者同时丢失即不可恢复。`dr.toml` 只放 recipient 公钥，指纹可用 `crm-dr key-fp` 核对。
+- **CLI 参数现状（以代码为准）**：`crm-dr verify`/`restore` 只解析 `--archive <归档路径>`，归档须用该 flag 传入；位置参数会被忽略。`crm-dr` 的 usage 文本显示 `[ARCHIVE]` 位置参数，与实现不一致（代码侧问题，文档命令按实现书写；见 [`ROLLBACK.md`](./ROLLBACK.md) §4）。
 - **服务端 DR 定位**：`CRM_DR_ENABLED`、`CRM_DR_CONFIG`、`CRM_DR_INSTANCE_ID`、`CRM_DR_DATA_DIR`、`CRM_DR_STAGING_DIR` 由 `server/src/state.rs` 读取；admin 端点 `GET /admin/dr/status`、`POST /admin/dr/run` 需要至少配置一个定位项（`CRM_DR_CONFIG`/`CRM_DR_INSTANCE_ID`/`CRM_DR_DATA_DIR`）；`CRM_DR_ENABLED=1` 可显式启用，但单独设置它不满足 `is_configured()`，仍须至少一个定位项。配置后写入/读取 `CRM_DR_DATA_DIR`（默认库文件同目录 `data/`）下的 `dr-status.json` / `dr-run.request`。启用时把 `CRM_DR_DATA_DIR=/var/lib/crm/data` 等加到 `/etc/crm/crm-server.env`，确保仍在可写目录内。
-- **运维边界**：仓库当前只提供 `crm-backup.{service,timer}`，**没有提供 crm-dr 的 systemd unit/timer**（`s9/design/dr.md` 的设计项尚未落为 `scripts/systemd/crm-dr-*` 文件）；启用 15 分钟/每日 DR 需另行编排并验证。RPO 15min / RTO 2h 是 `s9/design/dr.md` 的设计目标，并非 R3 实测承诺。按该设计：**15min 仅指 DB 稳态 RPO**，`RPO_blob` 受附件积压与带宽约束可能显著更久（设计示例：10GB@20Mbps 约 81.7min，首次 200GB 约 22.5h），必须与 DB RPO 分开报告；**RTO 2h** 依赖核心恢复约 44min 与附件下载并行且恢复下行带宽 ≥242.42Mbps，并受人工值班影响，不能在低于该带宽时宣称达标。真实 MinIO/S3/SFTP 后端、200GB 带宽与季度恢复演练未在 R3 测试（与报告 §10.2 未测清单一致）。
+- **运维边界**：仓库当前只提供 `scripts/systemd/crm-backup.service` 与 `scripts/systemd/crm-backup.timer`，**没有提供 crm-dr 的 systemd 单元/定时器**（`s9/design/dr.md` 的设计项尚未落地）；启用 15 分钟/每日 DR 需另行编排并验证。RPO 15min / RTO 2h 是 `s9/design/dr.md` 的设计目标，并非 R3 实测承诺。按该设计：**15min 仅指 DB 稳态 RPO**，`RPO_blob` 受附件积压与带宽约束可能显著更久（设计示例：10GB@20Mbps 约 81.7min，首次 200GB 约 22.5h），必须与 DB RPO 分开报告；**RTO 2h** 依赖核心恢复约 44min 与附件下载并行且恢复下行带宽 ≥242.42Mbps，并受人工值班影响，不能在低于该带宽时宣称达标。真实 MinIO/S3/SFTP 后端、200GB 带宽与季度恢复演练未在 R3 测试（与报告 §10.2 未测清单一致）。
 
 ## 8 日志、健康检查与故障处理
 
@@ -250,4 +251,4 @@ sudo -u crm env CRM_KEY_FILE=/etc/crm/crm.key crm-backup restore /var/lib/crm/ba
 - 服务端冒烟使用 R2 产物 `dist/r2/server/x86_64/crm-server` 与临时目录/密钥/随机端口：`/health` 200、首启管理员登录 200、`must_change_pwd=true`、`/auth/me` 200、凭据目录 `$CREDENTIALS_DIRECTORY/crm_key` 正例均通过；0644 密钥反例 exit 2 且不建库。未在 R3 重跑改密、备份恢复与 crm-dr 实操。
 - 备份 RPO 15min 为 timer 名义周期（`RandomizedDelaySec=300` 会带来最大约 5min 延迟）；未执行真实 timer 触发。
 - DR 设计目标（RPO 15min/RTO 2h、S3/SFTP 真实后端、200GB）未在本单元验证；真实后端与 `crm-dr` 的 systemd 编排缺失已在上文标注。
-- 文档：`docs/release/INSTALL.md`、`UPGRADE.md`、`ROLLBACK.md` 由 R4 生成（当前不存在）；本文只覆盖 R3 范围，R4 统稿时需与本文/unit/env/反代保持路径与变量一致。
+- 文档：`docs/release/INSTALL.md`、`UPGRADE.md`、`ROLLBACK.md` 已于 R4 补齐并统稿；文档/脚本/变量一致性由 `python3 scripts/release/check-release-docs.py` 校验。R3 的未测声明在本文件全部保留，R4 未将其改写为 PASS。

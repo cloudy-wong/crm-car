@@ -135,27 +135,34 @@ s9/            S9 计划、设计、证据与状态
 
 ## 📦 发行
 
-当前版本：**0.1.0**（发行单元 R1–R6 准备可交付发行包）。R1 只补齐发行元数据：版本一致性断言、
-变更日志、发行说明、已知限制、第三方声明与 SBOM。发行产物（pacman 包、服务端二进制、源码归档）尚未构建，
-由 R2 产出；部署/运维文档由 R3/R4 补齐，安装演练在 R5，组装发行包在 R6。
+当前版本：**0.1.0**（发行单元 R1–R6 准备可交付发行包）。R1–R4 已完成：发行元数据（版本一致性断言、
+变更日志、发行说明、已知限制、第三方声明与 SBOM）、可复现构建脚本与暂存产物（位于 git 忽略的
+`dist/r2/`：pacman 包、含 `crm-dr` 的服务端二进制、Web 构建、源码归档、校验清单）、部署单元/反向代理示例，
+以及安装/升级/回滚/部署文档。R5（隔离安装/升级/回滚演练与验证）与 R6（组装最终发行包、最终 `SHA256SUMS`、
+`v0.1.0` tag 与发布）尚待完成；最终发行包尚未生成，未测边界仍以已知限制文件为准。
 
 | 发行文档 | 内容 |
 |---|---|
 | [发行说明](./docs/release/RELEASE-NOTES.md) | 0.1.0 范围、当前发行状态、升级注意 |
 | [已知限制](./docs/release/KNOWN-LIMITATIONS.md) | 验收报告 §10.2 全部 17 条未测项与非目标边界 |
+| [安装](./docs/release/INSTALL.md) | Arch x86_64 桌面 pacman 安装/首次登录/密钥；服务端安装（用户、目录、密钥、env、systemd、迁移、健康检查）；同源 Web/反代/TLS |
+| [升级](./docs/release/UPGRADE.md) | 备份先行、自动迁移 `user_version=6`、服务端/Web/桌面升级与验证 |
+| [回滚](./docs/release/ROLLBACK.md) | 代码/二进制回退、`crm-backup`/`crm-dr` 恢复、桌面 profile 回滚与验证 |
+| [部署](./docs/release/DEPLOY.md) | 部署拓扑、systemd/密钥、同源反向代理、备份 timer、容灾入口、日志与 R3 未测边界 |
 | [CHANGELOG](./CHANGELOG.md) | 0.1.0 能力摘要（S0–S9）与升级注意 |
 | [第三方声明](./docs/release/THIRD-PARTY-NOTICES.md) | 由锁文件离线生成的依赖名/版本/许可证清单 |
 | [SBOM](./docs/release/SBOM.json) | CycloneDX 1.5 JSON 依赖清单（与第三方声明同一数据源） |
 | [发行文档索引](./docs/release/README.md) | 发行文档索引与生成/校验命令 |
 
 版本断言：`bash scripts/release/check-versions.sh`；重新生成第三方声明/SBOM：
-`python3 scripts/release/gen-third-party.py`。
+`python3 scripts/release/gen-third-party.py`。文档一致性校验：
+`python3 scripts/release/check-release-docs.py`。
 
 ## 📖 文档
 
 | 文档 | 内容 |
 |---|---|
-| [发行文档](./docs/release/README.md) | 发行说明、已知限制、第三方声明、SBOM |
+| [发行文档](./docs/release/README.md) | 安装、升级、回滚、部署、发行说明、已知限制、第三方声明、SBOM |
 | [CHANGELOG](./CHANGELOG.md) | 版本历史与升级注意 |
 | [施工与验收报告](./deliverables/施工与验收报告.md) | 11 节正文 + R-001…R-018 验收矩阵 + 未测清单 |
 | [STATUS](./docs/STATUS.md) | 当前阶段、门禁、交接信息与可复现命令 |

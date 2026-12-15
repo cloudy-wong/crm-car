@@ -135,28 +135,36 @@ s9/            S9 plans, designs, evidence and state
 
 ## 📦 Release
 
-Current version: **0.1.0** (release units R1–R6 prepare the distributable). R1 adds release metadata only:
-version-consistency assertion, changelog, release notes, known limitations, third-party notices and SBOM.
-Release artifacts (pacman package, server binaries, source archive) are not built yet; those are produced in R2,
-deployment/operations docs in R3/R4, installation drills in R5, and the assembled release in R6.
+Current version: **0.1.0** (release units R1–R6 prepare the distributable). R1–R4 are done: release metadata
+(version assertion, changelog, release notes, known limitations, third-party notices, SBOM), the reproducible
+build script with staging artifacts in the git-ignored `dist/r2/` (pacman package, server binaries including
+`crm-dr`, web build, source archive, checksums), deployment units/reverse-proxy examples, and the
+install/upgrade/rollback/deploy documents. R5 (isolated install/upgrade/rollback drills and verification) and
+R6 (assembled release directory, final `SHA256SUMS`, `v0.1.0` tag and publishing) are still pending; the final
+release package does not exist yet, and untested boundaries remain as listed in the known limitations.
 
 | Release document | Contents |
 |---|---|
 | [Release notes](./docs/release/RELEASE-NOTES.md) | 0.1.0 scope, current release status, upgrade notes |
 | [Known limitations](./docs/release/KNOWN-LIMITATIONS.md) | All 17 untested items from acceptance report §10.2 and non-goal boundaries |
+| [Install](./docs/release/INSTALL.md) | Arch x86_64 desktop pacman install/first login/keys; server install (user, dirs, key, env, systemd, migrations, health); same-origin web, proxy and TLS |
+| [Upgrade](./docs/release/UPGRADE.md) | Backup-first upgrade, automatic `user_version=6` migration, server, web and desktop upgrade and verification |
+| [Rollback](./docs/release/ROLLBACK.md) | Code/binary rollback, `crm-backup`/`crm-dr` restore, desktop profile restore and verification |
+| [Deploy](./docs/release/DEPLOY.md) | Deployment topology, systemd/keys, same-origin reverse proxy, backup timer, DR entry, logs and R3 untested boundaries |
 | [CHANGELOG](./CHANGELOG.md) | 0.1.0 capability summary (S0–S9) and upgrade notes |
 | [Third-party notices](./docs/release/THIRD-PARTY-NOTICES.md) | Dependency names/versions/licenses generated offline from the lockfiles |
 | [SBOM](./docs/release/SBOM.json) | CycloneDX 1.5 JSON dependency inventory (same source as the notices) |
 | [Release docs index](./docs/release/README.md) | Index of release documents and generation/check commands |
 
 Version check: `bash scripts/release/check-versions.sh`. Regenerate notices/SBOM:
-`python3 scripts/release/gen-third-party.py`.
+`python3 scripts/release/gen-third-party.py`. Documentation consistency check:
+`python3 scripts/release/check-release-docs.py`.
 
 ## 📖 Documentation
 
 | Document | Contents |
 |---|---|
-| [Release documents](./docs/release/README.md) | Release notes, known limitations, third-party notices, SBOM |
+| [Release documents](./docs/release/README.md) | Install, upgrade, rollback, deploy, release notes, known limitations, third-party notices, SBOM |
 | [CHANGELOG](./CHANGELOG.md) | Version history and upgrade notes |
 | [Acceptance report](./deliverables/施工与验收报告.md) | Chinese; 11 sections, R-001…R-018 acceptance matrix, evidence and untested items |
 | [Status](./docs/STATUS.md) | Current stage, gates, handoff notes and reproducible commands |

@@ -38,6 +38,19 @@ Manage **accounts, contacts, opportunities, contracts and line items, products, 
   <sub>Example PNG chart export produced by the built-in analytics module.</sub>
 </p>
 
+## 📸 Screenshots
+
+<p align="center">
+  <img src="./docs/images/crm-car-customer-detail.png" alt="CRM-Car customer detail view" width="820">
+  <br/>
+  <sub>Customer detail with live records, editable fields and attachments in the Arch Linux desktop app (demo data).</sub>
+</p>
+
+| Customer list | Sync conflict resolution |
+|:---:|:---:|
+| ![CRM-Car customer list](./docs/images/crm-car-customer-list.png) | ![CRM-Car sync conflict resolution](./docs/images/crm-car-sync-conflict.png) |
+| Customer list with filters and saved views | Server/local conflict adjudication |
+
 ## ⚡ Quick Start
 
 CRM-Car is developed and verified on **Arch Linux**. Prerequisites:
@@ -142,9 +155,11 @@ documents, isolated-root install/uninstall/smoke verification (R5), and the asse
 git-ignored `dist/crm-car-v0.1.0/` with `MANIFEST.md`/`SHA256SUMS` self-checks and a local annotated tag
 `v0.1.0` (R6). The `master` branch and release tags (`rel.r0`…`rel.r5`, `v0.1.0`) were pushed to GitHub on
 2026-12-15; the annotated tag [`v0.1.0`](https://github.com/cloudy-wong/crm-car/tree/v0.1.0) identifies the
-release source. The git-ignored release package is not committed or uploaded; reproduce it with
-`bash scripts/release.sh` followed by `bash scripts/release/assemble-release.sh`. GitHub Release assets were
-not uploaded. Untested boundaries remain as listed in the known limitations.
+release source. The [GitHub Release v0.1.0](https://github.com/cloudy-wong/crm-car/releases/tag/v0.1.0)
+provides the complete package (`crm-car-v0.1.0.tar.gz`), the Arch Linux pacman package, the source archive
+and a checksum file. The git-ignored release package can also be rebuilt with `bash scripts/release.sh`
+followed by `bash scripts/release/assemble-release.sh`. Untested boundaries remain as listed in the known
+limitations.
 
 | Release document | Contents |
 |---|---|

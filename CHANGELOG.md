@@ -56,7 +56,7 @@
   并做 `sha256sum -c`、MANIFEST 自洽、禁带项/私钥特征扫描与解包 pacman/源码归档扫描）；干净树重建新 HEAD
   产物后组装 git 忽略的 `dist/crm-car-v0.1.0/`（48 项校验、篡改 1 字节反例 exit 1）；文档 `dist/r2`
   命令路径更新为最终发行包；annotated tag `v0.1.0`；2026-12-15 获用户授权后已推送 `master` 与发行
-  标签（`rel.r0`…`rel.r5`、`v0.1.0`），GitHub Release/资产未创建。证据在 `release/evidence/r6/`。
+  标签（`rel.r0`…`rel.r5`、`v0.1.0`），GitHub Release v0.1.0 已发布并上传资产。证据在 `release/evidence/r6/`。
 
 ### Changed
 
@@ -79,7 +79,7 @@
   `CRM_ADMIN_PASSWORD`，并首登改密；安装步骤见 [`docs/release/INSTALL.md`](./docs/release/INSTALL.md)。
 - 本版不包含自动更新；最终发行包 `dist/crm-car-v0.1.0/` 与发行级 `SHA256SUMS`（48 项）已由 R6 组装并
   自校验，R5 隔离安装/演练与 R6 组装均已完成；`master` 与发行标签（`rel.r0`…`rel.r5`、`v0.1.0`）已
-  推送至 GitHub，GitHub Release 资产未创建，不伪造发布 URL。
+  推送至 GitHub，GitHub Release v0.1.0 已发布并上传资产，不伪造发布 URL。
 
 ### Known limitations
 

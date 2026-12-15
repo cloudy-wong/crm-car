@@ -38,6 +38,19 @@ CRM-Car 是一套**自托管、本地优先**的 B2B 客户关系管理系统，
   <sub>内置分析模块导出的 PNG 图表示例。</sub>
 </p>
 
+## 📸 界面截图
+
+<p align="center">
+  <img src="./docs/images/crm-car-customer-detail.png" alt="CRM-Car 客户详情界面" width="820">
+  <br/>
+  <sub>客户详情：列表、可编辑字段与附件（Arch Linux 桌面端运行，演示数据）。</sub>
+</p>
+
+| 客户列表 | 同步冲突裁决 |
+|:---:|:---:|
+| ![CRM-Car 客户列表](./docs/images/crm-car-customer-list.png) | ![CRM-Car 同步冲突裁决](./docs/images/crm-car-sync-conflict.png) |
+| 客户列表、筛选与保存视图 | 服务端/本地冲突裁决界面 |
+
 ## ⚡ 快速开始
 
 CRM-Car 在 **Arch Linux** 上开发与验证。前置条件：
@@ -140,9 +153,11 @@ s9/            S9 计划、设计、证据与状态
 安装/升级/回滚/部署文档、隔离 root 安装/卸载/冒烟验证（R5），以及最终发行包（git 忽略的
 `dist/crm-car-v0.1.0/`，含 `MANIFEST.md`/`SHA256SUMS` 自校验，R6）与 annotated tag
 [`v0.1.0`](https://github.com/cloudy-wong/crm-car/tree/v0.1.0)。`master` 分支与发行标签
-（`rel.r0`…`rel.r5`、`v0.1.0`）已于 2026-12-15 推送到 GitHub；发行包本身不入库、未上传，可用
-`bash scripts/release.sh` 与 `bash scripts/release/assemble-release.sh` 重新构建。GitHub Release
-附件未上传；未测边界仍以已知限制文件为准。
+（`rel.r0`…`rel.r5`、`v0.1.0`）已于 2026-12-15 推送到 GitHub；
+[GitHub Release v0.1.0](https://github.com/cloudy-wong/crm-car/releases/tag/v0.1.0) 提供完整发行包
+（`crm-car-v0.1.0.tar.gz`）、Arch Linux pacman 安装包、源码归档与校验文件。git 忽略的发行包也可以用
+`bash scripts/release.sh` 与 `bash scripts/release/assemble-release.sh` 重新构建。未测边界仍以已知
+限制文件为准。
 
 | 发行文档 | 内容 |
 |---|---|

@@ -1,7 +1,7 @@
 # R6 组装与发布摘要（2026-12-15）
 
 - 单元：R6 组装与发布（fresh worker；未改业务代码/`requirements/`/`specs/`/`s9/`/既有 `s9*` tag/`deliverables/evidence/` 既有证据；收口提交 `REL.R6` 与 annotated tag `v0.1.0` 已由主会话执行）。
-- 结论：**完成（worker 阶段 A+B）**。prep 提交 `81aadb9` 后在干净树重建 `dist/r2/` 并组装最终发行包 `dist/crm-car-v0.1.0/`；自校验、篡改反例、扫描与 `full-gate.sh r6` 全部通过。发布动作已执行（2026-12-15 用户授权后推送 `master` 与发行标签；GitHub Release/资产未创建）。
+- 结论：**完成（worker 阶段 A+B）**。prep 提交 `81aadb9` 后在干净树重建 `dist/r2/` 并组装最终发行包 `dist/crm-car-v0.1.0/`；自校验、篡改反例、扫描与 `full-gate.sh r6` 全部通过。发布动作已执行（2026-12-15 用户授权后推送 `master` 与发行标签；GitHub Release v0.1.0 已发布并上传资产）。
 - 基线：HEAD `81aadb9279f16466aa120558d521c01b2478ff1b`（`REL.R6-prep`；prep 内容含组装脚本与最终发行文档）；工作树在构建/组装时干净；`dist/r2/BUILD-INFO` `head_commit=81aadb9279f16466aa120558d521c01b2478ff1b`、`worktree_clean=yes`、`build_start_utc=2026-12-15T05:07:56Z`、`build_end_utc=2026-12-15T05:13:05Z`、`head_tags=none`。
 
 ## 阶段 A（prep，已提交于 `81aadb9`）
@@ -53,7 +53,7 @@
 - `git remote -v`：`origin https://github.com/cloudy-wong/crm-car.git`（fetch/push 同址）。
 - `gh auth status`：已登录 GitHub 账号 `cloudy-wong`（keyring；token scopes 含 `repo`），即凭据可用。
 - **已执行 `git push`**：2026-12-15 用户明确授权后，`git push --atomic origin master rel.r0 rel.r1 rel.r2 rel.r3 rel.r4 rel.r5 v0.1.0` exit 0；首次 push 后远端 `master`=`781d9fc`；README 更新提交 `53550c7` 已推送；`v0.1.0`（annotated tag）指向 `781d9fc`，`rel.r0`…`rel.r5` 已确认；远端 `master` 以 `git ls-remote` 为准；`release/evidence/r6/publish.log`。
-- **GitHub Release 未创建/未上传资产**：不在本次授权范围（用户授权为推送、GitHub 标签与 README 更新）；README/README.zh-CN/RELEASE-NOTES/CHANGELOG/STATE/handoff 已更新为已推送。
+- **GitHub Release v0.1.0 已发布并上传资产**：`crm-car-v0.1.0.tar.gz`、`crm-car-bin-0.1.0-1-x86_64.pkg.tar.zst`、`crm-car-0.1.0-src.tar.gz`、`crm-car-v0.1.0-assets.sha256`；README/README.zh-CN/RELEASE-NOTES/CHANGELOG/STATE/handoff 已更新为已发布。
 
 ## 证据路径
 
@@ -64,7 +64,7 @@
 ## 未测 / 残余风险
 
 - `KNOWN-LIMITATIONS.md` 17 条未测项状态未改变：真实系统根 `/` 的 `pacman -U`（已在隔离 root 验证真实 pacman 事务）、真实 systemd 主机/`OnFailure`、真实 nginx/Caddy 语法与 TLS、真实 S3/MinIO/SFTP 后端与 200GB 带宽、真实桌面 GTK 交互与部分 S9 端到端路径、`crm-dr` 真实后端等仍未测。
-- 远端发布已执行（`master` + 发行标签已推送；GitHub Release/资产未创建）；`v0.1.0` tag 与 `REL.R6` 提交已由主会话创建；独立 verifier PASS（见下节）。
+- 远端发布已执行（`master` + 发行标签已推送；GitHub Release v0.1.0 已发布并上传资产）；`v0.1.0` tag 与 `REL.R6` 提交已由主会话创建；独立 verifier PASS（见下节）。
 - Tauri CLI 首次解析与 corepack prepare 依赖网络/缓存（缓存于 `target/`）；全新断网环境未测。跨路径二进制非逐字节可复现（沿用 R2 事实）。
 
 ## 独立 verifier 复核（2026-12-15）
@@ -80,4 +80,5 @@
 - 授权：确认推送；在 GitHub 增加标签；更新 README。
 - 推送：`git push --atomic origin master rel.r0 rel.r1 rel.r2 rel.r3 rel.r4 rel.r5 v0.1.0` → exit 0（`release/evidence/r6/publish.log`）。
 - 远端核对：`git ls-remote origin master refs/tags/v0.1.0 refs/tags/rel.*`；远端 `master` 以 `git ls-remote` 为准（README 发布状态更新提交 `53550c7` 已推送）；`v0.1.0` annotated tag 指向 `781d9fc`；`rel.r0`…`rel.r5` 已上传（`publish-verify.log`）。
-- 文档：README/README.zh-CN/RELEASE-NOTES/CHANGELOG/STATE/handoff 更新为已推送；GitHub Release 未创建。
+- 文档：README/README.zh-CN/RELEASE-NOTES/CHANGELOG/STATE/handoff 更新为已发布；README 增加 3 张 CRM-Car 运行截图（`docs/images/`）；GitHub Release v0.1.0 已发布并上传资产：`crm-car-v0.1.0.tar.gz`、`crm-car-bin-0.1.0-1-x86_64.pkg.tar.zst`、`crm-car-0.1.0-src.tar.gz`、`crm-car-v0.1.0-assets.sha256`。
+- Release URL：<https://github.com/cloudy-wong/crm-car/releases/tag/v0.1.0>；`gh release view v0.1.0 --json ...` 确认 `isDraft=false`、4 项资产与摘要；证据 `publish-release.log`。

@@ -7,6 +7,8 @@
 > 回滚原则：先确认故障与版本；**永远保留现场与最近可用备份**；恢复前停止 `crm-server` 与
 > `crm-backup.timer`；不在运行中的库上直接覆盖或执行手工 SQL。备份恢复会回到备份时点，备份之后的
 > 写入会丢失（RPO 由备份/触发频率决定）。
+> 最终发行包位于 `dist/crm-car-v0.1.0/`；在包内执行时把 `dist/crm-car-v0.1.0/` 前缀视为包根，并把
+> `scripts/proxy/`、`scripts/systemd/` 分别理解为包内 `server` 目录下的 `proxy`、`systemd` 子目录。
 
 ## 1. 选择回滚路径
 
@@ -16,7 +18,7 @@
 | 新版本已自动迁移数据库，需要回到旧结构 | 第 3 节（本地备份恢复）或第 4 节（DR 归档恢复）+ 旧版本二进制；不要手工执行 down SQL |
 | 当前库损坏/误删 | 第 3 节或第 4 节恢复到新路径校验后再替换 |
 | 桌面端新包异常 | 第 5 节：恢复 profile 备份并重装旧包 |
-| Web 前端静态资源异常 | 重跑 `scripts/proxy/install-web.sh` 部署与当前服务端匹配的 `web/dist`，或随服务端一并回滚 |
+| Web 前端静态资源异常 | 重跑 `dist/crm-car-v0.1.0/server/proxy/install-web.sh` 部署与当前服务端匹配的 `web/dist`，或随服务端一并回滚 |
 
 ## 2. 代码/二进制回退
 
@@ -56,7 +58,7 @@ bash scripts/release.sh
 
 ### 2.2 桌面端旧包
 
-- 只有 0.1.0 当前的 pacman 包存在于 `dist/r2/`；如回滚到更早构建，使用升级前保留的旧
+- 只有 0.1.0 当前的 pacman 包存在于 `dist/crm-car-v0.1.0/`；如回滚到更早构建，使用升级前保留的旧
   `.pkg.tar.zst`：`sudo pacman -U <旧包路径>`。安装前退出 CRM-Car。
 - 桌面数据（`~/.local/share/crm-car`）不随包卸载；本地 profile 库如已被新版本迁移，需按第 5 节
   恢复升级前复制的 profile 备份。

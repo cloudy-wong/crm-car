@@ -6,6 +6,9 @@
 >
 > 0.1.0 是首个发行版本，当前不存在已发布的旧版安装包；本文同时给出从仓库既有开发 tag（如 `s9`）
 > 升级/迁移的口径。升级前的备份是强制步骤，不以“测试环境”为由省略。
+> 最终发行包位于 `dist/crm-car-v0.1.0/`；在包内执行时把 `dist/crm-car-v0.1.0/` 前缀视为包根，并把
+> `scripts/systemd/`、`scripts/proxy/`、`migrations/` 分别理解为包内 `server` 目录下的 `systemd`、`proxy`、
+> `migrations` 子目录（迁移 SQL 仅为核对副本）。
 
 ## 1. 升级前必做（备份先行）
 
@@ -14,10 +17,10 @@
 ```bash
 git describe --tags --always
 git status --short
-cat dist/r2/BUILD-INFO
+cat dist/crm-car-v0.1.0/BUILD-INFO
 ```
 
-`git status --short` 应为空（R2 构建要求干净工作树）；`dist/r2/BUILD-INFO` 记录当前产物对应的
+`git status --short` 应为空（R2 构建与 R6 组装要求干净工作树）；`dist/crm-car-v0.1.0/BUILD-INFO` 记录当前产物对应的
 HEAD/tag、工具链版本与 `worktree_clean=yes`。记录当前 `crm-server`/`crm-backup`/`crm-dr` 的
 `sha256sum` 以及服务端 systemd 单元、环境模板与反向代理配置副本。
 
@@ -54,23 +57,24 @@ cp -a ~/.local/share/crm-car ~/.local/share/crm-car.bak-$(date +%Y%m%d%H%M%S)
 ### 1.4 校验新产物
 
 ```bash
-cd dist/r2
+cd dist/crm-car-v0.1.0
 sha256sum -c SHA256SUMS
 cd ../..
 bash scripts/release/check-versions.sh
 ```
 
-`SHA256SUMS` 应 25 项全部 `OK`；版本断言四处均为 `0.1.0`（或目标版本）。R6 组装后对发行包内
-`SHA256SUMS` 做同样校验。
+`SHA256SUMS` 应 48 项全部 `OK`；版本断言四处均为 `0.1.0`（或目标版本）。`MANIFEST.md` 记录逐文件
+用途/哈希与构建基线；也可用 `bash scripts/release/assemble-release.sh --verify dist/crm-car-v0.1.0`
+对发行包做只读自校验（`SHA256SUMS`/`MANIFEST` 自洽与禁带项扫描）。
 
 ## 2. 服务端升级
 
 ### 2.1 安装新二进制与部署件
 
 ```bash
-sudo install -m 0755 -o root -g root dist/r2/server/x86_64/crm-server /usr/local/bin/crm-server
-sudo install -m 0755 -o root -g root dist/r2/server/x86_64/crm-backup /usr/local/bin/crm-backup
-sudo install -m 0755 -o root -g root dist/r2/server/x86_64/crm-dr /usr/local/bin/crm-dr
+sudo install -m 0755 -o root -g root dist/crm-car-v0.1.0/server/x86_64/crm-server /usr/local/bin/crm-server
+sudo install -m 0755 -o root -g root dist/crm-car-v0.1.0/server/x86_64/crm-backup /usr/local/bin/crm-backup
+sudo install -m 0755 -o root -g root dist/crm-car-v0.1.0/server/x86_64/crm-dr /usr/local/bin/crm-dr
 ```
 
 如新版本包含 systemd 单元、环境模板或反向代理模板变化，先备份旧文件，再对比并更新
@@ -90,7 +94,7 @@ sudo install -m 0755 -o root -g root dist/r2/server/x86_64/crm-dr /usr/local/bin
   失败时服务以退出码 2 输出 `启动失败：<原因>`，不会启动半迁移实例。
 - `migrations/` 同时提供 `.down.sql` 回滚脚本（S2/S9 门禁验证过 down→up 可逆）；生产**不要**手工对
   在用库执行 down SQL。需要回到旧结构时，用升级前备份恢复（见 [`ROLLBACK.md`](./ROLLBACK.md)）。
-- `dist/r2/server/migrations/*.sql` 是随产物提供的参考副本，服务运行时不读取该目录。
+- `dist/crm-car-v0.1.0/server/migrations/*.sql` 是随发行包提供的参考副本，服务运行时不读取该目录。
 - 桌面端旧单用户库（pre-S9）：把 `CRM_DB` 指向旧库启动时走一次 `LegacyMigrate` 迁入新 profile；
   迁移前备份旧库与主密钥；该路径的恢复码展示未回归测试（已知限制第 11 条）。
 
@@ -111,7 +115,7 @@ curl -fsS http://127.0.0.1:8787/health
 ### 2.4 升级 Web 静态资源
 
 ```bash
-sudo scripts/proxy/install-web.sh dist/r2/web/dist /usr/share/crm-car/web
+sudo dist/crm-car-v0.1.0/server/proxy/install-web.sh dist/crm-car-v0.1.0/web/dist /usr/share/crm-car/web
 sudo nginx -t && sudo systemctl reload nginx    # 或 Caddy：sudo caddy validate --config /etc/caddy/Caddyfile
 ```
 
@@ -142,7 +146,7 @@ Web 没有独立安装包，升级以服务端新二进制 + 第 2.4 节重新�
 ### 3.2 桌面端（pacman）
 
 ```bash
-sudo pacman -U dist/r2/arch/x86_64/crm-car-bin-0.1.0-1-x86_64.pkg.tar.zst
+sudo pacman -U dist/crm-car-v0.1.0/arch/x86_64/crm-car-bin-0.1.0-1-x86_64.pkg.tar.zst
 ```
 
 1. 先完成第 1.3 节备份并退出应用。
@@ -157,7 +161,7 @@ sudo pacman -U dist/r2/arch/x86_64/crm-car-bin-0.1.0-1-x86_64.pkg.tar.zst
 
 | 检查 | 命令/方法 | 通过标准 |
 |---|---|---|
-| 产物完整性 | `cd dist/r2 && sha256sum -c SHA256SUMS` | 25 项全部 `OK` |
+| 产物完整性 | `cd dist/crm-car-v0.1.0 && sha256sum -c SHA256SUMS` | 48 项全部 `OK` |
 | 版本一致 | `bash scripts/release/check-versions.sh` | 四处版本一致（`PASS`） |
 | 服务存活 | `systemctl is-active crm-server`、`curl -fsS http://127.0.0.1:8787/health` | `active`、HTTP 200 固定 JSON |
 | 数据可用 | 真实账号登录/`/auth/me` 或 Web 页面读取 | 登录成功、数据可见、无迁移错误 |

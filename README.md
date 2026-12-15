@@ -135,13 +135,14 @@ s9/            S9 plans, designs, evidence and state
 
 ## 📦 Release
 
-Current version: **0.1.0** (release units R1–R6 prepare the distributable). R1–R4 are done: release metadata
-(version assertion, changelog, release notes, known limitations, third-party notices, SBOM), the reproducible
-build script with staging artifacts in the git-ignored `dist/r2/` (pacman package, server binaries including
-`crm-dr`, web build, source archive, checksums), deployment units/reverse-proxy examples, and the
-install/upgrade/rollback/deploy documents. R5 (isolated install/upgrade/rollback drills and verification) and
-R6 (assembled release directory, final `SHA256SUMS`, `v0.1.0` tag and publishing) are still pending; the final
-release package does not exist yet, and untested boundaries remain as listed in the known limitations.
+Current version: **0.1.0**. Release units R1–R6 are done: release metadata (version assertion, changelog,
+release notes, known limitations, third-party notices, SBOM), the reproducible build script with staging
+artifacts in the git-ignored `dist/r2/`, deployment units/reverse-proxy examples, install/upgrade/rollback/deploy
+documents, isolated-root install/uninstall/smoke verification (R5), and the assembled release package in the
+git-ignored `dist/crm-car-v0.1.0/` with `MANIFEST.md`/`SHA256SUMS` self-checks and a local annotated tag
+`v0.1.0` (R6). Remote publishing (`git push` / GitHub Release) has not been executed because no explicit push
+authorization was given; it is recorded as blocked in `release/STATE.md`. Untested boundaries remain as listed
+in the known limitations.
 
 | Release document | Contents |
 |---|---|

@@ -46,6 +46,17 @@
   `THIRD-PARTY-NOTICES.md`、`SBOM.json` 与 README 中英文发行索引更新；新增只读文档一致性校验
   `scripts/release/check-release-docs.py`（路径/互链/环境变量/版本/占位符/绝对路径；正例与反例证据在
   `release/evidence/r4/`）。
+- **验证与安装演练（R5）**：新增可复现演练入口 `scripts/release-verify.sh`（`all|install|smoke|checksums|scan`）；
+  隔离可写 root 的真实 `pacman -U`/运行/`pacman -R`、安装路径 `crm-desktop` 首登与 `/health` 200、托盘注册、
+  服务端 `/health`/首登/`/auth/me` 冒烟、`crm-backup` tick/verify、`SHA256SUMS` 正反例与发行包扫描；
+  经用户授权的 R5F 修复后（`desktop/src-tauri/src/lib.rs` 桌面注册设备平台改为 `linux`）干净树重建通过，
+  证据在 `release/evidence/r5/`。
+- **组装与发布（R6）**：新增 `scripts/release/assemble-release.sh`（`assemble`/`--verify`/`--dry-run`；
+  校验暂存产物基线 HEAD 与干净树、复制产物/部署件/文档、生成包内 `README.md`/`MANIFEST.md`/`SHA256SUMS`，
+  并做 `sha256sum -c`、MANIFEST 自洽、禁带项/私钥特征扫描与解包 pacman/源码归档扫描）；干净树重建新 HEAD
+  产物后组装 git 忽略的 `dist/crm-car-v0.1.0/`（48 项校验、篡改 1 字节反例 exit 1）；文档 `dist/r2`
+  命令路径更新为最终发行包；本地 annotated tag `v0.1.0`；远端 `git push`/GitHub Release 未执行
+  （缺少用户明确授权，记为 blocked）。证据在 `release/evidence/r6/`。
 
 ### Changed
 
@@ -54,7 +65,8 @@
   新增版本一致性断言脚本。
 - 依赖声明与许可元数据由 `Cargo.lock`、`desktop/src-tauri/Cargo.lock`、`web/pnpm-lock.yaml` 离线生成；
   本版未引入新业务依赖。
-- 发行构建产物位于 git 忽略的 `dist/r2/`；`docs/release/DEPLOY.md` 在 R3 事实基础上
+- 发行构建暂存产物位于 git 忽略的 `dist/r2/`，最终发行包组装在 `dist/crm-car-v0.1.0/`（两者均按
+  `release/design/RELEASE-LAYOUT.md` 组织）；`docs/release/DEPLOY.md` 在 R3 事实基础上
   补齐与 `INSTALL.md`/`UPGRADE.md`/`ROLLBACK.md` 的交叉引用，未删改 R3 未测声明。
 
 ### Upgrade notes
@@ -65,8 +77,9 @@
 - 旧版（pre-S9）数据库以 `CRM_DB` 启动时触发一次 `LegacyMigrate` 到 `admin` profile；迁移前保留备份。
 - 生产部署不得复用开发密钥/默认管理员密码；显式配置密钥来源（`CRM_KEY_FILE`/systemd 凭据）与
   `CRM_ADMIN_PASSWORD`，并首登改密；安装步骤见 [`docs/release/INSTALL.md`](./docs/release/INSTALL.md)。
-- 本版不包含自动更新；最终发行包与发行级 `SHA256SUMS` 由 R6 组装，R5（隔离安装/升级/回滚演练与验证）
-  与 R6（组装与发布）尚待完成。
+- 本版不包含自动更新；最终发行包 `dist/crm-car-v0.1.0/` 与发行级 `SHA256SUMS`（48 项）已由 R6 组装并
+  自校验，R5 隔离安装/演练与 R6 组装均已完成；远端 `git push`/GitHub Release 未执行（缺少用户明确授权，
+  blocked），不伪造发布 URL。
 
 ### Known limitations
 

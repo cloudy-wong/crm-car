@@ -5,46 +5,51 @@
 > 升级与回滚见 [`UPGRADE.md`](./UPGRADE.md)、[`ROLLBACK.md`](./ROLLBACK.md)，未测边界见
 > [`KNOWN-LIMITATIONS.md`](./KNOWN-LIMITATIONS.md)。
 >
-> 当前 R2 产物位于仓库内 git 忽略的 `dist/r2/`；R6 尚未组装最终发行包。R6 组装后按
-> `release/design/RELEASE-LAYOUT.md` 的布局取同名文件（例如 `dist/r2/server/x86_64/crm-server`
-> 对应发行包内的同名相对目录与文件），文档中的仓库相对命令届时按发行包目录替换前缀。
+> 最终发行包位于仓库内 git 忽略的 `dist/crm-car-v0.1.0/`（由干净树构建的 `dist/r2/` 经
+> `bash scripts/release/assemble-release.sh` 组装并自校验；布局见 `release/design/RELEASE-LAYOUT.md`）。
+> 本文命令以仓库根为起点；若在解包后的发行包内执行，把命令中的 `dist/crm-car-v0.1.0/` 前缀去掉即为包内
+> 相对路径。仓库路径 `scripts/systemd/`、`scripts/proxy/`、`migrations/` 在包内分别对应 `server` 目录下的
+> `systemd`、`proxy`、`migrations` 子目录（迁移 SQL 仅为核对副本）。
 
 ## 1. 交付物与校验
 
-当前可用的 R2 产物（`dist/r2/`）：
+最终发行包交付物（`dist/crm-car-v0.1.0/`）：
 
 | 产物 | 仓库内路径 | 用途 |
 |---|---|---|
-| 桌面 pacman 包 | `dist/r2/arch/x86_64/crm-car-bin-0.1.0-1-x86_64.pkg.tar.zst` | `crm-desktop` 与静态 `web-dist` 资源 |
-| 同步服务端 | `dist/r2/server/x86_64/crm-server` | HTTP API、认证、同步、附件 |
-| 备份/恢复 CLI | `dist/r2/server/x86_64/crm-backup` | 备份、校验、恢复、增量备份 |
-| 容灾 CLI | `dist/r2/server/x86_64/crm-dr` | 异地加密快照、恢复、演练 |
-| Web 静态资源 | `dist/r2/web/dist/index.html` | 同源 Web（`assets/` 同目录） |
-| 源码归档 | `dist/r2/source/crm-car-0.1.0-src.tar.gz` | 源码快照（git archive） |
-| 校验清单 | `dist/r2/SHA256SUMS` | 覆盖除自身外的全部产物（25 项） |
+| 桌面 pacman 包 | `dist/crm-car-v0.1.0/arch/x86_64/crm-car-bin-0.1.0-1-x86_64.pkg.tar.zst` | `crm-desktop` 与静态 `web-dist` 资源 |
+| 同步服务端 | `dist/crm-car-v0.1.0/server/x86_64/crm-server` | HTTP API、认证、同步、附件 |
+| 备份/恢复 CLI | `dist/crm-car-v0.1.0/server/x86_64/crm-backup` | 备份、校验、恢复、增量备份 |
+| 容灾 CLI | `dist/crm-car-v0.1.0/server/x86_64/crm-dr` | 异地加密快照、恢复、演练 |
+| Web 静态资源 | `dist/crm-car-v0.1.0/web/dist/index.html` | 同源 Web（`assets/` 同目录） |
+| 源码归档 | `dist/crm-car-v0.1.0/source/crm-car-0.1.0-src.tar.gz` | 源码快照（git archive） |
+| 校验清单 | `dist/crm-car-v0.1.0/SHA256SUMS` | 覆盖除自身外的全部文件（48 项；用法见 `MANIFEST.md`） |
 
-校验（应输出全部 `OK`，共 25 个文件）：
+校验（应输出全部 `OK`，共 48 个文件）：
 
 ```bash
-cd dist/r2
+cd dist/crm-car-v0.1.0
 sha256sum -c SHA256SUMS
 ```
 
-如需从源码重新构建（需要 Rust、Node.js/pnpm、makepkg/fakeroot、Tauri CLI 2.13.1、网络或缓存）：
+如需从源码重新构建并组装（需要 Rust、Node.js/pnpm、makepkg/fakeroot、Tauri CLI 2.13.1、网络或缓存）：
 
 ```bash
 bash scripts/release.sh
+bash scripts/release/assemble-release.sh
 ```
 
-脚本默认要求干净工作树；构建产物写入 `dist/r2/`，`RELEASE_ALLOW_DIRTY=1` 仅用于受控测试并会记入
-`BUILD-INFO`（详见 `release/design/RELEASE-LAYOUT.md` §6）。
+`scripts/release.sh` 默认要求干净工作树，构建产物写入 `dist/r2/`；`scripts/release/assemble-release.sh`
+校验暂存产物基于当前 HEAD、工作树干净后组装 `dist/crm-car-v0.1.0/` 并做 `SHA256SUMS`/`MANIFEST` 自校验与
+禁带项扫描；`--verify <目录>` 可对发行包只读复检，`--dry-run` 只检查输入。`RELEASE_ALLOW_DIRTY=1` 仅用于
+受控测试并会记入 `BUILD-INFO`/`MANIFEST.md`（详见 `release/design/RELEASE-LAYOUT.md` §6）。
 
 ## 2. 桌面端（Arch Linux x86_64）
 
 ### 2.1 安装 pacman 包
 
 ```bash
-sudo pacman -U dist/r2/arch/x86_64/crm-car-bin-0.1.0-1-x86_64.pkg.tar.zst
+sudo pacman -U dist/crm-car-v0.1.0/arch/x86_64/crm-car-bin-0.1.0-1-x86_64.pkg.tar.zst
 ```
 
 - 包名 `crm-car-bin`，声明依赖 `libsecret`、`libayatana-appindicator`、`webkit2gtk-4.1`、`gtk3`
@@ -52,7 +57,7 @@ sudo pacman -U dist/r2/arch/x86_64/crm-car-bin-0.1.0-1-x86_64.pkg.tar.zst
 - 安装后位置：可执行文件 `/usr/bin/crm-desktop`；Web 资源 `/usr/lib/CRM-Car/web-dist/`；
   桌面入口 `/usr/share/applications/CRM-Car.desktop`。
 - 系统根 `/` 上的真实 `pacman -U` 未在交付环境执行（sudo 需密码，见已知限制第 12 条）；
-  隔离 root 的 pacman 安装/运行/卸载已验证，R5 会给出隔离安装演练证据。
+  隔离 root 的真实 pacman 安装/运行/卸载已在 R5 验证（见 `release/evidence/r5/SUMMARY.md`）。
 
 ### 2.2 启动前准备
 
@@ -128,9 +133,9 @@ GTK 解锁/首登对话框、第二实例的界面交互、`LegacyMigrate` 后�
 sudo useradd --system --home-dir /var/lib/crm --shell /usr/bin/nologin crm
 sudo install -d -m 0750 -o root -g crm /etc/crm
 sudo install -d -m 0750 -o crm -g crm /var/lib/crm /var/lib/crm/blobs /var/lib/crm/backups
-sudo install -m 0755 -o root -g root dist/r2/server/x86_64/crm-server /usr/local/bin/crm-server
-sudo install -m 0755 -o root -g root dist/r2/server/x86_64/crm-backup /usr/local/bin/crm-backup
-sudo install -m 0755 -o root -g root dist/r2/server/x86_64/crm-dr /usr/local/bin/crm-dr
+sudo install -m 0755 -o root -g root dist/crm-car-v0.1.0/server/x86_64/crm-server /usr/local/bin/crm-server
+sudo install -m 0755 -o root -g root dist/crm-car-v0.1.0/server/x86_64/crm-backup /usr/local/bin/crm-backup
+sudo install -m 0755 -o root -g root dist/crm-car-v0.1.0/server/x86_64/crm-dr /usr/local/bin/crm-dr
 ```
 
 `crm-server` 的 systemd 单元设置 `ProtectSystem=strict`、`ProtectHome=true`、
@@ -154,7 +159,7 @@ openssl rand -hex 32 | sudo install -m 0400 -o crm -g crm /dev/stdin /etc/crm/cr
 ### 3.3 环境文件
 
 ```bash
-sudo install -m 600 -o root -g root scripts/systemd/crm-server.env.example /etc/crm/crm-server.env
+sudo install -m 600 -o root -g root dist/crm-car-v0.1.0/server/systemd/crm-server.env.example /etc/crm/crm-server.env
 sudoedit /etc/crm/crm-server.env
 ```
 
@@ -173,7 +178,7 @@ sudoedit /etc/crm/crm-server.env
 ### 3.4 安装并启动 systemd 单元
 
 ```bash
-sudo install -m 644 scripts/systemd/crm-server.service /etc/systemd/system/crm-server.service
+sudo install -m 644 dist/crm-car-v0.1.0/server/systemd/crm-server.service /etc/systemd/system/crm-server.service
 sudo systemctl daemon-reload
 sudo systemctl enable --now crm-server
 systemctl status crm-server --no-pager
@@ -214,13 +219,13 @@ curl -sS -X POST http://127.0.0.1:8787/auth/login \
 - 升级前先备份；升级/回滚步骤见 [`UPGRADE.md`](./UPGRADE.md) 与 [`ROLLBACK.md`](./ROLLBACK.md)。
 - 健康检查：`curl -fsS http://127.0.0.1:8787/health` 返回 200 固定 JSON（不访问数据库）；
   更深的检查做一次登录/API 调用，或运行 `crm-backup verify` 校验备份。
-- 参考 `dist/r2/server/migrations/` 内的迁移 SQL 仅作核对；运行时不读取该目录。
+- 参考 `dist/crm-car-v0.1.0/server/migrations/` 内的迁移 SQL 仅作核对；运行时不读取该目录。
 
 ### 3.7 本地备份定时器（建议立即安装）
 
 ```bash
-sudo install -m 644 scripts/systemd/crm-backup.service /etc/systemd/system/crm-backup.service
-sudo install -m 644 scripts/systemd/crm-backup.timer /etc/systemd/system/crm-backup.timer
+sudo install -m 644 dist/crm-car-v0.1.0/server/systemd/crm-backup.service /etc/systemd/system/crm-backup.service
+sudo install -m 644 dist/crm-car-v0.1.0/server/systemd/crm-backup.timer /etc/systemd/system/crm-backup.timer
 sudo systemctl daemon-reload
 sudo systemctl enable --now crm-backup.timer
 systemctl list-timers crm-backup.timer --no-pager
@@ -236,10 +241,10 @@ systemctl list-timers crm-backup.timer --no-pager
 ### 4.1 安装静态资源并注入运行期 API base
 
 ```bash
-sudo scripts/proxy/install-web.sh dist/r2/web/dist /usr/share/crm-car/web
+sudo dist/crm-car-v0.1.0/server/proxy/install-web.sh dist/crm-car-v0.1.0/web/dist /usr/share/crm-car/web
 ```
 
-脚本把 `web/dist` 复制到 `/usr/share/crm-car/web`，并把 `scripts/proxy/runtime-config.js` 安装为
+脚本把 `web/dist` 复制到 `/usr/share/crm-car/web`，并把 `dist/crm-car-v0.1.0/server/proxy/runtime-config.js` 安装为
 `/usr/share/crm-car/web/crm-runtime-config.js`（内容 `window.__CRM_API_BASE__ = "/api";`），
 在已部署 `index.html` 的 module script 前插入同源外部脚本标签（幂等，保留 CSP meta）。
 浏览器因此用同源 `/api` 访问 API，不需要 CORS。需要 Python 3（脚本内嵌 Python 片段）。
@@ -250,18 +255,18 @@ sudo scripts/proxy/install-web.sh dist/r2/web/dist /usr/share/crm-car/web
 示例配置已提供，按现场替换 `server_name`/证书路径；两者均要求**同源**：
 `/` 提供静态资源，`/api/*` 剥离 `/api` 前缀后转发到 `127.0.0.1:8787`，请求体上限 200 MiB。
 
-nginx（示例 `scripts/proxy/nginx.conf`，包含 80→443 跳转与 443 TLS 两个 `server` 块）：
+nginx（示例 `dist/crm-car-v0.1.0/server/proxy/nginx.conf`，包含 80→443 跳转与 443 TLS 两个 `server` 块）：
 
 ```bash
-sudo cp scripts/proxy/nginx.conf /etc/nginx/conf.d/crm-car.conf
+sudo cp dist/crm-car-v0.1.0/server/proxy/nginx.conf /etc/nginx/conf.d/crm-car.conf
 sudo nginx -t
 sudo systemctl reload nginx
 ```
 
-Caddy（示例 `scripts/proxy/caddy.Caddyfile`）：
+Caddy（示例 `dist/crm-car-v0.1.0/server/proxy/caddy.Caddyfile`）：
 
 ```bash
-sudo cp scripts/proxy/caddy.Caddyfile /etc/caddy/Caddyfile
+sudo cp dist/crm-car-v0.1.0/server/proxy/caddy.Caddyfile /etc/caddy/Caddyfile
 sudo caddy validate --config /etc/caddy/Caddyfile
 sudo systemctl reload caddy
 ```
@@ -286,7 +291,7 @@ sudo systemctl reload caddy
 ## 5. 安装后检查清单
 
 ```bash
-cd dist/r2 && sha256sum -c SHA256SUMS
+cd dist/crm-car-v0.1.0 && sha256sum -c SHA256SUMS
 curl -fsS http://127.0.0.1:8787/health
 systemctl is-active crm-server
 systemctl is-active crm-backup.timer

@@ -1,8 +1,9 @@
 # CRM-Car 0.1.0 发行说明（Release Notes）
 
-> 版本：`0.1.0` · 发行单元 R1–R6：R1–R4 已完成（元数据、构建、部署件、发行文档），R5（验证与安装演练）与 R6（组装与发布）待做。
+> 版本：`0.1.0` · 发行单元 R1–R6：R1–R4 已完成（元数据、构建、部署件、发行文档），R5（验证与安装演练）已完成，R6（组装与发布）完成发行包组装与自校验；远端发布状态见第 8 节。
 >
-> 本文件是 0.1.0 发行说明的当前版本。R2 暂存产物位于 git 忽略的 `dist/r2/`，最终发行包由 R6 组装，
+> 本文件是 0.1.0 发行说明。R2 构建暂存产物位于 git 忽略的 `dist/r2/`（由 `scripts/release.sh` 在干净树重建），
+> 最终发行包位于 git 忽略的 `dist/crm-car-v0.1.0/`（由 `scripts/release/assemble-release.sh` 组装并自校验）。
 > 各交付件状态以下表为准。文档不包含未证实的“已测试/已修复”结论，未测边界统一见
 > [`KNOWN-LIMITATIONS.md`](./KNOWN-LIMITATIONS.md)。
 
@@ -15,23 +16,27 @@
 - **非目标**：Windows/Android 客户端、deb/rpm/AppImage、自动更新、代码签名/公证、多租户 SaaS、
   默认迁移 Postgres、跨机房 HA 自动切换、新业务功能。
 
-## 2. 当前发行状态（R4 完成时）
+## 2. 当前发行状态（R6 完成时）
 
 | 事项 | 当前状态 | 提供单元 |
 |---|---|---|
 | 版本一致性与断言脚本 | 已提供（`scripts/release/check-versions.sh`） | R1 |
 | 变更日志 `CHANGELOG.md` | 已提供（R4 补齐 R2–R4 条目） | R1 / R4 |
 | 发行说明、已知限制、第三方声明与 SBOM | 已提供（本目录；第三方声明/SBOM 与 R1 一致） | R1 / R4 |
-| 可复现构建脚本与暂存产物（pacman 包、服务端二进制、Web 构建、源码归档、`BUILD-INFO`/`MANIFEST.md`/`SHA256SUMS`） | 已提供；产物在 git 忽略的 `dist/r2/`（干净树构建，25 项校验） | R2 |
+| 可复现构建脚本与暂存产物（pacman 包、服务端二进制、Web 构建、源码归档、`BUILD-INFO`/`MANIFEST.md`/`SHA256SUMS`） | 已提供；暂存产物在 git 忽略的 `dist/r2/`（干净树构建，25 项校验） | R2 |
 | 部署件（`crm-server` systemd 单元、环境模板、同源反向代理示例）与运维文档 `DEPLOY.md` | 已提供 | R3 |
 | 安装/升级/回滚文档 `INSTALL.md`/`UPGRADE.md`/`ROLLBACK.md` 与文档一致性校验脚本 | 已提供 | R4 |
-| 隔离安装/升级/回滚演练与发行验证证据 | 待做 | R5 |
-| 最终发行包组装（`dist/` 下的版本目录）、最终 `v0.1.0` tag 与发布动作 | 待做 | R6 |
+| 隔离安装/升级/回滚演练与发行验证证据 | 已完成：隔离 root 真实 `pacman -U`/运行/`pacman -R`、安装路径桌面首登与 `/health` 200、服务端冒烟、SHA256 正反例与发行包扫描（证据 `release/evidence/r5/SUMMARY.md`） | R5 |
+| 最终发行包组装（`dist/crm-car-v0.1.0/`，含 `MANIFEST.md`/`SHA256SUMS`/`BUILD-INFO`）、自校验、篡改反例与扫描 | 已完成（证据 `release/evidence/r6/SUMMARY.md`） | R6 |
+| 最终 `v0.1.0` tag 与远端发布动作 | 本地 annotated tag 由 R6 收口创建；`git push`/GitHub Release 未执行（缺少用户明确推送授权，如实记为 blocked；不伪造 URL） | R6 |
 
 R2 在干净树上完成构建并产出 `dist/r2/`（git 忽略，由 `scripts/release.sh` 重建）；R3 完成 `/health` 冒烟、
 管理员首启登录与同源 Web 语义模拟；R4 完成本文与 `INSTALL/UPGRADE/ROLLBACK/DEPLOY`、已知限制与文档一致性校验。
-真实主机 systemd、真实 nginx/Caddy TLS、真实 S3/SFTP 容灾与隔离安装演练尚未完成（R5 及后续），
-现有证据与未测边界以 `release/evidence/r3/SUMMARY.md`、`release/evidence/r4/SUMMARY.md` 与
+R5 完成隔离 root 的真实 pacman 安装/卸载/运行演练、服务端冒烟、校验正反例与发行包扫描（未在系统根 `/`
+执行 `pacman -U`）；R6 在干净树重建后组装最终发行包、生成 `MANIFEST.md`/`SHA256SUMS` 并完成自校验。
+真实主机 systemd、真实 nginx/Caddy TLS 与真实 S3/SFTP 容灾仍未测，
+现有证据与未测边界以 `release/evidence/r3/SUMMARY.md`、`release/evidence/r4/SUMMARY.md`、
+`release/evidence/r5/SUMMARY.md`、`release/evidence/r6/SUMMARY.md` 与
 [`KNOWN-LIMITATIONS.md`](./KNOWN-LIMITATIONS.md) 为准。
 
 ## 3. 能力摘要（0.1.0 = S0–S9）
@@ -66,10 +71,12 @@ R2 在干净树上完成构建并产出 `dist/r2/`（git 忽略，由 `scripts/r
 | [`ROLLBACK.md`](./ROLLBACK.md) | 代码/二进制回退、`crm-backup`/`crm-dr` 恢复、桌面 profile 回滚、验证 |
 | [`DEPLOY.md`](./DEPLOY.md) | 部署拓扑、systemd/密钥/环境、同源反代、备份 timer、容灾入口、日志与 R3 未测边界 |
 
-当前可执行路径：在仓库/工作区按 `scripts/release.sh` 产出或取得 R2 暂存产物（`dist/r2/`），按 `INSTALL.md`
-安装；R6 会将文档与产物复制进最终发行包。R5 的隔离安装/升级/回滚演练与证据尚未执行，因此不能把
-“文档步骤”写成“已在系统上验证”；未测边界见第 6 节与 `KNOWN-LIMITATIONS.md`。仓库开发运行方式见根
-`README.md` 的 Quick Start / 快速开始。
+当前可执行路径：按 `INSTALL.md` 从最终发行包 `dist/crm-car-v0.1.0/` 安装（桌面 pacman 包、服务端二进制、
+systemd/环境模板、同源反代示例、Web 构建与文档都已组装）；也可在干净树运行 `bash scripts/release.sh`
+重建 `dist/r2/` 后再运行 `bash scripts/release/assemble-release.sh` 重新组装。R5 仅在隔离 root 验证了
+安装/运行/卸载，系统根 `/` 以及真实 systemd/nginx/Caddy/S3/SFTP 仍未测，因此不能把“文档步骤”写成
+“已在生产主机上验证”；未测边界见第 6 节与 `KNOWN-LIMITATIONS.md`。仓库开发运行方式见根 `README.md`
+的 Quick Start / 快速开始。
 
 ## 5. 升级注意
 
@@ -96,5 +103,17 @@ R2 在干净树上完成构建并产出 `dist/r2/`（git 忽略，由 `scripts/r
   `web/pnpm-lock.yaml` 生成为同一批数据源）。
 - 当前版本四处一致断言：`bash scripts/release/check-versions.sh`；文档一致性：
   `python3 scripts/release/check-release-docs.py`（正例/反例证据见 `release/evidence/r4/SUMMARY.md`）。
-- R2 暂存产物 SHA256 清单在 `dist/r2/SHA256SUMS`（25 项，`cd dist/r2 && sha256sum -c SHA256SUMS`）；
-  最终发行包 `SHA256SUMS` 与自校验由 R6 组装时生成，尚未执行。
+- 最终发行包 `dist/crm-car-v0.1.0/` 的 `SHA256SUMS` 覆盖除自身外的全部文件（共 48 项）；在包目录执行
+  `sha256sum -c SHA256SUMS` 应全部 `OK`。`MANIFEST.md` 逐文件列出版本、字节数、SHA256 与用途；
+  自校验、复制后篡改 1 字节的反例与发行包扫描证据见 `release/evidence/r6/SUMMARY.md`。
+  复现构建与组装：`bash scripts/release.sh` → `bash scripts/release/assemble-release.sh`。
+
+## 8. 发布状态（远端）
+
+- **本地交付**：最终发行包 `dist/crm-car-v0.1.0/`、发行说明/清单/校验文件与本地 annotated tag `v0.1.0`
+  可交付；仓库 `dist/` 被 git 忽略，不入库。
+- **远端发布**：**未执行** `git push`，也未创建 GitHub Release 或上传任何资产。缺失条件为用户明确推送授权；
+  远端 `origin` 与本机 GitHub 凭据存在，但本次未获授权、未推送、未伪造 URL。状态以仓库
+  `release/STATE.md` 与 `release/handoff/r6.md` 为准（blocked：用户明确授权）。
+- **未测边界**：发布相关真实系统根安装、真实 systemd/nginx/Caddy/TLS、真实 S3/SFTP 后端与 200GB 带宽等
+  仍按 [`KNOWN-LIMITATIONS.md`](./KNOWN-LIMITATIONS.md) 所列保持未测，不因组装/发布状态改变。

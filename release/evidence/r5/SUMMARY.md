@@ -1,47 +1,52 @@
 # R5 验证与安装演练摘要（2026-12-15）
 
-- 单元：R5（fresh worker）；结论：**FAIL / 阻塞（未完成）**——全量门禁、安装/卸载、服务端冒烟、SHA256 正反例、发行包扫描均执行并留证，但安装路径 `crm-desktop` 启动/健康检查被**产品缺陷**阻塞（非环境原因）；按「失败即停、不改业务代码」停止，等待后续代码单元修复。
-- 新增：`scripts/release-verify.sh`（白名单内；`all|install|smoke|checksums|scan`，日志落 `release/evidence/r5/`，不写 `dist/r2` 与既有交付证据；未 commit/tag）。
-- 门禁：`bash release/scripts/full-gate.sh r5` → **exit 0**：cargo 316 passed/0 failed（57 个 test result）、Web 30（7 文件）、desktop 8、tsc/fmt/fmt_desktop 0 字节、static ok=true checked=14 failures=[]、verify selftest ok、verify report ok=true hard_failures=[] warnings=[]、workspace PASS（`full-gate-console.log` 等）。
+- 单元：R5 验证与安装演练。
+- 结论：**PASS（经用户授权 R5F 修复 platform 契约并重建 `dist/r2/` 后复测）**；独立 verifier PASS（见文末）。
+- 用户授权：2026-12-15 授权对 R5 阻塞缺陷实施修复单元（允许修改本次修复所需业务代码）；此前失败的停链快照为 `022edcf`（`REL.R5-blocked`）。
 
-## 阻塞缺陷（产品，非环境）
+## 修复前阻塞与 R5F 修复
 
-| 项 | 事实 |
-|---|---|
-| 发送端 | `desktop/src-tauri/src/lib.rs:1258` `HttpProfileApi::register_device` 发送 `{"platform":"desktop"}` |
-| 约束端 | `migrations/0001_init.sql:581` `platform TEXT NOT NULL CHECK (platform IN ('linux','web','windows','android'))`；`server/src/auth.rs::register_device` 原样落库 |
-| 实测 | 安装路径 `crm-desktop` 用 S9 无图形首登入口（临时 `crm-server` + `CRM_FIRST_LOGIN_{SERVER,LOGIN,PASSWORD,UNLOCK}` + `CRM_DISABLE_SECRET_SERVICE=1`）：`/auth/login` 200、`profiles/<ulid>/profile.json` 已生成（0600）并分配本地端口，但 `POST /sync/devices` 返回 **500** `CHECK constraint failed: platform IN ('linux','web','windows','android')`；本地 `/health` 永不启动，托盘/运行未测 |
-| 漏检原因 | S9.A4 `test_http_profile_api_contract` 仅用 mock axum 契约，未走真实迁移约束（见 `s9/evidence/a4/SUMMARY.md`） |
-| 证据 | `install.log`、`verify-console.log` |
-| 最小修复建议（交后续代码单元；本单元未改业务代码） | 统一 `device.platform` 枚举：desktop 改发 `linux`（无需迁移/旧库兼容），或 server 归一化 `desktop→linux` 并同步迁移/文档；修复后必须重建 `dist/r2/` 再复测 |
+- 阻塞缺陷（产品，非环境）：`desktop/src-tauri/src/lib.rs:1258` 首次登录注册设备发送 `platform:"desktop"`，与 `migrations/0001_init.sql:581` 的 `device.platform` CHECK（`linux|web|windows|android`）冲突；真实 `POST /sync/devices` 返回 500，profile 已生成但安装路径 `crm-desktop` 的本地 `/health` 不启动。S9.A4 使用 mock 契约测试，未命中真实迁移约束。证据：`022edcf` 快照与本目录 `pre-fix-install.log`。
+- R5F 修复（commit `bdf8106`，仅 `desktop/src-tauri/src/lib.rs`）：桌面端注册设备改发合法平台 `"linux"`（本发行仅 Arch Linux 桌面），同步更新 mock 返回平台与断言并加枚举一致注释；未改 server/migrations。目标测试 `cargo test --manifest-path desktop/src-tauri/Cargo.toml test_http_profile_api_contract -- --nocapture` exit 0（1 passed / 7 filtered），desktop 全测 8 passed / 0 failed，desktop fmt check exit 0。
+- 重建：修复提交后在干净工作树执行 `bash scripts/release.sh`，**exit 0**、耗时 246s、HEAD `bdf8106`、`worktree_clean=yes`；pacman 包 sha256 `e8694df9e6c0cc89d1c98a4db9978500fb32aeb32c6dcd46bd253fba0f51f95a`；源码归档 sha256 `ca715e548ee4829c04cbaa5ad4e4cd6f38b08d9762f0ff496b352630ebabcca8`；`SHA256SUMS` sha256 `34d1b2f015744158a68b52f40d3887195c786de5bb784d75fbde7dcb7ebc66c7`。
 
-## 命令、退出码与关键计数
+## 最终命令、退出码与关键计数
 
 | 命令 | 退出码 | 关键结果 |
 |---|---|---|
-| `bash scripts/release-verify.sh all` | **1**（预期：install 失败） | install=1、smoke=0、checksums=0、scan=0 |
-| `bash scripts/release-verify.sh install` | **1** | 隔离 root 真实 `pacman -U -dd --root` exit 0；`pacman -Q`=`crm-car-bin 0.1.0-1`；文件清单 10/10、内容哈希不一致 0、关键文件存在；桌面首登 500 致 `/health` 超时（上述缺陷）；真实 `pacman -R` exit 0；卸载后 `-Q`/`-Ql` exit 1（未找到）、安装文件残留 0、pacman local DB 条目 0、进程残留 0、临时 root/home/server 目录已删 |
-| 环境事实（如实记录） | — | `sudo -n true` exit 1（系统根 `/` 安装未执行）；本会话 bwrap+NoNewPrivs 下 `fakeroot chown 0:0` exit 1 EINVAL，改用 `unshare -Ur` + 临时 `pacman.conf`（`DownloadUser = root`；pacman 7 默认 `alpm`=970 在 userns 中 chown EINVAL）执行真实 pacman 事务 |
-| `bash scripts/release-verify.sh smoke` | **0** | 0600 key：`/health` 200、首启 `初始化：<admin_id>`、`POST /auth/login` 200（`must_change_pwd=true`）、`GET /auth/me` 200；0400 key 再启 `/health` 200、`初始化：exists`；`crm-backup --help` exit 2（无独立 help，输出用法 JSON）；`crm-backup tick --now 2026-12-15T00:05:00Z` exit 0 产出 daily 备份、`verify` exit 0；停止后端口释放、临时 DB/key/备份已删、进程残留 0 |
-| `bash scripts/release-verify.sh checksums` | **0** | 正例 `sha256sum -c` exit 0：25/25 OK（`SHA256SUMS` sha256=`0a306e16…b2b8`，自身不列入）；反例：复制到临时目录篡改 `web/dist/index.html` 1 字节 → exit 1，24 OK/1 FAILED；`dist/r2` 原文件哈希未变、临时副本已删 |
-| `bash scripts/release-verify.sh scan` | **0** | `dist/r2` 26 文件 / 源码归档 479 项 / 解包 pacman 13 文件（10 安装文件+3 元数据）：禁带名称（target/node_modules/临时库/日志/密钥/.env）0；私钥头 0；解包包密钥内容 0；源码归档仅命中既有测试/文档用 64-hex 常量 2 处（`docs/STATUS.md:411`、`scripts/s8_4_install_test.sh:73`，值 `000102…1e1f`）与 2 个源码/测试文件名（`secret_roundtrip.rs`、`secret_service_test.sh`），非真实密钥 |
+| `bash release/scripts/full-gate.sh r5` | **0** | cargo **316 passed / 0 failed**（57 个 test result）、Web **30**（7 文件）、desktop **8**、tsc/fmt/fmt_desktop 0 字节、static `ok=true checked=14 failures=[]`、verify selftest ok、verify report `ok=true hard_failures=[] warnings=[]`、workspace PASS（`post-fix-full-gate-console.log` 与各 `*.log`） |
+| `bash scripts/release-verify.sh all` | **0** | install=0、smoke=0、checksums=0、scan=0（`post-fix-verify-console.log`） |
+| `bash scripts/release-verify.sh install` | 0 | 隔离 root 真实 `pacman -U -dd --root` exit 0；包/安装文件清单 10/10、内容哈希不一致 0；安装路径 `crm-desktop` 无图形首登成功（profile 0600、本地端口分配）→ **`/health` 200**；托盘 StatusNotifierItem 已注册且菜单可读；真实 `pacman -R` exit 0，卸载后 `-Q`/`-Ql` exit 1、安装文件残留 0、pacman local DB 条目 0、进程 0、临时目录已清 |
+| `bash scripts/release-verify.sh smoke` | 0 | 0600 key：`/health` 200、首启管理员初始化、`POST /auth/login` 200、`GET /auth/me` 200；0400 key 再启 `/health` 200；`crm-backup --help` exit 2（实现无独立 help，输出用法 JSON，如实记录）；`crm-backup tick --now 2026-12-15T00:05:00Z` exit 0、`verify` exit 0；端口/进程/临时 DB、密钥、备份清理 0 残留 |
+| `bash scripts/release-verify.sh checksums` | 0 | 正例 `sha256sum -c` exit 0、25/25 OK；复制到临时目录篡改 `web/dist/index.html` 1 字节 → exit 1、24 OK / 1 FAILED；`dist/r2` 原文件哈希未变、临时副本已删 |
+| `bash scripts/release-verify.sh scan` | 0 | `dist/r2` 26 文件、源码归档 501 项、解包 pacman 13 文件；禁带名称（target/node_modules/临时库/日志/密钥/.env）0；私钥头 0；解包包密钥内容 0；源码归档仅命中既有测试/文档用 64-hex 常量 2 处（`docs/STATUS.md:411`、`scripts/s8_4_install_test.sh:73`，非真实密钥）与 2 个源码/测试文件名 |
+| `bash scripts/release.sh`（干净树） | 0 | 246s、HEAD `bdf8106`、clean=yes；重建校验结论：包内 web-dist 与 `web/dist` 一致、25 文件 `SHA256SUMS` 自校验通过 |
 | `bash scripts/release/check-versions.sh` | 0 | 四处 `0.1.0` 一致 |
-| `python3 scripts/release/check-release-docs.py` | 0 | PASS：files=11 path_refs=1314 links=153 skipped=0 crm_dr 15 命令/21 flag placeholders=0 promises=0 absolute_paths=0 |
+| `python3 scripts/release/check-release-docs.py` | 0 | PASS（files=11 path_refs=1314 links=153 skipped=0 crm_dr 15 命令/21 flag） |
 | `bash release/scripts/workspace-selfcheck.sh` | 0 | PASS |
+
+## 环境事实（如实记录，不是产品失败）
+
+- 系统根 `/` 安装未执行：`sudo -n true` exit 1（需密码）；以隔离可写 root 的真实 pacman 事务替代。
+- 当前 bwrap+NoNewPrivs 环境下 `fakeroot chown 0:0` 探针 exit 1（EINVAL）；脚本自动改用 `unshare -Ur`（用户命名空间 root）+ 临时 `pacman.conf`（`DownloadUser = root`）执行真实 `pacman -U -dd --root`/`-Q`/`-R`，脚本优先探测 fakeroot。
+- 空 HOME 首次启动会进入 S9 FirstLogin 图形对话框（阻塞），使用 `CRM_FIRST_LOGIN_SERVER/LOGIN/PASSWORD/UNLOCK` + `CRM_DISABLE_SECRET_SERVICE=1` 无图形入口复测，首登成功后由 profile 分配本地端口。
+- `crm-backup` 无 `--help` 子命令，未知参数会输出用法 JSON 并 exit 2；最小 tick/verify 已实测通过。
+- 托盘检查仅在 `org.kde.StatusNotifierWatcher` 可达时执行；本次 watcher 可达且托盘成功注册。
 
 ## 证据与边界
 
-- 证据：本目录 `SUMMARY.md`、`verify-console.log`、`install.log`、`smoke.log`、`checksums.log`、`scan.log`、`full-gate-console.log`、`cargo_test.log`、`web_test.log`、`web_tsc.log`、`fmt.log`、`fmt_desktop.log`、`desktop_test.log`、`static.log`、`verify_selftest.log`、`verify_report.log`、`workspace*.log`、`check-versions.log`、`check-release-docs.log`（`*.log` 被 git 忽略）。
-- 未测/未完成：安装路径 `crm-desktop` 本地 `/health` 200 与托盘（被上述产品缺陷阻塞，非环境失败）；真实系统根安装；真实 systemd/nginx/Caddy/TLS（沿用 R3/R4 边界）。
-- 残留风险：该缺陷阻断桌面「首次登录→本地库→/health」主流程，R6 在修复/重建/复测前不得组装发布 `v0.1.0`；`crm-dr` usage 文本 `[ARCHIVE]` 与实现 `--archive` 不一致（R4 已记录，代码侧待修）。
-- 未 commit/未打 tag；未改业务代码、`requirements/`、`specs/`、`s9/`、`release/queue/**`、`release/prompts/**`；queue/CHAIN 由主会话处理停链。
-- 下次第一条命令（后续代码单元修复并重建 `dist/r2/` 后）：`bash scripts/release-verify.sh all && bash release/scripts/workspace-selfcheck.sh && bash release/scripts/full-gate.sh r5`
+- 证据：本目录 `SUMMARY.md`、`post-fix-verify-console.log`、`post-fix-full-gate-console.log`、`install.log`、`smoke.log`、`checksums.log`、`scan.log`、`rebuild-release.log`、`cargo_test.log`、`web_test.log`、`web_tsc.log`、`fmt.log`、`fmt_desktop.log`、`desktop_test.log`、`static.log`、`verify_selftest.log`、`verify_report.log`、`workspace*.log`、`check-versions.log`、`check-release-docs.log`；修复前日志 `pre-fix-install.log`、`pre-fix-verify-console.log`。`*.log` 被 git 忽略，摘要提交。
+- 收口：R5 通过后提交 `REL.R5`、打 tag `rel.r5`，恢复 `queue/CHAIN` 并调度 R6；未改 `requirements/`、`specs/`、`s9/`、`s9*` tag（`s9` 仍为 `4f8531e`）、`dist/r2` 既有交付证据；无密钥/临时库落盘。
+- 仍未测/边界：真实系统根安装；真实 systemd/nginx/Caddy/TLS；`crm-dr` 真实后端；桌面真实业务 UI 的全量手工流程（本次验证到首登、本地服务、健康检查与托盘菜单）。
 
-## 独立 verifier 与主会话复核（2026-12-15）
+## 下次第一条命令（R6 入口）
 
-- 主会话独立复跑 `bash release/scripts/full-gate.sh r5`：**exit 0**（cargo 316 passed/0 failed、Web 30、desktop 8、tsc/fmt/fmt_desktop 0 字节、static checked=14 failures=[]、verify selftest/report 通过、workspace PASS；`lead-full-gate-console.log` 与各 `*.log`）。
-- 主会话独立复跑 `bash scripts/release-verify.sh all`：**exit 1**（仅 install 因 platform 缺陷失败；smoke/checksums/scan 各自 exit 0；`lead-verify-console.log`）。
-- 独立 fresh verifier（只读）独立复现：`POST /sync/devices` 传 `platform:"desktop"` 返回 500，传 `platform:"linux"` 返回 200；源码链为 `desktop/src-tauri/src/lib.rs:1258` → `server/src/http.rs:1478-1489` → `server/src/auth.rs:455-456` → `migrations/0001_init.sql:581` 的 CHECK 枚举冲突；desktop mock 测试还断言 `"desktop"`（`lib.rs:1936`），因此 full-gate 绿仍漏检。verifier 结论：**FAIL / 阻塞，不可验收**。
-- verifier findings：① [严重] platform 契约产品缺陷阻断安装路径首登与本地 `/health`，须后续代码单元修复、改测试、重建 `dist/r2/`、复测，R6 前不得发布；② [建议] worker 原始 `full-gate-console.log`/`verify-console.log` 被主会话复跑覆盖，建议后续按 run-id 分目录保留日志（本次 `lead-*.log` 保留）；③ [建议] 脚本/摘要未提交（按用户「仅 PASS 提交/tag」未 commit，停链快照保留在工作区）；④ [建议] `crm-backup --help` exit 2 已如实记录，可随修复单元处理。
-- 边界复核：业务代码、`requirements/`、`specs/`、`s9/`、`s9*` tag（`s9` 仍为 `4f8531e`）、`dist/r2`、既有 `deliverables/evidence/` 均未改；无密钥/临时库落盘，无 `crm-server`/`crm-desktop` 残留进程。
-- 停链：`release/queue/CHAIN` 已置 `enabled=0, next=R5`；未调度 R6；无 commit/tag。
+`bash release/scripts/workspace-selfcheck.sh && bash release/scripts/full-gate.sh r6`
+
+## 独立 verifier 复核（2026-12-15）
+
+- fresh verifier（只读）结论：**PASS，可收口（提交 `REL.R5`、tag `rel.r5`、恢复链并调度 R6）**。
+- 独立复跑：`bash release/scripts/full-gate.sh r5` exit 0（cargo 316/0、Web 30/7 文件、desktop 8、tsc/fmt/fmt_desktop 0 字节、static ok=true checked=14、verify ok=true checked=58 hard_failures=[] warnings=[]、workspace PASS）；`R5_EVIDENCE_DIR=/tmp/r5-verify-final bash scripts/release-verify.sh all` exit 0（install/smoke/checksums/scan 全通过；真实 pacman `-U`/`-R`、安装路径首登与 `/health` 200、托盘、清理；SHA256 25/25 与篡改反例；扫描禁带/密钥 0）。
+- 独立核对产物：`BUILD-INFO` head_commit=`bdf8106`、worktree_clean=yes；源码归档解包与 `git archive HEAD` diff 一致；26/26 文件 mtime 晚于 HEAD；`SHA256SUMS` 25 项 OK；包内 web-dist 与 `dist/r2/web/dist` 哈希一致；安装包内桌面端实际发送平台 `linux`。
+- 边界：`022edcf..HEAD` 仅 `desktop/src-tauri/src/lib.rs`；当前 diff 仅 `STATE`/`SUMMARY`/`handoff`；`rel.r4..HEAD` 对 `requirements/`、`specs/`、`s9/`、`deliverables/` 改动 0；`s9*` 14 个 tag 未动（`s9`=`4f8531e`）；无密钥/临时库/残留进程。
+- verifier findings（非阻塞，[建议]）：① desktop 契约测试仍是 axum mock（`lib.rs:1746` 起），未直接触达真实迁移 CHECK，建议后续补 server 迁移集成反例（本次安装路径真实 DB 已覆盖）；② SUMMARY 的 verifier 引用已由本节补齐。

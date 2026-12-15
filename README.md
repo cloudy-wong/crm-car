@@ -9,7 +9,7 @@
 <div align="center">
   <a href="https://github.com/cloudy-wong/crm-car/blob/master/LICENSE"><img src="https://img.shields.io/github/license/cloudy-wong/crm-car?style=for-the-badge&color=blue" alt="MIT License"></a>
   <a href="https://github.com/cloudy-wong/crm-car/stargazers"><img src="https://img.shields.io/github/stars/cloudy-wong/crm-car?style=for-the-badge&color=blue" alt="GitHub stars"></a>
-  <img src="https://img.shields.io/badge/status-S9%20delivered-brightgreen?style=for-the-badge" alt="Status: S9 delivered">
+  <img src="https://img.shields.io/badge/status-v0.1.0%20released-brightgreen?style=for-the-badge" alt="Status: v0.1.0 released">
   <img src="https://img.shields.io/badge/tests-316%20%2B%2030%20%2B%208%20passed-brightgreen?style=for-the-badge" alt="Tests passed">
   <br/>
   <img src="https://img.shields.io/badge/platform-Arch%20Linux-1793D1?style=for-the-badge&logo=archlinux&logoColor=white" alt="Platform: Arch Linux">
@@ -30,7 +30,7 @@ CRM-Car is a self-hosted, local-first CRM built for **5–30 person B2B sales te
 Manage **accounts, contacts, opportunities, contracts and line items, products, activities, tasks and tags**; enforce **16 business rules** across **5 state machines**; extend the data model with **12 custom field types** and saved views; import/export CSV and XLSX; run **12 sales metrics and 10 charts**; and collaborate with role/scope permissions, field-level masking, append-only audit and conflict-resolving sync. Desktop data lives in an encrypted local database and remains available offline.
 
 > [!IMPORTANT]
-> This is a **verified delivery**, not a prototype. Scope, acceptance matrix, evidence and known gaps are recorded in the [acceptance report](./deliverables/施工与验收报告.md) (Chinese), the [status file](./docs/STATUS.md) and the [S9 state](./s9/STATE.md). Current status: **S9 delivered** (tag `s9`), full gate passing, R-001…R-018 acceptance matrix complete.
+> This is a **verified delivery**, not a prototype. Scope, acceptance matrix, evidence and known gaps are recorded in the [acceptance report](./deliverables/施工与验收报告.md) (Chinese), the [status file](./docs/STATUS.md) and the [S9 state](./s9/STATE.md). Current status: **v0.1.0 released** (tag [`v0.1.0`](https://github.com/cloudy-wong/crm-car/tree/v0.1.0); S9 delivered at tag `s9`), full gate passing, R-001…R-018 acceptance matrix complete.
 
 <p align="center">
   <img src="./deliverables/evidence/png/chart-export.png" alt="Chart export example" width="640">
@@ -140,9 +140,11 @@ release notes, known limitations, third-party notices, SBOM), the reproducible b
 artifacts in the git-ignored `dist/r2/`, deployment units/reverse-proxy examples, install/upgrade/rollback/deploy
 documents, isolated-root install/uninstall/smoke verification (R5), and the assembled release package in the
 git-ignored `dist/crm-car-v0.1.0/` with `MANIFEST.md`/`SHA256SUMS` self-checks and a local annotated tag
-`v0.1.0` (R6). Remote publishing (`git push` / GitHub Release) has not been executed because no explicit push
-authorization was given; it is recorded as blocked in `release/STATE.md`. Untested boundaries remain as listed
-in the known limitations.
+`v0.1.0` (R6). The `master` branch and release tags (`rel.r0`…`rel.r5`, `v0.1.0`) were pushed to GitHub on
+2026-12-15; the annotated tag [`v0.1.0`](https://github.com/cloudy-wong/crm-car/tree/v0.1.0) identifies the
+release source. The git-ignored release package is not committed or uploaded; reproduce it with
+`bash scripts/release.sh` followed by `bash scripts/release/assemble-release.sh`. GitHub Release assets were
+not uploaded. Untested boundaries remain as listed in the known limitations.
 
 | Release document | Contents |
 |---|---|

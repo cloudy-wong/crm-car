@@ -9,7 +9,7 @@
 <div align="center">
   <a href="https://github.com/cloudy-wong/crm-car/blob/master/LICENSE"><img src="https://img.shields.io/github/license/cloudy-wong/crm-car?style=for-the-badge&color=blue" alt="MIT License"></a>
   <a href="https://github.com/cloudy-wong/crm-car/stargazers"><img src="https://img.shields.io/github/stars/cloudy-wong/crm-car?style=for-the-badge&color=blue" alt="GitHub stars"></a>
-  <img src="https://img.shields.io/badge/status-S9%20delivered-brightgreen?style=for-the-badge" alt="状态：S9 已交付">
+  <img src="https://img.shields.io/badge/status-v0.1.0%20released-brightgreen?style=for-the-badge" alt="状态：v0.1.0 已发布">
   <img src="https://img.shields.io/badge/tests-316%20%2B%2030%20%2B%208%20passed-brightgreen?style=for-the-badge" alt="测试通过">
   <br/>
   <img src="https://img.shields.io/badge/platform-Arch%20Linux-1793D1?style=for-the-badge&logo=archlinux&logoColor=white" alt="平台：Arch Linux">
@@ -30,7 +30,7 @@ CRM-Car 是一套**自托管、本地优先**的 B2B 客户关系管理系统，
 你可以用它管理**客户、联系人、商机、合同与明细行、产品、活动、任务和标签**；在 **5 套状态机**上执行 **16 条业务规则**；用 **12 种自定义字段类型**和保存视图扩展数据模型；导入/导出 CSV 与 XLSX；查看 **12 个销售指标和 10 张图表**；并通过角色/数据范围权限、字段级掩码、只追加审计和可裁决冲突的同步进行多人协作。桌面端数据保存在本地加密数据库中，可离线访问。
 
 > [!IMPORTANT]
-> 这是一个**已验收的交付物**，不是演示原型。范围、验收矩阵、证据与已知缺口记录在[施工与验收报告](./deliverables/施工与验收报告.md)、[STATUS](./docs/STATUS.md) 和 [S9 状态](./s9/STATE.md) 中。当前状态：**S9 已交付**（tag `s9`），全量门禁通过，R-001…R-018 验收矩阵完整。
+> 这是一个**已验收的交付物**，不是演示原型。范围、验收矩阵、证据与已知缺口记录在[施工与验收报告](./deliverables/施工与验收报告.md)、[STATUS](./docs/STATUS.md) 和 [S9 状态](./s9/STATE.md) 中。当前状态：**v0.1.0 已发布**（tag [`v0.1.0`](https://github.com/cloudy-wong/crm-car/tree/v0.1.0)；S9 已于 tag `s9` 交付），全量门禁通过，R-001…R-018 验收矩阵完整。
 
 <p align="center">
   <img src="./deliverables/evidence/png/chart-export.png" alt="图表导出示例" width="640">
@@ -138,9 +138,11 @@ s9/            S9 计划、设计、证据与状态
 当前版本：**0.1.0**。发行单元 R1–R6 已完成：发行元数据（版本一致性断言、变更日志、发行说明、已知限制、
 第三方声明与 SBOM）、可复现构建脚本与暂存产物（git 忽略的 `dist/r2/`）、部署单元/反向代理示例、
 安装/升级/回滚/部署文档、隔离 root 安装/卸载/冒烟验证（R5），以及最终发行包（git 忽略的
-`dist/crm-car-v0.1.0/`，含 `MANIFEST.md`/`SHA256SUMS` 自校验，R6）与本地 annotated tag `v0.1.0`。
-远端发布（`git push` / GitHub Release）因未获用户明确推送授权而未执行，已如实记为 blocked（见
-`release/STATE.md`）；未测边界仍以已知限制文件为准。
+`dist/crm-car-v0.1.0/`，含 `MANIFEST.md`/`SHA256SUMS` 自校验，R6）与 annotated tag
+[`v0.1.0`](https://github.com/cloudy-wong/crm-car/tree/v0.1.0)。`master` 分支与发行标签
+（`rel.r0`…`rel.r5`、`v0.1.0`）已于 2026-12-15 推送到 GitHub；发行包本身不入库、未上传，可用
+`bash scripts/release.sh` 与 `bash scripts/release/assemble-release.sh` 重新构建。GitHub Release
+附件未上传；未测边界仍以已知限制文件为准。
 
 | 发行文档 | 内容 |
 |---|---|

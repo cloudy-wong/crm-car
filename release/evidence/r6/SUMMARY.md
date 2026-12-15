@@ -1,7 +1,7 @@
 # R6 组装与发布摘要（2026-12-15）
 
-- 单元：R6 组装与发布（fresh worker；未改业务代码/`requirements/`/`specs/`/`s9/`/既有 `s9*` tag/`deliverables/evidence/` 既有证据；未 commit/tag，收口提交 `REL.R6` 与 annotated tag `v0.1.0` 由主会话执行）。
-- 结论：**完成（worker 阶段 A+B）**。prep 提交 `81aadb9` 后在干净树重建 `dist/r2/` 并组装最终发行包 `dist/crm-car-v0.1.0/`；自校验、篡改反例、扫描与 `full-gate.sh r6` 全部通过。发布动作 **blocked**（缺失条件：用户明确 push/GitHub Release 授权）。
+- 单元：R6 组装与发布（fresh worker；未改业务代码/`requirements/`/`specs/`/`s9/`/既有 `s9*` tag/`deliverables/evidence/` 既有证据；收口提交 `REL.R6` 与 annotated tag `v0.1.0` 已由主会话执行）。
+- 结论：**完成（worker 阶段 A+B）**。prep 提交 `81aadb9` 后在干净树重建 `dist/r2/` 并组装最终发行包 `dist/crm-car-v0.1.0/`；自校验、篡改反例、扫描与 `full-gate.sh r6` 全部通过。发布动作已执行（2026-12-15 用户授权后推送 `master` 与发行标签；GitHub Release/资产未创建）。
 - 基线：HEAD `81aadb9279f16466aa120558d521c01b2478ff1b`（`REL.R6-prep`；prep 内容含组装脚本与最终发行文档）；工作树在构建/组装时干净；`dist/r2/BUILD-INFO` `head_commit=81aadb9279f16466aa120558d521c01b2478ff1b`、`worktree_clean=yes`、`build_start_utc=2026-12-15T05:07:56Z`、`build_end_utc=2026-12-15T05:13:05Z`、`head_tags=none`。
 
 ## 阶段 A（prep，已提交于 `81aadb9`）
@@ -48,27 +48,36 @@
 - 阶段 B 构建/组装时 `git status --short` 为空（`81aadb9` 干净树）；之后仅更新收口文件：`release/STATE.md`、`release/ROADMAP.md`、`release/TASKS.md`（R6 勾选）、`release/queue/CHAIN`（`enabled=0, next=R6, max_units=6`，停链）、`release/evidence/r6/SUMMARY.md`、`release/handoff/r6.md`；未改 `docs/release/**`、`README*.md`、`CHANGELOG.md`、`scripts/**`、业务代码、`requirements/`、`specs/`、`s9/`、既有 tag，未覆盖 `deliverables/evidence/`。
 - 已收口：主会话提交 `REL.R6`、annotated tag `v0.1.0`（指向含发行文档的提交；不 force-update 既有 tag）；独立 verifier PASS（发布前最后一次，见「独立 verifier 复核」）。
 
-## 发布检查与阻塞
+## 发布检查与结果
 
 - `git remote -v`：`origin https://github.com/cloudy-wong/crm-car.git`（fetch/push 同址）。
 - `gh auth status`：已登录 GitHub 账号 `cloudy-wong`（keyring；token scopes 含 `repo`），即凭据可用。
-- **未执行 `git push`、未创建 GitHub Release/上传资产、未伪造 URL**：缺失条件为**用户明确推送授权**（用户/主会话指示：当前不推送、不创建 Release）。已在 `release/STATE.md` 与 `release/handoff/r6.md` 记为 blocked。
+- **已执行 `git push`**：2026-12-15 用户明确授权后，`git push --atomic origin master rel.r0 rel.r1 rel.r2 rel.r3 rel.r4 rel.r5 v0.1.0` exit 0；远端 `master`=`781d9fc`，`v0.1.0`（annotated tag）与 `rel.r0`…`rel.r5` 已确认；`release/evidence/r6/publish.log`。
+- **GitHub Release 未创建/未上传资产**：不在本次授权范围（用户授权为推送、GitHub 标签与 README 更新）；README/README.zh-CN/RELEASE-NOTES/CHANGELOG/STATE/handoff 已更新为已推送。
 
 ## 证据路径
 
 - 摘要：`release/evidence/r6/SUMMARY.md`；交接：`release/handoff/r6.md`。
-- 原始日志（`release/evidence/r6/`，`*.log` 被 git 忽略）：`rebuild-release.log`、`assemble-release.log`、`verify-package.log`、`tamper-counterexample.log`、`sha256sum-check.log`、`dry-run.log`、`full-gate-console.log`、`cargo_test.log`、`web_test.log`、`web_tsc.log`、`fmt.log`、`fmt_desktop.log`、`desktop_test.log`、`static.log`、`verify_selftest.log`、`verify_report.log`、`workspace.log`、`check-versions-preview.log`、`docs-clean-checkout-preview.log`、`assemble-preview.log`、`verify-preview.log`、`tamper-preview.log`、`assemble-negative-stale.log`、`assemble-negative-dirty.log`、`assemble-negative-unknown-arg.log`；既有主会话基线日志 `baseline-verify/` 未改。
+- 原始日志（`release/evidence/r6/`，`*.log` 被 git 忽略）：`rebuild-release.log`、`assemble-release.log`、`verify-package.log`、`tamper-counterexample.log`、`sha256sum-check.log`、`dry-run.log`、`full-gate-console.log`、`publish.log`、`cargo_test.log`、`web_test.log`、`web_tsc.log`、`fmt.log`、`fmt_desktop.log`、`desktop_test.log`、`static.log`、`verify_selftest.log`、`verify_report.log`、`workspace.log`、`check-versions-preview.log`、`docs-clean-checkout-preview.log`、`assemble-preview.log`、`verify-preview.log`、`tamper-preview.log`、`assemble-negative-stale.log`、`assemble-negative-dirty.log`、`assemble-negative-unknown-arg.log`；既有主会话基线日志 `baseline-verify/` 未改。
 - 本次改动：`scripts/release/assemble-release.sh`、`docs/release/{RELEASE-NOTES,README,INSTALL,UPGRADE,ROLLBACK,DEPLOY}.md`、`CHANGELOG.md`、`README.md`、`README.zh-CN.md`（以上 prep 提交 `81aadb9`）；`release/STATE.md`、`release/ROADMAP.md`、`release/TASKS.md`、`release/queue/CHAIN`、`release/evidence/r6/SUMMARY.md`、`release/handoff/r6.md`（收口更新，随 `REL.R6` 提交）。
 
 ## 未测 / 残余风险
 
 - `KNOWN-LIMITATIONS.md` 17 条未测项状态未改变：真实系统根 `/` 的 `pacman -U`（已在隔离 root 验证真实 pacman 事务）、真实 systemd 主机/`OnFailure`、真实 nginx/Caddy 语法与 TLS、真实 S3/MinIO/SFTP 后端与 200GB 带宽、真实桌面 GTK 交互与部分 S9 端到端路径、`crm-dr` 真实后端等仍未测。
-- 远端发布未执行（blocked：缺用户明确授权）；`v0.1.0` tag 与 `REL.R6` 提交已由主会话创建；独立 verifier PASS（见下节）。
+- 远端发布已执行（`master` + 发行标签已推送；GitHub Release/资产未创建）；`v0.1.0` tag 与 `REL.R6` 提交已由主会话创建；独立 verifier PASS（见下节）。
 - Tauri CLI 首次解析与 corepack prepare 依赖网络/缓存（缓存于 `target/`）；全新断网环境未测。跨路径二进制非逐字节可复现（沿用 R2 事实）。
 
 ## 独立 verifier 复核（2026-12-15）
 
-- fresh verifier（只读）结论：**PASS，可收口**（`REL.R6` 提交 + annotated tag `v0.1.0`；发布仍按预期 blocked）。
+- fresh verifier（只读）结论：**PASS，可收口**（`REL.R6` 提交 + annotated tag `v0.1.0`；发布已按 `push` 执行结果更新为已推送）。
 - 独立复跑：`bash scripts/release/assemble-release.sh --verify dist/crm-car-v0.1.0` exit 0（`ok=48 failed=0`；`manifest_rows=47 checksums_entries=48 files=49`；扫描命中 0；`package_web_dist_matches_package=yes`；源码 505 项、2 处既有 64-hex 常量白名单）；`sha256sum -c SHA256SUMS` exit 0（48/48 OK）；篡改反例 exit 1（原包 `SHA256SUMS` 哈希未变）；`bash release/scripts/full-gate.sh r6` exit 0（cargo 316/0、Web 30、desktop 8、static ok、verify selftest/report ok、workspace PASS）；`workspace-selfcheck.sh` exit 0；`check-release-docs.py` exit 0；`check-versions.sh` exit 0。
 - 独立核对：HEAD `81aadb9`；`rel.r5..HEAD` 未触及 `requirements/`、`specs/`、`s9/`、`deliverables/`；`s9` tag 仍为 `4f8531ef2315f7a352b6eefbc310e08a0d32cdf5`（`s9*` 14 个）；`v0.1.0` 此前不存在（release 前）；`git ls-files dist`=0；8 份 `docs/release/*.md` 与包内 docs 一致；`CHANGELOG.md`、`licenses/LICENSE` 与包内一致；`KNOWN-LIMITATIONS.md` 17 条未测状态未改；布局/扫描/失败清理逻辑真实；`queue/CHAIN`=`enabled=0`。
 - verifier findings：1 条 [一般]（收口文件/`REL.R6`/`v0.1.0` 待主会话创建——已收口）；3 条 [建议]（MANIFEST 补 `licenses/LICENSE` 来源说明；STATE 保留重建命令+期望哈希以便离线复核；`full-gate.sh r6` 会刷新被忽略日志，CI 需明确日志位置），均非阻塞。
+
+
+## 发布动作（2026-12-15 用户授权）
+
+- 授权：确认推送；在 GitHub 增加标签；更新 README。
+- 推送：`git push --atomic origin master rel.r0 rel.r1 rel.r2 rel.r3 rel.r4 rel.r5 v0.1.0` → exit 0（`release/evidence/r6/publish.log`）。
+- 远端核对：`git ls-remote origin master refs/tags/v0.1.0 refs/tags/rel.*`；`master`=`781d9fc`；`v0.1.0` annotated tag 指向 `781d9fc`；`rel.r0`…`rel.r5` 已上传。
+- 文档：README/README.zh-CN/RELEASE-NOTES/CHANGELOG/STATE/handoff 更新为已推送；GitHub Release 未创建。

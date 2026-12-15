@@ -74,7 +74,7 @@
 - [x] `MANIFEST` 与 `SHA256SUMS` 自校验通过；反例：篡改任一文件失败；无密钥/日志/开发库/`target`/`node_modules` 混入。
 - [x] 仓库干净（worker 阶段 B 干净树构建/组装完成；`dist/` 被忽略）；发行文档与脚本在 prep 提交 `81aadb9`；主会话已提交 `REL.R6`、创建本地 annotated tag `v0.1.0`（不 force-update 既有 tag）。
 - [x] 不覆盖既有交付证据：R6 只写 `dist/` 与 `release/evidence/r6/`；未覆盖 `deliverables/evidence/` 下 s8.4/s9 文件。
-- [x] 发布：`git push`/GitHub Release 未执行（仅在有凭据且用户授权时执行）；已在 `STATE.md`/`handoff/r6.md` 记 blocked（缺失条件：用户明确授权；origin 与 gh 凭据可用事实如实记录），未伪造 URL。
+- [x] 发布：2026-12-15 用户授权后已执行 `git push` 与发行标签推送（`master` + `rel.r0`…`rel.r5` + `v0.1.0`）；GitHub Release/资产未创建（不在本次授权范围）；已在 `STATE.md`/`handoff/r6.md` 记录，未伪造 URL。
 - [x] 最终一屏交付说明：版本、安装入口、校验方式、已知限制、发布状态；`STATE.md` 全部完成 + `handoff/r6.md`。
 - [x] 独立 verifier PASS（发布前最后一次，2026-12-15；只读复核 + 独立复跑 `--verify`、`sha256sum -c`、篡改反例、`full-gate.sh r6`）。
 - 证据：`evidence/r6/`。

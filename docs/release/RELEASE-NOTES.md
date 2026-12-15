@@ -28,7 +28,7 @@
 | 安装/升级/回滚文档 `INSTALL.md`/`UPGRADE.md`/`ROLLBACK.md` 与文档一致性校验脚本 | 已提供 | R4 |
 | 隔离安装/升级/回滚演练与发行验证证据 | 已完成：隔离 root 真实 `pacman -U`/运行/`pacman -R`、安装路径桌面首登与 `/health` 200、服务端冒烟、SHA256 正反例与发行包扫描（证据 `release/evidence/r5/SUMMARY.md`） | R5 |
 | 最终发行包组装（`dist/crm-car-v0.1.0/`，含 `MANIFEST.md`/`SHA256SUMS`/`BUILD-INFO`）、自校验、篡改反例与扫描 | 已完成（证据 `release/evidence/r6/SUMMARY.md`） | R6 |
-| 最终 `v0.1.0` tag 与远端发布动作 | 本地 annotated tag 由 R6 收口创建；`git push`/GitHub Release 未执行（缺少用户明确推送授权，如实记为 blocked；不伪造 URL） | R6 |
+| 最终 `v0.1.0` tag 与远端发布动作 | 本地 annotated tag 由 R6 收口创建；2026-12-15 已获用户授权推送 `master` 与发行标签（`rel.r0`…`rel.r5`、`v0.1.0`）；GitHub Release/资产未创建（不在本次授权范围） | R6 |
 
 R2 在干净树上完成构建并产出 `dist/r2/`（git 忽略，由 `scripts/release.sh` 重建）；R3 完成 `/health` 冒烟、
 管理员首启登录与同源 Web 语义模拟；R4 完成本文与 `INSTALL/UPGRADE/ROLLBACK/DEPLOY`、已知限制与文档一致性校验。
@@ -112,8 +112,10 @@ systemd/环境模板、同源反代示例、Web 构建与文档都已组装）�
 
 - **本地交付**：最终发行包 `dist/crm-car-v0.1.0/`、发行说明/清单/校验文件与本地 annotated tag `v0.1.0`
   可交付；仓库 `dist/` 被 git 忽略，不入库。
-- **远端发布**：**未执行** `git push`，也未创建 GitHub Release 或上传任何资产。缺失条件为用户明确推送授权；
-  远端 `origin` 与本机 GitHub 凭据存在，但本次未获授权、未推送、未伪造 URL。状态以仓库
-  `release/STATE.md` 与 `release/handoff/r6.md` 为准（blocked：用户明确授权）。
+- **远端发布**：2026-12-15 已获用户明确授权执行 `git push`；已推送 `master` 与发行标签
+  （`rel.r0`…`rel.r5`、`v0.1.0`）到 `origin`（<https://github.com/cloudy-wong/crm-car>）。推送时远端
+  `master` 为 `781d9fc`，annotated tag `v0.1.0` 指向同一提交。仓库 `dist/` 被 git 忽略，发行包未上传；
+  本次未创建 GitHub Release 或上传资产，未伪造 URL。状态以仓库 `release/STATE.md` 与
+  `release/handoff/r6.md` 为准。
 - **未测边界**：发布相关真实系统根安装、真实 systemd/nginx/Caddy/TLS、真实 S3/SFTP 后端与 200GB 带宽等
   仍按 [`KNOWN-LIMITATIONS.md`](./KNOWN-LIMITATIONS.md) 所列保持未测，不因组装/发布状态改变。

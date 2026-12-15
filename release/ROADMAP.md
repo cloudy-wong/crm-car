@@ -3,7 +3,7 @@
 > 一个单元 = 一个独立顶层会话（或一个编排会话内的一个 fresh worker + 独立 verifier）；默认串行。
 > 单元过大就拆（见 `SESSION-PROTOCOL.md`），不要把两个代码/构建单元硬塞进一个会话。
 > 依赖：R0 → R1 → R2 → R3 → R4 → R5 → R6。R3 的文档部分可在 R2 产出后并行起草（只读），但实现/合并串行。
-> 状态（2026-12-15）：R0–R6 全部完成；最终发行包 `dist/crm-car-v0.1.0/` 已由干净树（HEAD `81aadb9`）重建并组装，`--verify` 48/48 OK、篡改反例 exit 1、`full-gate.sh r6` PASS；独立 verifier PASS；已提交 `REL.R6`、创建 annotated tag `v0.1.0`；远端发布 blocked（缺失条件：用户明确推送/GitHub Release 授权），链已停（`queue/CHAIN enabled=0`）。
+> 状态（2026-12-15）：R0–R6 全部完成；最终发行包 `dist/crm-car-v0.1.0/` 已由干净树（HEAD `81aadb9`）重建并组装，`--verify` 48/48 OK、篡改反例 exit 1、`full-gate.sh r6` PASS；独立 verifier PASS；已提交 `REL.R6`、创建 annotated tag `v0.1.0`；2026-12-15 用户授权后已推送 `master` 与发行标签（`rel.r0`…`rel.r5`、`v0.1.0`）到 GitHub；GitHub Release/资产未创建；链已停（`queue/CHAIN enabled=0`）。
 
 ## 阶段总览
 

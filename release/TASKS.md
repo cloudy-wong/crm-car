@@ -70,11 +70,11 @@
 
 ## R6 组装与发布
 
-- [ ] 组装 `dist/crm-car-v<version>/`（布局见 `design/RELEASE-LAYOUT.md`）：pacman 包、server 二进制（含 `crm-dr`）、迁移、systemd 单元/环境模板、反代示例、web dist（可选）、源码归档、docs、licenses、SBOM、RELEASE-NOTES、README、`SHA256SUMS`、`MANIFEST.md`（逐文件用途/版本/构建信息）。
-- [ ] `MANIFEST` 与 `SHA256SUMS` 自校验通过；反例：篡改任一文件失败；无密钥/日志/开发库/`target`/`node_modules` 混入。
-- [ ] 仓库干净（`git status` 只显示预期提交；`dist/` 被忽略）；提交发行文档与脚本，`REL.R6: ...`；本地 annotated tag `v<version>` 指向含发行文档的提交；不 force-update 既有 tag。
-- [ ] 不覆盖既有交付证据：R6 只写 `dist/` 与 `release/evidence/r6/`；不得覆盖 `deliverables/evidence/` 下 s8.4/s9 文件。
-- [ ] 发布：`git push`/GitHub Release 仅在有凭据且用户授权时执行；否则 `STATE.md` 记 blocked + 缺失条件；不伪造 URL。
-- [ ] 最终一屏交付说明：版本、安装入口、校验方式、已知限制、发布状态；`STATE.md` 全部完成 + `handoff/r6.md`。
-- [ ] 独立 verifier PASS（发布前最后一次）。
+- [x] 组装 `dist/crm-car-v<version>/`（布局见 `design/RELEASE-LAYOUT.md`）：pacman 包、server 二进制（含 `crm-dr`）、迁移、systemd 单元/环境模板、反代示例、web dist（可选）、源码归档、docs、licenses、SBOM、RELEASE-NOTES、README、`SHA256SUMS`、`MANIFEST.md`（逐文件用途/版本/构建信息）。
+- [x] `MANIFEST` 与 `SHA256SUMS` 自校验通过；反例：篡改任一文件失败；无密钥/日志/开发库/`target`/`node_modules` 混入。
+- [x] 仓库干净（worker 阶段 B 干净树构建/组装完成；`dist/` 被忽略）；发行文档与脚本在 prep 提交 `81aadb9`；主会话已提交 `REL.R6`、创建本地 annotated tag `v0.1.0`（不 force-update 既有 tag）。
+- [x] 不覆盖既有交付证据：R6 只写 `dist/` 与 `release/evidence/r6/`；未覆盖 `deliverables/evidence/` 下 s8.4/s9 文件。
+- [x] 发布：`git push`/GitHub Release 未执行（仅在有凭据且用户授权时执行）；已在 `STATE.md`/`handoff/r6.md` 记 blocked（缺失条件：用户明确授权；origin 与 gh 凭据可用事实如实记录），未伪造 URL。
+- [x] 最终一屏交付说明：版本、安装入口、校验方式、已知限制、发布状态；`STATE.md` 全部完成 + `handoff/r6.md`。
+- [x] 独立 verifier PASS（发布前最后一次，2026-12-15；只读复核 + 独立复跑 `--verify`、`sha256sum -c`、篡改反例、`full-gate.sh r6`）。
 - 证据：`evidence/r6/`。

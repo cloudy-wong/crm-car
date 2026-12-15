@@ -11,7 +11,7 @@
 - 本次要做：`docs/release/INSTALL.md`（桌面/服务端/Web，命令可复制）、`UPGRADE.md`、`ROLLBACK.md`、`DEPLOY.md` 统稿、`RELEASE-NOTES.md` + `CHANGELOG.md` 0.1.0；`KNOWN-LIMITATIONS.md` 逐条保留报告 §10.2 的 17 条；第三方声明/SBOM/许可证与 README 索引；文档路径/变量/脚本与 R2/R3 产物一致性校验，反例引用不存在文件必须被检出。
 - 出口：安装/升级/回滚/部署文档与 R2/R3 产物一致；未测清单如实；`full-gate.sh r4` 通过；独立 verifier PASS；`evidence/r4/`；不改业务代码。
 - 下次第一条命令：`bash release/scripts/workspace-selfcheck.sh && bash release/scripts/full-gate.sh r4`
-- 会话链：**已开启（用户 2026-12-15 授权，R1–R6）**；`queue/CHAIN` = `enabled=1, next=R4, max_units=6`；R1/R2/R3 已于 2026-12-15 完成（`REL.R1` + `rel.r1`、`REL.R2` + `rel.r2`、`REL.R3` + `rel.r3`）；R4 待本会话在 R3 提交后按 `release/CHAIN.md` 调度；每个单元 PASS 后由该会话调度下一单元；R6 完成即停链；FAIL 则停链并写 STATE。
+- 会话链：**已开启（用户 2026-12-15 授权，R1–R6）**；`queue/CHAIN` = `enabled=1, next=R4, max_units=6`；R1/R2/R3 已于 2026-12-15 完成（`REL.R1` + `rel.r1`、`REL.R2` + `rel.r2`、`REL.R3` + `rel.r3`）；R4 由一次性 schedule `schedule-5f04cae9-9722-4650-88f1-6e499cea9b1d`（`target:new`，2026-12-15 08:11:00 +08:00，见 `queue/r4.lock`）启动新会话；每个单元 PASS 后由该会话调度下一单元；R6 完成即停链；FAIL 则停链并写 STATE。
 
 ## 单元状态
 
@@ -36,7 +36,7 @@
 
 ## 基线（R3 完成确认）
 
-- R3 收口提交为 `REL.R3`，tag `rel.r3`；随后由 `REL.chain` 记录 R4 调度；`rel.r0`/`rel.r1`/`rel.r2` 保留；tag `s9` → `4f8531e` 未动；R4 开工前 `git status --short` 应为空。
+- HEAD 为 `REL.chain` 提交（记录 R4 调度）；R3 收口提交为 `REL.R3`，tag `rel.r3`；`rel.r0`/`rel.r1`/`rel.r2` 保留；tag `s9` → `4f8531e` 未动；R4 开工前 `git status --short` 应为空。
 - 全量门禁（R3 完成，2026-12-15）：workspace 316 passed / Web 30 / desktop 8 / tsc、fmt 0 / static ok=true checked=14 / verify 硬错误 0 warnings=[] / workspace PASS；证据 `release/evidence/r3/SUMMARY.md`。
 - 版本四处为 `0.1.0`：根 `Cargo.toml`、`desktop/src-tauri/Cargo.toml`、`desktop/src-tauri/tauri.conf.json`、`web/package.json`；断言 `bash scripts/release/check-versions.sh`。
 - 构建入口：`bash scripts/release.sh`（默认要求干净工作树；`RELEASE_ALLOW_DIRTY=1` 仅受控覆盖并记 BUILD-INFO）；产物在 git 忽略的 `dist/r2/`：pacman 包、`server/x86_64/{crm-server,crm-backup,crm-dr}`（+`optional/{crm-seed,crm-perf}`）、web/dist、源码归档、`BUILD-INFO`/`MANIFEST.md`/`SHA256SUMS`。当前 `dist/r2/` 为提交后干净树构建（HEAD=`b57c6a1…`、tag=`rel.r2`、`worktree_clean=yes`、179s）：pacman `f0433d6a…`、crm-server `b4d866e5…`、crm-backup `6b46c436…`、crm-dr `107b2eda…`、源码 `7753b9f1…`（479 项含 `scripts/release.sh`）、`SHA256SUMS` `0a306e16…`；完整清单见 `evidence/r2/SUMMARY.md`。
@@ -62,6 +62,7 @@
 | 2026-12-15 | R1 版本与分发元数据 | 完成：worker + 独立 verifier PASS；full-gate r1 PASS（316/30/8）；`REL.R1` + `rel.r1`；证据 `evidence/r1/` | `bash release/scripts/workspace-selfcheck.sh && bash release/scripts/full-gate.sh r2` |
 | 2026-12-15 | R2 可复现构建与产物生产 | 完成：worker + 独立 verifier PASS；full-gate r2 PASS（316/30/8）；`REL.R2` + `rel.r2`；证据 `evidence/r2/` | `bash release/scripts/workspace-selfcheck.sh && bash release/scripts/full-gate.sh r3` |
 | 2026-12-15 | R3 部署件与运维文档 | 完成：worker + 独立 verifier PASS；full-gate r3 PASS（316/30/8）；`REL.R3` + `rel.r3`；证据 `evidence/r3/` | `bash release/scripts/workspace-selfcheck.sh && bash release/scripts/full-gate.sh r4` |
+| 2026-12-15 | 链控制（非单元） | R3 PASS 后调度 R4；`queue/CHAIN enabled=1, next=R4, max_units=6`；R4 调度 `schedule-5f04cae9-9722-4650-88f1-6e499cea9b1d`（见 `queue/r4.lock`） | 新会话按 `release/CHAIN.md` 读 STATE/CHAIN 开工，PASS 后调度下一单元 |
 | 2026-12-15 | 链控制（非单元） | R2 PASS 后调度 R3；`queue/CHAIN enabled=1, next=R3, max_units=6`；R3 调度 `schedule-a7cd1e9b-e1a4-465c-8ac5-b7d65b2d3513`（见 `queue/r3.lock`） | 新会话按 `release/CHAIN.md` 读 STATE/CHAIN 开工，PASS 后调度下一单元 |
 | 2026-12-15 | 链控制（非单元） | 用户授权开启 R1–R6；`queue/CHAIN enabled=1, next=R1, max_units=6`；R1 调度 `schedule-1d3b206b-384d-4d8d-8595-e42cf26c2a3a`（见 `queue/r1.lock`） | 新会话按 `release/CHAIN.md` 读 STATE/CHAIN 开工，PASS 后调度下一单元 |
 | 2026-12-15 | 链控制（非单元） | R1 PASS 后调度 R2；`queue/CHAIN enabled=1, next=R2, max_units=6`；R2 调度 `schedule-8116c58f-1f98-41f9-8790-c8e3d07ff5a4`（见 `queue/r2.lock`） | 新会话按 `release/CHAIN.md` 读 STATE/CHAIN 开工，PASS 后调度下一单元 |

@@ -1,17 +1,18 @@
 # 发行状态（唯一进度源）
 
 > 读法：先看「当前单元」，再看对应 `ROADMAP.md` 单元与 `TASKS.md` 验收；会话结束必须更新本文件。
-> 更新时间：2026-12-15（R4 完成、独立 verifier PASS）。
+> 更新时间：2026-12-15（R5 FAIL/阻塞：桌面首登 platform 契约产品缺陷；full-gate r5 PASS；独立 verifier FAIL；已停链）。
 
 ## 当前单元
 
-**R5 · 验证与安装演练**（待开始；由 R4 PASS 后调度）。
+**R5 · 验证与安装演练**（**FAIL / 阻塞**：安装路径 crm-desktop 首登 platform 契约产品缺陷；待后续代码单元修复后复测）。
 
 - 进入条件：先读本文件 → `EXECUTION-CONTRACT.md` → `ROADMAP.md` R5 → `TASKS.md` R5 → `prompts/units/r5.md`；确认 `queue/CHAIN.next=R5` 一致后开工，并先复跑上一单元门禁 `bash release/scripts/full-gate.sh r4`（确认基线绿）。
-- 本次要做：全量门禁；隔离根 pacman 安装/卸载/运行（复用/改编 `scripts/s8_4_install_test.sh`，安装 R2 产出的新包，输出到 `release/evidence/r5/`，既有交付证据只读）；服务端冒烟（临时 DB/密钥、`/health` 200、管理员初始化、`crm-backup` 最小 tick/`--help`）；`SHA256SUMS` 生成/校验与篡改反例；扫描发行包无 `target/`/`node_modules/`/密钥/临时库/日志；文档一致性脚本可作复验。
-- 出口：全量门禁 + 安装/校验/冒烟演练通过并有正反例证据；独立 verifier PASS；`evidence/r5/`；不改业务代码。
-- 下次第一条命令：`bash release/scripts/workspace-selfcheck.sh && bash release/scripts/full-gate.sh r5`
-- 会话链：**已开启（用户 2026-12-15 授权，R1–R6）**；`queue/CHAIN` = `enabled=1, next=R5, max_units=6`；R1/R2/R3/R4 已于 2026-12-15 完成（`REL.R1` + `rel.r1`、`REL.R2` + `rel.r2`、`REL.R3` + `rel.r3`、`REL.R4` + `rel.r4`）；R5 由一次性 schedule `schedule-c0f2a48d-29c7-463d-a56a-8dbd3664b0e2`（`target:new`，2026-12-15 09:18:50 +08:00，见 `queue/r5.lock`）启动新会话；每个单元 PASS 后由该会话调度下一单元；R6 完成即停链；FAIL 则停链并写 STATE。
+- 本次已做（2026-12-15，FAIL/阻塞）：新增 `scripts/release-verify.sh`（`install/smoke/checksums/scan/all`，日志落 `release/evidence/r5/`，不写 `dist/r2` 与既有交付证据）；`full-gate.sh r5` exit 0；隔离 root 真实 `pacman -U`/`-R` 与清点通过；服务端冒烟（0600/0400 密钥、`/health` 200、登录/me 200、`crm-backup` tick+verify）通过；`SHA256SUMS` 正例 25/25 与篡改反例 exit 1；发行包扫描通过；证据 `release/evidence/r5/SUMMARY.md`+日志、交接 `release/handoff/r5.md`。
+- 阻塞缺陷（产品，非环境）：`desktop/src-tauri/src/lib.rs:1258` 首登注册设备发送 `platform:"desktop"`，与 `migrations/0001_init.sql:581` 的 `CHECK (platform IN ('linux','web','windows','android'))` 冲突 → `POST /sync/devices` 返回 500，profile.json 已建但本地 `/health` 不启动；S9.A4 mock 契约测试未命中真实迁移。主会话已决策按失败即停处理、不改业务代码；实证 `release/evidence/r5/install.log`。
+- 出口（未达成）：先在后续代码单元修复 platform 契约（最小：desktop 改发 `linux`，或 server 归一化并同步迁移/文档），用 `bash scripts/release.sh` 重建 `dist/r2/`，再复测安装路径 crm-desktop 首登与 `/health` 200；R5 未通过前不得进入 R6。
+- 下次第一条命令（修复并重建 `dist/r2/` 后）：`bash scripts/release-verify.sh all && bash release/scripts/workspace-selfcheck.sh && bash release/scripts/full-gate.sh r5`
+- 会话链：**已停链（R5 FAIL/阻塞，2026-12-15）**；`queue/CHAIN` = `enabled=0, next=R5, max_units=6`；R1/R2/R3/R4 已于 2026-12-15 完成（`REL.R1` + `rel.r1`、`REL.R2` + `rel.r2`、`REL.R3` + `rel.r3`、`REL.R4` + `rel.r4`）；R5 由一次性 schedule `schedule-c0f2a48d-29c7-463d-a56a-8dbd3664b0e2`（`target:new`，2026-12-15 09:18:50 +08:00，见 `queue/r5.lock`）启动新会话，结果 FAIL/阻塞；主会话已停链、未调度 R6；R1–R4 的 PASS 调度记录保留。
 
 ## 单元状态
 
@@ -22,7 +23,7 @@
 | R2 | 可复现构建与产物生产 | **完成（verifier PASS）** | `evidence/r2/` | `rel.r2` |
 | R3 | 部署件与运维文档 | **完成（verifier PASS）** | `evidence/r3/` | `rel.r3` |
 | R4 | 发行文档与声明 | **完成（verifier PASS）** | `evidence/r4/` | `rel.r4` |
-| R5 | 验证与安装演练 | 待开始 | `evidence/r5/` | — |
+| R5 | 验证与安装演练 | **FAIL / 阻塞（产品缺陷：桌面首登 platform 契约）** | `evidence/r5/` | — |
 | R6 | 组装与发布 | 待开始 | `evidence/r6/` | `v0.1.0` |
 
 ## 已完成
@@ -48,7 +49,7 @@
 
 ## 阻塞 / 待用户决策
 
-- 无当前阻塞。
+- **R5 阻塞（2026-12-15，产品缺陷，待后续代码单元修复）**：`desktop/src-tauri/src/lib.rs:1258` 首登注册设备发送 `platform:"desktop"` 与 `migrations/0001_init.sql:581` 的 `CHECK (platform IN ('linux','web','windows','android'))` 冲突，`POST /sync/devices` 500，profile 已建但本地 `/health` 不启动；S9.A4 用 mock 契约测试未命中真实迁移。最小修复：desktop 改发 `linux`（或 server 归一化 `desktop→linux` 并同步迁移/文档）→ `bash scripts/release.sh` 重建 `dist/r2/` → `bash scripts/release-verify.sh all`；R6 在修复/复测前不得发布。证据 `release/evidence/r5/SUMMARY.md`、`install.log`。
 - R1 无新增阻塞：190 条依赖本地无许可元数据已如实标 `UNKNOWN（本地无 license 元数据）`，非阻塞；完整缓存环境可重跑生成器补齐。
 - R2 前置已解除：`tauri` CLI 通过固定版本 npx 解析、pnpm 经 corepack 固定；首次解析依赖网络，缓存落 `target/`（全新断网环境未测，非阻塞）。R2 产物仅含构建层，R3 部署件/R4 文档/R5 演练/R6 组装未做。
 - R3 无新增阻塞：本机无 nginx/caddy、无 `crm` 用户/root，反代真实语法/TLS 与真实 systemd 启动未测；已写入 `DEPLOY.md` §9 与 `evidence/r3/`。`crm-dr` 当前从 `dr.toml` 读取 S3/SFTP 凭据，与 `s9/design/dr.md` 的 LoadCredential 设计差异已在 DEPLOY §7 标注，留 R4/R5 如实记录。
@@ -66,6 +67,8 @@
 | 2026-12-15 | R2 可复现构建与产物生产 | 完成：worker + 独立 verifier PASS；full-gate r2 PASS（316/30/8）；`REL.R2` + `rel.r2`；证据 `evidence/r2/` | `bash release/scripts/workspace-selfcheck.sh && bash release/scripts/full-gate.sh r3` |
 | 2026-12-15 | R3 部署件与运维文档 | 完成：worker + 独立 verifier PASS；full-gate r3 PASS（316/30/8）；`REL.R3` + `rel.r3`；证据 `evidence/r3/` | `bash release/scripts/workspace-selfcheck.sh && bash release/scripts/full-gate.sh r4` |
 | 2026-12-15 | R4 发行文档与声明 | 完成：worker + 独立 verifier PASS；full-gate r4 PASS（316/30/8）；checker 正例/反例通过；`REL.R4` + `rel.r4`；证据 `evidence/r4/` | `bash release/scripts/workspace-selfcheck.sh && bash release/scripts/full-gate.sh r5` |
+| 2026-12-15 | R5 验证与安装演练 | **FAIL/阻塞**：full-gate r5 PASS（316/30/8）；冒烟/校验/扫描/隔离 root pacman 安装卸载与清理通过；桌面首登 `POST /sync/devices` 500（platform 契约产品缺陷）致本地 `/health` 未启动；独立 verifier FAIL/阻塞；证据 `evidence/r5/`、`handoff/r5.md`；未 commit/tag | 修复 platform 契约并重建 `dist/r2/` 后：`bash scripts/release-verify.sh all && bash release/scripts/workspace-selfcheck.sh && bash release/scripts/full-gate.sh r5` |
+| 2026-12-15 | 链控制（非单元） | R5 FAIL/阻塞后停链：`queue/CHAIN enabled=0, next=R5, max_units=6`；未调度 R6；已确认无待执行的发行链 schedule | 待用户决定是否插入 platform 契约修复单元；修复并重建 `dist/r2/` 后复跑 R5 |
 | 2026-12-15 | 链控制（非单元） | R4 PASS 后调度 R5；`queue/CHAIN enabled=1, next=R5, max_units=6`；R5 调度 `schedule-c0f2a48d-29c7-463d-a56a-8dbd3664b0e2`（见 `queue/r5.lock`） | 新会话按 `release/CHAIN.md` 读 STATE/CHAIN 开工，PASS 后调度下一单元 |
 | 2026-12-15 | 链控制（非单元） | R3 PASS 后调度 R4；`queue/CHAIN enabled=1, next=R4, max_units=6`；R4 调度 `schedule-5f04cae9-9722-4650-88f1-6e499cea9b1d`（见 `queue/r4.lock`） | 新会话按 `release/CHAIN.md` 读 STATE/CHAIN 开工，PASS 后调度下一单元 |
 | 2026-12-15 | 链控制（非单元） | R2 PASS 后调度 R3；`queue/CHAIN enabled=1, next=R3, max_units=6`；R3 调度 `schedule-a7cd1e9b-e1a4-465c-8ac5-b7d65b2d3513`（见 `queue/r3.lock`） | 新会话按 `release/CHAIN.md` 读 STATE/CHAIN 开工，PASS 后调度下一单元 |

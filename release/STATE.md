@@ -1,7 +1,7 @@
 # 发行状态（唯一进度源）
 
 > 读法：先看「当前单元」，再看对应 `ROADMAP.md` 单元与 `TASKS.md` 验收；会话结束必须更新本文件。
-> 更新时间：2026-12-15（R5 完成、独立 verifier PASS；R5F 修复与重建已验证）。
+> 更新时间：2026-12-15（R5 完成、独立 verifier PASS；R5F 修复与重建已验证；R6 已调度）。
 
 ## 当前单元
 
@@ -11,7 +11,7 @@
 - 本单元要做：在干净树重新构建并组装 `dist/crm-car-v0.1.0/`（pacman 包、server 二进制含 `crm-dr`、迁移、systemd/env、反代、web dist、源码归档、docs/licenses/SBOM、RELEASE-NOTES、README、MANIFEST、SHA256SUMS）；自校验与篡改反例；提交 `REL.R6`、annotated tag `v0.1.0`；发布动作仅在有凭据且获授权时执行，否则记 blocked。
 - 出口：发行包自校验通过、tag `v0.1.0` 指向含发行文档的提交、发布状态如实、独立 verifier PASS；证据 `release/evidence/r6/`、`release/handoff/r6.md`。
 - 下次第一条命令：`bash release/scripts/workspace-selfcheck.sh && bash release/scripts/full-gate.sh r6`
-- 会话链：**已开启（用户 2026-12-15 授权，R1–R6）**；`queue/CHAIN` = `enabled=1, next=R6, max_units=6`；R1/R2/R3/R4/R5 已于 2026-12-15 完成（`REL.R1` + `rel.r1`、`REL.R2` + `rel.r2`、`REL.R3` + `rel.r3`、`REL.R4` + `rel.r4`、`REL.R5` + `rel.r5`）；R6 待本会话在 R5 提交后按 `release/CHAIN.md` 调度；R6 完成即停链；FAIL 则停链并写 STATE。
+- 会话链：**已开启（用户 2026-12-15 授权，R1–R6）**；`queue/CHAIN` = `enabled=1, next=R6, max_units=6`；R1/R2/R3/R4/R5 已于 2026-12-15 完成（`REL.R1` + `rel.r1`、`REL.R2` + `rel.r2`、`REL.R3` + `rel.r3`、`REL.R4` + `rel.r4`、`REL.R5` + `rel.r5`）；R6 由一次性 schedule `schedule-aa1289d8-0a9d-4dca-9e32-ede29d79c0d1`（`target:new`，2026-12-15 12:32:55 +08:00，见 `queue/r6.lock`）启动；R6 完成即停链；FAIL 则停链并写 STATE。
 
 ## 单元状态
 
@@ -68,6 +68,7 @@
 | 2026-12-15 | R3 部署件与运维文档 | 完成：worker + 独立 verifier PASS；full-gate r3 PASS（316/30/8）；`REL.R3` + `rel.r3`；证据 `evidence/r3/` | `bash release/scripts/workspace-selfcheck.sh && bash release/scripts/full-gate.sh r4` |
 | 2026-12-15 | R4 发行文档与声明 | 完成：worker + 独立 verifier PASS；full-gate r4 PASS（316/30/8）；checker 正例/反例通过；`REL.R4` + `rel.r4`；证据 `evidence/r4/` | `bash release/scripts/workspace-selfcheck.sh && bash release/scripts/full-gate.sh r5` |
 | 2026-12-15 | R5 验证与安装演练 | 完成（含用户授权 R5F）：初测 FAIL/停链（`022edcf`）→ 修复 `bdf8106` → 干净树重建 246s → `release-verify.sh all` exit 0、`full-gate.sh r5` PASS（316/30/8）、安装路径桌面首登/`/health` 200；独立 verifier PASS；提交 `REL.R5`、tag `rel.r5`；证据 `evidence/r5/`、`handoff/r5.md` | 按 CHAIN 调度 R6；R6 入口：`bash release/scripts/workspace-selfcheck.sh && bash release/scripts/full-gate.sh r6` |
+| 2026-12-15 | 链控制（非单元） | R5 PASS 后恢复链并调度 R6；`queue/CHAIN enabled=1, next=R6, max_units=6`；R6 调度 `schedule-aa1289d8-0a9d-4dca-9e32-ede29d79c0d1`（见 `queue/r6.lock`） | 新会话按 `release/CHAIN.md` 读 STATE/CHAIN 开工，R6 完成即停链 |
 | 2026-12-15 | 链控制（非单元） | 用户 2026-12-15 授权 R5F 修复与停链快照提交；停链快照 `022edcf` 已提交；修复中 `queue/CHAIN` 保持 `enabled=0, next=R5, max_units=6`；未调度 R6 | 复测与独立 verifier PASS 后恢复链 |
 | 2026-12-15 | 链控制（非单元） | R4 PASS 后调度 R5；`queue/CHAIN enabled=1, next=R5, max_units=6`；R5 调度 `schedule-c0f2a48d-29c7-463d-a56a-8dbd3664b0e2`（见 `queue/r5.lock`） | 新会话按 `release/CHAIN.md` 读 STATE/CHAIN 开工，PASS 后调度下一单元 |
 | 2026-12-15 | 链控制（非单元） | R3 PASS 后调度 R4；`queue/CHAIN enabled=1, next=R4, max_units=6`；R4 调度 `schedule-5f04cae9-9722-4650-88f1-6e499cea9b1d`（见 `queue/r4.lock`） | 新会话按 `release/CHAIN.md` 读 STATE/CHAIN 开工，PASS 后调度下一单元 |

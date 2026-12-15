@@ -52,7 +52,7 @@
 
 - `git remote -v`：`origin https://github.com/cloudy-wong/crm-car.git`（fetch/push 同址）。
 - `gh auth status`：已登录 GitHub 账号 `cloudy-wong`（keyring；token scopes 含 `repo`），即凭据可用。
-- **已执行 `git push`**：2026-12-15 用户明确授权后，`git push --atomic origin master rel.r0 rel.r1 rel.r2 rel.r3 rel.r4 rel.r5 v0.1.0` exit 0；远端 `master`=`781d9fc`，`v0.1.0`（annotated tag）与 `rel.r0`…`rel.r5` 已确认；`release/evidence/r6/publish.log`。
+- **已执行 `git push`**：2026-12-15 用户明确授权后，`git push --atomic origin master rel.r0 rel.r1 rel.r2 rel.r3 rel.r4 rel.r5 v0.1.0` exit 0；首次 push 后远端 `master`=`781d9fc`；README 更新提交 `53550c7` 已推送；`v0.1.0`（annotated tag）指向 `781d9fc`，`rel.r0`…`rel.r5` 已确认；远端 `master` 以 `git ls-remote` 为准；`release/evidence/r6/publish.log`。
 - **GitHub Release 未创建/未上传资产**：不在本次授权范围（用户授权为推送、GitHub 标签与 README 更新）；README/README.zh-CN/RELEASE-NOTES/CHANGELOG/STATE/handoff 已更新为已推送。
 
 ## 证据路径
@@ -79,5 +79,5 @@
 
 - 授权：确认推送；在 GitHub 增加标签；更新 README。
 - 推送：`git push --atomic origin master rel.r0 rel.r1 rel.r2 rel.r3 rel.r4 rel.r5 v0.1.0` → exit 0（`release/evidence/r6/publish.log`）。
-- 远端核对：`git ls-remote origin master refs/tags/v0.1.0 refs/tags/rel.*`；`master`=`781d9fc`；`v0.1.0` annotated tag 指向 `781d9fc`；`rel.r0`…`rel.r5` 已上传。
+- 远端核对：`git ls-remote origin master refs/tags/v0.1.0 refs/tags/rel.*`；远端 `master` 以 `git ls-remote` 为准（README 发布状态更新提交 `53550c7` 已推送）；`v0.1.0` annotated tag 指向 `781d9fc`；`rel.r0`…`rel.r5` 已上传（`publish-verify.log`）。
 - 文档：README/README.zh-CN/RELEASE-NOTES/CHANGELOG/STATE/handoff 更新为已推送；GitHub Release 未创建。

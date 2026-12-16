@@ -1,3 +1,5 @@
+import { detectLocale, t } from "./i18n";
+
 export interface User {
   id: string;
   login: string;
@@ -50,6 +52,8 @@ export interface Opportunity {
   row_version: number;
   _masked?: string[];
   _hidden?: string[];
+  custom_values?: Record<string, unknown>;
+  [key: string]: unknown;
 }
 
 export interface SyncStatus {
@@ -123,6 +127,32 @@ export interface SavedView {
   sort: { field?: string; direction?: "asc" | "desc" };
   columns: string[];
   is_invalid: boolean;
+}
+
+export interface Contract {
+  id: string;
+  contract_no: string;
+  title: string;
+  account_id: string;
+  amount_cents?: number;
+  currency: string;
+  sign_date?: string;
+  status: string;
+  row_version: number;
+}
+
+export interface DuplicateCandidate {
+  account_id: string;
+  name: string;
+  owner_id: string;
+  hit_keys: string[];
+  score: number;
+}
+
+export interface IdentityUser {
+  id: string;
+  login: string;
+  display_name: string;
 }
 
 export interface AttachmentMeta {
@@ -363,13 +393,14 @@ export class ApiClient {
     }
   }
 
-  async listAccounts(): Promise<Account[]> {
-    const body = (await this.request("/accounts")) as { items: Account[] };
+  async listAccounts(limit?: number): Promise<Account[]> {
+    const query = limit ? `?limit=${encodeURIComponent(String(limit))}` : "";
+    const body = (await this.request(`/accounts${query}`)) as { items: Account[] };
     return body.items;
   }
 
-  async createAccount(input: Record<string, unknown>): Promise<{ status: string; account?: Account; candidates?: unknown[] }> {
-    return (await this.request("/accounts", { method: "POST", body: JSON.stringify(input) })) as { status: string; account?: Account; candidates?: unknown[] };
+  async createAccount(input: Record<string, unknown>): Promise<{ status: string; account?: Account; candidates?: DuplicateCandidate[] }> {
+    return (await this.request("/accounts", { method: "POST", body: JSON.stringify(input) })) as { status: string; account?: Account; candidates?: DuplicateCandidate[] };
   }
 
   async updateAccount(id: string, patch: Record<string, unknown>, expectedRowVersion?: number): Promise<Account> {
@@ -381,6 +412,35 @@ export class ApiClient {
 
   async listOpportunities(): Promise<Opportunity[]> {
     return ((await this.request("/opportunities")) as { items: Opportunity[] }).items;
+  }
+
+  async listContracts(): Promise<Contract[]> {
+    return ((await this.request("/contracts")) as { items: Contract[] }).items;
+  }
+
+  async transitionContract(id: string, to: string, terminateReason?: string): Promise<Contract> {
+    return (await this.request(`/contracts/${id}/transition`, {
+      method: "POST",
+      body: JSON.stringify({ to, terminate_reason: terminateReason }),
+    })) as Contract;
+  }
+
+  /** 身份下行投影（任何已登录用户可读）：用于把 owner_id 显示为姓名。 */
+  async listIdentityUsers(): Promise<IdentityUser[]> {
+    const page = (await this.request("/sync/identity?since=0")) as {
+      users?: Array<{ entity_id: string; fields?: { id?: string; login?: string; display_name?: string } }>;
+    };
+    const latest = new Map<string, IdentityUser>();
+    for (const item of page.users ?? []) {
+      const id = item.fields?.id ?? item.entity_id;
+      if (!id) continue;
+      latest.set(id, {
+        id,
+        login: String(item.fields?.login ?? ""),
+        display_name: String(item.fields?.display_name ?? item.fields?.login ?? ""),
+      });
+    }
+    return [...latest.values()];
   }
 
   async transitionOpportunity(id: string, to: string, reason?: string, winLossReason?: string): Promise<Opportunity> {
@@ -480,7 +540,7 @@ export class ApiClient {
     const headers = new Headers();
     if (this.accessToken) headers.set("Authorization", `Bearer ${this.accessToken}`);
     const res = await this.fetcher(`${this.baseUrl}/blob/${encodeURIComponent(id)}`, { headers });
-    if (!res.ok) throw new ApiError(res.status, "BLOB_FAILED", "附件下载失败");
+    if (!res.ok) throw new ApiError(res.status, "BLOB_FAILED", t(detectLocale(), "error.blobFailed"));
     return res.blob();
   }
 
@@ -496,7 +556,7 @@ export class ApiClient {
     const headers = new Headers();
     if (this.accessToken) headers.set("Authorization", `Bearer ${this.accessToken}`);
     const res = await this.fetcher(`${this.baseUrl}/import/${encodeURIComponent(batchId)}/errors.csv`, { headers });
-    if (!res.ok) throw new ApiError(res.status, "IMPORT_ERRORS_FAILED", "错误行下载失败");
+    if (!res.ok) throw new ApiError(res.status, "IMPORT_ERRORS_FAILED", t(detectLocale(), "error.importErrorsFailed"));
     return res.text();
   }
 
@@ -514,7 +574,7 @@ export class ApiClient {
     const headers = new Headers();
     if (this.accessToken) headers.set("Authorization", `Bearer ${this.accessToken}`);
     const res = await this.fetcher(`${this.baseUrl}/export/accounts.csv?view_id=${viewId}${includeAttachments ? "&include_attachments=1" : ""}${confirmed ? "&confirm=1" : ""}`, { headers });
-    if (!res.ok) throw new ApiError(res.status, "EXPORT_FAILED", "export failed");
+    if (!res.ok) throw new ApiError(res.status, "EXPORT_FAILED", t(detectLocale(), "error.exportFailed"));
     return new Blob([await res.arrayBuffer()], { type: "text/csv;charset=utf-8" });
   }
 
@@ -522,7 +582,7 @@ export class ApiClient {
     const headers = new Headers();
     if (this.accessToken) headers.set("Authorization", `Bearer ${this.accessToken}`);
     const res = await this.fetcher(`${this.baseUrl}/export/accounts.xlsx?view_id=${viewId}${includeAttachments ? "&include_attachments=1" : ""}${confirmed ? "&confirm=1" : ""}`, { headers });
-    if (!res.ok) throw new ApiError(res.status, "EXPORT_FAILED", "export failed");
+    if (!res.ok) throw new ApiError(res.status, "EXPORT_FAILED", t(detectLocale(), "error.exportFailed"));
     return new Blob([await res.arrayBuffer()], { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" });
   }
 

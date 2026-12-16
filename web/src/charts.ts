@@ -1,3 +1,4 @@
+import { detectLocale, t } from "./i18n";
 /** S8 图表渲染/导出纯函数：服务端算好 series，Web 只画图、导出与下钻。 */
 export const CHART_CODES = ["C-01", "C-02", "C-03", "C-04", "C-05", "C-06", "C-07", "C-08", "C-09", "C-10"] as const;
 export type ChartCode = (typeof CHART_CODES)[number];
@@ -50,7 +51,7 @@ function escapeXml(text: string): string {
 }
 
 function fmt(value: number): string {
-  if (Math.abs(value) >= 10000) return (value / 10000).toFixed(1) + "万";
+  if (Math.abs(value) >= 10000) return (value / 10000).toFixed(1) + t(detectLocale(), "chart.unitTenThousand");
   if (Number.isInteger(value)) return String(value);
   return value.toFixed(2);
 }
@@ -60,7 +61,7 @@ export function chartSvg(code: string, series: unknown, width = 360, height = 18
   const rows = chartRows(series);
   const pad = 28;
   if (rows.length === 0) {
-    return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${width} ${height}" role="img"><text x="${width / 2}" y="${height / 2}" text-anchor="middle" fill="#9ca3af" font-size="12">暂无数据</text></svg>`;
+    return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${width} ${height}" role="img"><text x="${width / 2}" y="${height / 2}" text-anchor="middle" fill="#9ca3af" font-size="12">${t(detectLocale(), "chart.noData")}</text></svg>`;
   }
   if (code === "C-02") {
     const values = rows.flatMap((r) => [Number(r.min ?? 0), Number(r.max ?? 0), Number(r.q1 ?? 0), Number(r.q3 ?? 0), Number(r.median ?? 0)]).filter((v) => Number.isFinite(v));
@@ -142,14 +143,14 @@ export async function exportSvgAsPng(svg: string, fileName: string): Promise<voi
     const image = new Image();
     await new Promise<void>((resolve, reject) => {
       image.onload = () => resolve();
-      image.onerror = () => reject(new Error("SVG 加载失败"));
+      image.onerror = () => reject(new Error(t(detectLocale(), "error.svgLoadFailed")));
       image.src = url;
     });
     const canvas = document.createElement("canvas");
     canvas.width = 720;
     canvas.height = 360;
     const ctx = canvas.getContext("2d");
-    if (!ctx) throw new Error("浏览器不支持 canvas");
+    if (!ctx) throw new Error(t(detectLocale(), "error.canvasUnsupported"));
     ctx.fillStyle = "#ffffff";
     ctx.fillRect(0, 0, canvas.width, canvas.height);
     ctx.drawImage(image, 0, 0, canvas.width, canvas.height);

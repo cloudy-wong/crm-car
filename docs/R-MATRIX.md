@@ -293,3 +293,17 @@
 | BR-13 自定义字段列/过滤 + BOM + 掩码 | `test_s7_export_custom_filter_and_column` | `server/tests/s7_extensions_api.rs` |
 | BR-10 加标签/改状态逐条结果 | `test_s7_batch_add_tag_and_change_status` | `core/tests/s7_extensions.rs` |
 | Web 服务端搜索/视图过滤/导入导出接线 | `test_s7_web_search_uses_server_endpoint`、`test_s7_web_view_scope_and_custom_filter`、`test_s7_web_import_and_export_endpoints` | `web/src/s7.test.ts` |
+
+## 8 2026-12-17 UI 质量修复增补（真实浏览器）
+
+> 本节为修复分支 `fix/ui-quality-remediation` 的增补记录，不改写上文历史条款；逐项命令、截图、AX/console/network 与产品库哈希见 `crm-car-ui-remediation/remediation-output/evidence/`。
+
+| 项 | 结论 | 本次实测证据 |
+|---|---|---|
+| F1–F11 | PASS | `scripts/run_ui_acceptance.sh`（真实 Chromium 159/CDP，1440×900、1024×768、390×844）退出码 0，15/15 自动断言通过；`FIX3/ui-acceptance-result.json` 与 14 张截图 |
+| R-001(1) | PASS | 真实 UI 以 admin 建 account/opportunity 自定义字段（number/enum/bool/date/url/text），表单按类型校验、创建后列表与视图列显示；`FIX2/r001-custom-fields.json` |
+| R-008(1) | PASS | viewer 真实账号：客户页导出按钮禁用，`GET /export/accounts.csv` 返回 403；`FIX2/r008-viewer.json` |
+| R-009(3) | PASS | 真实重复候选差异展示；override 空 reason 被拦截，填写后可创建；`FIX2/r009-duplicates.json` |
+| R-011(2) | PASS | 临时库 201 条全选，转后台作业并显示 201/201 进度、作业 ID 与 30 条失败清单；`FIX2/r011-batch.json` |
+| BR-07 | PASS | 真实 sync 冲突；Web 冲突页显示字段级 diff，逐字段选择后提交 `fields`，冲突解除、`row_version` 递增；`FIX2/br07-conflict.json` |
+| R-017(1) | PASS | 硬编码测试扩展至生产 `.ts`/`.tsx`（排除测试与 `i18n.ts`）；用户文案迁入资源；`pnpm --dir web test` 41 passed；`FIX1/web-test.log` |

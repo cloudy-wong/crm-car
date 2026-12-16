@@ -1,3 +1,4 @@
+import { detectLocale, t } from "./i18n";
 /** 下载/导出辅助：UI 组件不直接触碰 document 或 Tauri 全局（K2 静态检查）。
  *
  * 浏览器：保留 `<a download>` 行为。
@@ -46,7 +47,7 @@ async function blobToBytes(blob: Blob): Promise<Uint8Array> {
   return new Promise((resolve, reject) => {
     const reader = new FileReader();
     reader.onload = () => resolve(new Uint8Array(reader.result as ArrayBuffer));
-    reader.onerror = () => reject(reader.error ?? new Error("读取导出数据失败"));
+    reader.onerror = () => reject(reader.error ?? new Error(t(detectLocale(), "error.exportReadFailed")));
     reader.readAsArrayBuffer(blob);
   });
 }

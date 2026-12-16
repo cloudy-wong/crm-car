@@ -258,6 +258,7 @@ function SessionsDialog({
       <h3>{t(locale, "admin.sessions.title")}</h3>
       {items.length === 0 && <p>{t(locale, "admin.sessions.empty")}</p>}
       {items.length > 0 && (
+        <div className="table-scroll">
         <table className="admin-table">
           <thead>
             <tr>
@@ -286,6 +287,7 @@ function SessionsDialog({
             ))}
           </tbody>
         </table>
+        </div>
       )}
       <div className="admin-actions">
         <button data-testid="admin-revoke-all-sessions" onClick={() => void revokeAll()}>
@@ -334,6 +336,7 @@ function DevicesDialog({
       <h3>{t(locale, "admin.devices.title")}</h3>
       {items.length === 0 && <p>{t(locale, "admin.devices.empty")}</p>}
       {items.length > 0 && (
+        <div className="table-scroll">
         <table className="admin-table">
           <thead>
             <tr>
@@ -362,6 +365,7 @@ function DevicesDialog({
             ))}
           </tbody>
         </table>
+        </div>
       )}
     </div>
   );
@@ -375,6 +379,7 @@ function AuditDialog({ locale, user, items }: { locale: Locale; user: AdminUser;
       </h3>
       {items.length === 0 && <p>{t(locale, "admin.audit.empty")}</p>}
       {items.length > 0 && (
+        <div className="table-scroll">
         <table className="admin-table">
           <thead>
             <tr>
@@ -395,6 +400,7 @@ function AuditDialog({ locale, user, items }: { locale: Locale; user: AdminUser;
             ))}
           </tbody>
         </table>
+        </div>
       )}
     </div>
   );
@@ -790,6 +796,7 @@ export function AdminUsers({ api, locale }: { api: ApiClient; locale: Locale }) 
       {!loading && users.length === 0 && <p data-testid="admin-empty">{t(locale, "admin.empty")}</p>}
 
       {users.length > 0 && (
+        <div className="table-scroll">
         <table className="admin-table">
           <thead>
             <tr>
@@ -864,6 +871,7 @@ export function AdminUsers({ api, locale }: { api: ApiClient; locale: Locale }) 
             })}
           </tbody>
         </table>
+        </div>
       )}
 
       <div className="admin-pager">

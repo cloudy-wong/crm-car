@@ -5,12 +5,12 @@
 }
 * { box-sizing: border-box; }
 body { margin: 0; }
-.layout { display: grid; grid-template-columns: 240px 1fr; min-height: 100vh; }
+.layout { display: grid; grid-template-columns: 240px minmax(0, 1fr); min-height: 100vh; }
 .sidebar { background: #111827; color: #f9fafb; padding: 20px; display: flex; flex-direction: column; gap: 12px; }
 .sidebar h1 { font-size: 18px; margin: 0 0 12px; }
 .sidebar nav { display: flex; flex-direction: column; gap: 6px; }
 .sidebar nav button, .locale-switch button { background: transparent; border: 1px solid #374151; color: #e5e7eb; text-align: left; padding: 8px 10px; border-radius: 6px; cursor: pointer; }
-.sidebar nav button.active { background: #2563eb; border-color: #2563eb; }
+.sidebar nav button.active { background: #1d4ed8; border-color: #1d4ed8; color: #fff; }
 .locale-switch { display: flex; gap: 6px; }
 .logout { margin-top: auto; background: #374151; color: #fff; border: 0; padding: 8px; border-radius: 6px; cursor: pointer; }
 .content { padding: 20px 28px; }
@@ -24,7 +24,7 @@ tr:hover td { background: #f3f4f6; cursor: pointer; }
 input, select, textarea, button { font: inherit; padding: 6px 8px; border: 1px solid #d1d5db; border-radius: 6px; background: #fff; }
 button { cursor: pointer; }
 .duplicates, .view-editor, .conflict { margin: 12px 0; padding: 12px; background: #fff7ed; border: 1px solid #fdba74; border-radius: 8px; }
-.drawer { position: fixed; right: 0; top: 0; width: 420px; height: 100vh; background: #fff; border-left: 1px solid #e5e7eb; padding: 16px; overflow: auto; box-shadow: -8px 0 24px rgba(0,0,0,.08); }
+.drawer { position: fixed; right: 0; top: 0; width: min(420px, 100vw); height: 100vh; background: #fff; border-left: 1px solid #e5e7eb; padding: 16px; overflow: auto; box-shadow: -8px 0 24px rgba(0,0,0,.08); }
 .metrics { display: grid; grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); gap: 12px; }
 .metric { background: #fff; border-radius: 8px; padding: 12px; display: flex; flex-direction: column; gap: 4px; }
 .metric strong { font-size: 20px; }
@@ -43,7 +43,7 @@ pre { background: #f3f4f6; padding: 10px; border-radius: 6px; overflow: auto; fo
 
 /* S9.A2 user management */
 .admin-tabs { display: flex; gap: 6px; border-bottom: 1px solid #e5e7eb; margin-bottom: 12px; }
-.admin-tabs button { background: transparent; border: 0; border-bottom: 2px solid transparent; border-radius: 0; padding: 8px 12px; color: #6b7280; }
+.admin-tabs button { background: transparent; border: 0; border-bottom: 2px solid transparent; border-radius: 0; padding: 8px 12px; color: #4b5563; }
 .admin-tabs button.active { border-bottom-color: #2563eb; color: #1d4ed8; font-weight: 600; }
 .admin-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
 .admin-table { width: 100%; }
@@ -63,3 +63,35 @@ pre { background: #f3f4f6; padding: 10px; border-radius: 6px; overflow: auto; fo
 .admin-password code.admin-temp-password { display: block; font-size: 20px; letter-spacing: 1px; background: #f3f4f6; padding: 12px; border-radius: 8px; margin: 12px 0; user-select: all; }
 .admin-edit, .admin-password, .admin-delete, .admin-sessions, .admin-devices, .admin-audit { display: flex; flex-direction: column; gap: 8px; }
 .admin-edit label { display: flex; flex-direction: column; gap: 4px; font-size: 13px; }
+
+/* UI remediation: scrollable tables keep page width bounded on narrow viewports. */
+.table-scroll { width: 100%; max-width: 100%; overflow-x: auto; }
+.table-scroll table { min-width: 100%; }
+.error-box { background: #fef2f2; border: 1px solid #fca5a5; color: #991b1b; border-radius: 8px; padding: 8px 12px; margin: 12px 0; display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.error-box p { margin: 0; }
+.batch-result { margin: 12px 0; padding: 12px; background: #f8fafc; border: 1px solid #cbd5e1; border-radius: 8px; }
+.batch-result progress { width: 100%; max-width: 420px; }
+.candidate-list { margin: 6px 0; padding-left: 18px; }
+.field-error { color: #991b1b; margin: 0; }
+.custom-fields { border: 1px solid #e5e7eb; border-radius: 8px; padding: 8px 12px; margin: 12px 0; display: flex; flex-direction: column; gap: 8px; }
+.custom-fields legend { font-size: 13px; color: #4b5563; }
+.custom-field { display: flex; flex-direction: column; gap: 4px; font-size: 13px; }
+.detail-info { display: grid; grid-template-columns: max-content 1fr; gap: 4px 12px; background: #f9fafb; padding: 8px 12px; border-radius: 8px; font-size: 13px; }
+.detail-info dt { color: #4b5563; }
+.detail-info dd { margin: 0; }
+.conflict-diff { margin: 8px 0; }
+
+@media (max-width: 768px) {
+  .layout { grid-template-columns: minmax(0, 1fr); }
+  .sidebar { padding: 12px; }
+  .sidebar nav { flex-direction: row; flex-wrap: wrap; }
+  .sidebar nav button { flex: 1 1 auto; }
+  .content { padding: 12px; min-width: 0; }
+  .drawer { width: 100vw; max-width: 100vw; }
+  .charts { grid-template-columns: minmax(0, 1fr); }
+  .metrics { grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); }
+  .modal { padding: 12px; }
+  .dashboard-head { flex-wrap: wrap; }
+  .admin-head { flex-wrap: wrap; }
+  input, select, textarea { max-width: 100%; }
+}

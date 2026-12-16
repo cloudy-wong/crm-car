@@ -42,3 +42,12 @@
 - 验收与风险边界：`deliverables/施工与验收报告.md` §11、`docs/STATUS.md`。
 - 发行状态与范围：`docs/release/RELEASE-NOTES.md`、`docs/release/README.md`。
 - 依赖与许可证：`docs/release/THIRD-PARTY-NOTICES.md`、`docs/release/SBOM.json`。
+
+## 4. 2026-12-17 UI 质量修复增补
+
+> 与 §1 的 17 条历史状态并存；本轮修复不改写历史判断，只记录新增真实验收与仍未覆盖的边界。逐项证据见 `crm-car-ui-remediation/remediation-output/evidence/`。
+
+- **已补真实浏览器验证（不改 §1 状态）**：F1–F11 在真实 Chromium 159/CDP、1440×900/1024×768/390×844 下 15/15 自动断言通过；详见 §1 第 10 条相关的“用户管理 UI 真实浏览器”在本次覆盖到三视口渲染/390 布局，但用户管理的剪贴板、批量操作与全部交互仍未做真实浏览器全量覆盖，原条目的“未测（原因）”性质保留。
+- **契约内缺口**：R-001(1) 自定义字段真实 UI（account/opportunity）、R-008(1) viewer 导出禁用+API 403、R-009(3) 候选差异与 override reason、R-011(2) 201 条后台作业进度/失败清单、BR-07 逐字段冲突 UI，均在临时库真实数据下验证；证据与范围见修复工作区报告。
+- **仍未覆盖**：真实移动浏览器、Tauri 桌面端回归、en-US 全量翻译、无权限角色全矩阵、超大规模数据分页；不属于本轮修复范围，不因此改写为 PASS。
+- **数据边界**：本轮所有运行使用 `/tmp` 临时库并显式设置 `CRM_DB`/`CRM_KEY_HEX`/`CRM_BIND`，产品 `data/crm-server.db*` 的 sha256 前后一致；该文件不宣称恢复或清理产品库。

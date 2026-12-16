@@ -284,16 +284,26 @@ async fn me(State(state): State<ServerState>, headers: HeaderMap) -> ApiResult<J
 async fn list_accounts(
     State(state): State<ServerState>,
     headers: HeaderMap,
+    Query(q): Query<HashMap<String, String>>,
 ) -> ApiResult<Json<Value>> {
     let ctx = auth(&state, &headers)?;
     ctx.require_ready()?;
     let db = read(&state).await?;
-    let accounts = store::list_accounts(db.conn(), &ctx.actor, 200, 0)?;
+    // 列表页需要一次拿到足够多的行才能做“全选 201 条转后台作业”（R-011）；
+    // 默认仍为 200，但允许显式上限，避免无界查询。
+    let limit = q
+        .get("limit")
+        .and_then(|raw| raw.trim().parse::<i64>().ok())
+        .unwrap_or(200)
+        .clamp(1, 1000);
+    let accounts = store::list_accounts(db.conn(), &ctx.actor, limit, 0)?;
     let items: Vec<Value> = accounts
         .iter()
         .map(|a| masked_account(&db, &ctx.actor, a))
         .collect();
-    Ok(Json(json!({"items": items, "total": items.len()})))
+    Ok(Json(
+        json!({"items": items, "total": items.len(), "limit": limit}),
+    ))
 }
 
 /// BR-11：服务端关键词搜索（前缀+包含、权重排序、前 50、500ms 降级）。

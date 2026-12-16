@@ -1,4 +1,5 @@
 import type { Account } from "./api";
+import { t, type Locale } from "./i18n";
 
 export const CUSTOM_FIELD_TYPES = [
   "text",
@@ -120,13 +121,13 @@ export function renderCustomValue(def: CustomFieldDef, value: unknown): string {
   }
 }
 
-export function validateCustomFilters(fields: Array<{ key: string; indexed: boolean }>): void {
+export function validateCustomFilters(fields: Array<{ key: string; indexed: boolean }>, locale: Locale = "zh-CN"): void {
   if (fields.length > 3) {
-    throw new Error("请减少自定义字段条件：单次最多 3 个自定义字段过滤");
+    throw new Error(t(locale, "custom.filterTooMany"));
   }
   for (const field of fields) {
     if (!field.indexed) {
-      throw new Error(`自定义字段 ${field.key} 未建索引，不能作为过滤条件`);
+      throw new Error(t(locale, "custom.filterNotIndexed", { key: field.key }));
     }
   }
 }

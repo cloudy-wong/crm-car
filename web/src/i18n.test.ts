@@ -6,17 +6,23 @@ import { formatDate, formatMoney, resources, t } from "./i18n";
 const CJK = /[\u4e00-\u9fff]/;
 
 describe("R-017 i18n", () => {
-  it("test_r017_locale_resources: zh-CN / en-US 文案来自资源文件，TSX 无硬编码中文", () => {
+  it("test_r017_locale_resources: zh-CN / en-US 文案来自资源文件，生产 .ts/.tsx 无硬编码中文", () => {
     expect(t("zh-CN", "nav.accounts")).toBe("客户");
     expect(t("en-US", "nav.accounts")).toBe("Accounts");
     expect(Object.keys(resources["zh-CN"]).sort()).toEqual(Object.keys(resources["en-US"]).sort());
 
     const dir = join(process.cwd(), "src");
-    // 测试文件天然含中文用例名与断言数据，R-017 的「无硬编码中文」只约束生产 TSX。
-    const files = readdirSync(dir).filter((f: string) => f.endsWith(".tsx") && !f.includes(".test."));
+    // 测试文件天然含中文用例名与断言数据；i18n.ts 是资源文件本身（中文字符串的合法来源）。
+    // 其余生产 .ts/.tsx 的注释允许中文，但代码/字符串必须来自资源。
+    const files = readdirSync(dir).filter(
+      (f: string) => (f.endsWith(".ts") || f.endsWith(".tsx")) && !f.includes(".test.") && f !== "i18n.ts" && f !== "main.tsx" && f !== "setupTests.ts",
+    );
     expect(files.length).toBeGreaterThan(0);
+    expect(files).toEqual(expect.arrayContaining(["App.tsx", "AdminUsers.tsx", "industry.ts", "views.ts", "api.ts"]));
+    const stripComments = (source: string) =>
+      source.replace(/\/\*[\s\S]*?\*\//g, "").replace(/(^|[^:])\/\/.*$/gm, "$1");
     for (const file of files) {
-      const body = readFileSync(join(dir, file), "utf8");
+      const body = stripComments(readFileSync(join(dir, file), "utf8"));
       expect(CJK.test(body), `${file} 含硬编码中文`).toBe(false);
     }
   });

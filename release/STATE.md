@@ -1,7 +1,36 @@
 # 发行状态（唯一进度源）
 
 > 读法：先看「当前单元」，再看对应 `ROADMAP.md` 单元与 `TASKS.md` 验收；会话结束必须更新本文件。
-> 更新时间：2026-12-15（R6 组装与发布完成；发行包自校验/篡改反例/扫描与 full-gate r6 PASS；独立 verifier PASS；已提交 `REL.R6`、annotated tag `v0.1.0`；用户授权后已推送 `master` 与发行标签；GitHub Release v0.1.0 已发布并上传资产；链已停）。
+> 更新时间：2026-12-17（0.2.0 平台客户端发行完成；`master`、`v0.2.0` tag 与 GitHub Release 已发布）。
+> 历史记录：2026-12-15 R6 完成 `v0.1.0` 组装与发布（保留于下文）。
+
+## 0.2.0 平台客户端发行（2026-12-17，已完成）
+
+- 代码基线：`0d7d01f`（`feat: 增加 Windows/Android 在线客户端并准备 0.2.0 发行`）；合并了
+  `fix/ui-quality-remediation`（`730d525`）、profile 修复（`35c98aa`）与平台客户端变更。
+- 构建：干净树执行 `bash scripts/release.sh` exit 0（853s；`head_commit=0d7d01f7d1e59e613abd7c8ad3800875a9db0fe5`、
+  `worktree_clean=yes`），产出 `dist/r2/`；`bash scripts/release/assemble-release.sh` exit 0，
+  组装 `dist/crm-car-v0.2.0/`（52 文件、51 项 `SHA256SUMS`、50 行 `MANIFEST.md`），
+  `--verify dist/crm-car-v0.2.0` 再通过。
+- 客户端：Windows x64 NSIS `CRM-Car_0.2.0_x64-setup.exe`（1,786,215 字节，未签名）；
+  Android universal APK `CRM-Car_0.2.0_universal.apk`（22,268,240 字节，v2/v3 签名，
+  证书 SHA-256 `4f85029d7afe747e629d80c4b4f84831bfafa2d51c241f122ed7641f53c15f2a`）。
+- 验证：`cargo test --workspace` 317/0、Web 45/9、desktop 9/0、Windows/Android 壳各 2/0；
+  `static_check.py` ok=true；`verify.py` 自检与主报告 exit 0、硬错误 0；`docs/release` 检查
+  PASS（path_refs=1406、links=160、versions=8、expected_version=0.2.0）；Android API 37
+  x86_64 模拟器完成权限→登录→强制改密→账户页，最终签名 APK 再次安装登录通过。
+- 证据：`deliverables/evidence/platform-clients/`、`deliverables/平台客户端与0.2.0发行报告.md`、
+  `target/logs/release-0.2.0.log`、`target/logs/assemble-0.2.0.log`。
+- 远端发布：`git push --atomic origin master fix/ui-quality-remediation feat/platform-clients v0.2.0`
+  成功；annotated tag `v0.2.0` → `0d7d01f7d1e59e613abd7c8ad3800875a9db0fe5`；
+  <https://github.com/cloudy-wong/crm-car/releases/tag/v0.2.0> 已发布 6 项资产：
+  `crm-car-v0.2.0.tar.gz`、`CRM-Car_0.2.0_x64-setup.exe`、`CRM-Car_0.2.0_universal.apk`、
+  `crm-car-bin-0.2.0-1-x86_64.pkg.tar.zst`、`crm-car-0.2.0-src.tar.gz`、
+  `crm-car-v0.2.0-assets.sha256`；`gh release view v0.2.0` 核对摘要与本地一致。
+- 未测边界：Windows 真实主机运行与 Authenticode 签名、Android 真实 ARM 设备/Android 24–36、
+  Android 导出 UI 全链路文件落盘、Windows/Android 离线本地库/DPAPI/后台同步均未测或不交付；
+  见 `docs/release/KNOWN-LIMITATIONS.md` §5 与 `deliverables/evidence/platform-clients/gate.txt`。
+- 下一步：如需新功能或离线客户端，先更新契约/需求基线再立项；不自动排期。
 
 ## 当前单元
 

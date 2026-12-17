@@ -156,6 +156,10 @@ Windows x64 在线客户端（NSIS 安装包）与 Android 在线客户端（uni
 `bash scripts/release/assemble-release.sh` 可重新构建。发行说明见
 [GitHub Release v0.2.0](https://github.com/cloudy-wong/crm-car/releases/tag/v0.2.0) 与
 [`docs/release/RELEASE-NOTES.md`](./docs/release/RELEASE-NOTES.md)。未测边界仍以已知限制文件为准。
+[GitHub Release v0.2.0](https://github.com/cloudy-wong/crm-car/releases/tag/v0.2.0) 资产：
+`crm-car-v0.2.0.tar.gz`（完整发行包）、`CRM-Car_0.2.0_x64-setup.exe`、
+`CRM-Car_0.2.0_universal.apk`、`crm-car-bin-0.2.0-1-x86_64.pkg.tar.zst`、
+`crm-car-0.2.0-src.tar.gz`、`crm-car-v0.2.0-assets.sha256`。
 
 | 发行文档 | 内容 |
 |---|---|

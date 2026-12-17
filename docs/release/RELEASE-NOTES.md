@@ -99,6 +99,9 @@ Android 使用本机发布密钥且未上架应用商店；Windows/Android 无�
 
 - 本地发行包 `dist/crm-car-v0.2.0/` 由 `scripts/release.sh` 与
   `scripts/release/assemble-release.sh` 组装并自校验，git 忽略 `dist/`。
-- 远端发布资产至少包含完整发行包、Windows 安装包、Android APK、Arch pacman 包、源码归档与校验文件；
-  推送分支、tag `v0.2.0` 与 GitHub Release 的实际状态以 GitHub 页面为准。
+- 2026-12-17 已推送 `master`、`fix/ui-quality-remediation`、`feat/platform-clients` 与 annotated tag
+  `v0.2.0`（指向 `0d7d01f7d1e59e613abd7c8ad3800875a9db0fe5`）；GitHub Release
+  <https://github.com/cloudy-wong/crm-car/releases/tag/v0.2.0> 已发布 6 项资产：`crm-car-v0.2.0.tar.gz`、
+  `CRM-Car_0.2.0_x64-setup.exe`、`CRM-Car_0.2.0_universal.apk`、`crm-car-bin-0.2.0-1-x86_64.pkg.tar.zst`、
+  `crm-car-0.2.0-src.tar.gz`、`crm-car-v0.2.0-assets.sha256`。
 - 上一版本 `v0.1.0` 的发行记录与其资产保留在 GitHub Release `v0.1.0` 与 git 历史中。

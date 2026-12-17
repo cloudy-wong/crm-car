@@ -157,6 +157,10 @@ pacman package, server, Web build, source archive and checksums; rebuild with `b
 [GitHub Release v0.2.0](https://github.com/cloudy-wong/crm-car/releases/tag/v0.2.0) and
 [`docs/release/RELEASE-NOTES.md`](./docs/release/RELEASE-NOTES.md). Untested boundaries remain as listed in
 the known limitations.
+[GitHub Release v0.2.0](https://github.com/cloudy-wong/crm-car/releases/tag/v0.2.0) assets:
+`crm-car-v0.2.0.tar.gz` (complete package), `CRM-Car_0.2.0_x64-setup.exe`,
+`CRM-Car_0.2.0_universal.apk`, `crm-car-bin-0.2.0-1-x86_64.pkg.tar.zst`,
+`crm-car-0.2.0-src.tar.gz`, and `crm-car-v0.2.0-assets.sha256`.
 
 | Release document | Contents |
 |---|---|

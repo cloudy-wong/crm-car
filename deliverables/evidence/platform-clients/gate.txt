@@ -1,7 +1,7 @@
 CRM-Car 0.2.0 平台客户端验收证据
 日期：2026-12-17（Asia/Shanghai）
 代码：web/index.html CSP 修复、android/src-tauri 权限修复、windows/src-tauri 与 android/src-tauri
-最终发行包由 scripts/release.sh 在干净树重建，产物哈希以发行包 SHA256SUMS 为准。
+最终发行包由 scripts/release.sh 在干净树（HEAD 0d7d01f）重建，并经 assemble-release.sh 组装与自校验。
 
 一、Windows 客户端构建（Linux 交叉编译）
 命令：
@@ -90,3 +90,21 @@ AVD：Medium_Phone_API_37.0（x86_64，Android 17/API 37，KVM，headless）
 - Android 真实 ARM 设备、Android 24–36 兼容路径、厂商 WebView；模拟器为 API 37 x86_64。
 - Android 导出文件的 UI 全链路（Export 按钮需要保存视图，已验证代码路径但未完成真实文件落盘验收）。
 - Windows/Android 离线本地库、DPAPI、后台同步、系统托盘与自动更新（0.2.0 范围外）。
+
+八、最终 0.2.0 构建与发布（2026-12-17）
+- `bash scripts/release.sh`（干净 HEAD 0d7d01f，853s）exit 0；`bash scripts/release/assemble-release.sh`
+  exit 0；`--verify dist/crm-car-v0.2.0` exit 0。
+- 发行包：52 文件、51 项 SHA256SUMS、50 行 MANIFEST；`sha256sum -c SHA256SUMS` 51/51 OK；
+  docs/release 检查 PASS（path_refs=1406、links=160、versions=8、expected=0.2.0）。
+- 最终资产 SHA256：
+  - `crm-car-v0.2.0.tar.gz` 1485a29d767f2542304297f7e773c8ad08b3fd192d74eefd6ccd4342b1c697ad
+  - `CRM-Car_0.2.0_x64-setup.exe` 4b1c3db6491256cf375960df2a252ea72b35b26d918f1f2d947ee8854847a33e
+  - `CRM-Car_0.2.0_universal.apk` 372abfd47f13e92f069d2d273ab4158457f59fb90be05568964b23f13114498d
+  - `crm-car-bin-0.2.0-1-x86_64.pkg.tar.zst` 181eec1f315d181045f2d7139f40e61deb4e3aed073e3270f02982370be5cd90
+  - `crm-car-0.2.0-src.tar.gz` 9a35b5d23c90009dba4bd67a51165d074e9558089a4aa94559e5aba8b8146e3d
+- 最终 APK 已重新安装到同一 API 37 x86_64 模拟器（签名一致），启动后服务器地址保留、用已改密账号
+  登录进入账户页，确认最终产物可用。
+- 远端：`git push --atomic origin master fix/ui-quality-remediation feat/platform-clients v0.2.0`
+  exit 0；annotated tag `v0.2.0` → `0d7d01f7d1e59e613abd7c8ad3800875a9db0fe5`；
+  GitHub Release <https://github.com/cloudy-wong/crm-car/releases/tag/v0.2.0> 已发布 6 项资产，
+  `gh release view v0.2.0` 的资产 digest 与本地一致。

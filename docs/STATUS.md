@@ -34,9 +34,11 @@
   完整本机离线能力仍只在 Arch Linux 桌面端。未测边界见 `docs/release/KNOWN-LIMITATIONS.md` §5。
 - 验证：`cargo test --workspace` 317 passed / 0 failed；Web 45 passed / 9 files；desktop 9 passed；
   Windows 壳 2 passed；Android 壳 2 passed；`cargo fmt` 全部通过；静态审计 `ok=true`；
-  `verify.py --selftest` / 主报告均 exit 0、硬错误 0；docs checker 待 `dist/crm-car-v0.2.0` 组装后复跑。
+  `verify.py --selftest` / 主报告均 exit 0、硬错误 0；docs checker PASS（path_refs=1406、links=160）；
+  `bash scripts/release.sh` exit 0（853s）、`assemble-release.sh` 与 `--verify` PASS。
 - 证据：`deliverables/evidence/platform-clients/`（截图 + `gate.txt`）、
-  `deliverables/平台客户端与0.2.0发行报告.md`；最终发行记录以 `release/STATE.md` 与 GitHub Release 为准。
+  `deliverables/平台客户端与0.2.0发行报告.md`；`release/STATE.md` 与 GitHub Release
+  <https://github.com/cloudy-wong/crm-car/releases/tag/v0.2.0> 记录最终发布（6 项资产，tag `v0.2.0` → `0d7d01f`）。
 
 **S9 收口**。S0–S8.4-D 与 S9 全单元门禁已复跑；30 人并发、附件分块同步与方案 C、S3/SFTP 容灾 B 档已完成；HA 自动切换、deb/rpm/AppImage 不在 S9 范围（Windows/Android 在线客户端于 0.2.0 阶段另行新增）。
 
@@ -327,6 +329,10 @@ S9 契约与唯一进度源为 `s9/EXECUTION-CONTRACT.md`、`s9/STATE.md`；各�
 
 ## 未完成项（交接清单）
 
+0. **0.2.0 平台客户端与发布已完成（2026-12-17）**：Windows x64 在线客户端 NSIS 与 Android universal APK
+   已构建、验证并随发行包发布；`master`、`v0.2.0` tag 与 GitHub Release 已同步。Windows 真实主机运行、
+   Android 真实 ARM 设备、Android 导出 UI 全链路文件落盘、Windows/Android 离线本地库/DPAPI 未测或不交付；
+   其余历史未完成项见下文。
 1. **S9 已完成**：30 人并发、附件分块同步与方案 C、异地容灾 B 档、多用户全部收口（明细见「S9 收口」与 `s9/STATE.md`）。不在范围：Windows/Android、HA 自动切换、deb/rpm/AppImage、自动更新/签名分发。S8.4-B 的边界（多用户身份表同步、附件二进制同步、托盘“立即同步”真实点击）已分别由 S9.A3/B2/B3 与 `deliverables/evidence/tauri-manual/S8.4-B-同步手测记录.md` 关闭；S8.4-D 的边界（小库段可能大于 base、跨大版本不承诺旧链可恢复）仍在。
 2. **Tauri 桌面**：S8.4 已补导出落盘、DiskFiles 附件、pacman 包/托盘/首启引导；系统 `/` 的 `pacman -U` 需 sudo 密码（本会话不可输入），真实 `pacman -U/-R` 已在隔离可写 root 完成；真实 `ksecretd --pam-login` keyring 首启写入/重启解锁已复核，PAM 登出重登未重放。
 3. **图表 PNG 浏览器导出**：S8.2 已用真实 Chromium 159（headless + CDP）执行 `exportSvgAsPng`，落盘 720×360 PNG（`deliverables/evidence/png/chart-export.png`）——已解决。jsdom 仍无 canvas，单测不覆盖该路径。
@@ -355,7 +361,11 @@ D 的结论不是“SQLCipher 有页级 API”，而是“应用层 WAL 归档�
 ## 下次第一条命令
 
 ```bash
-cd "/mnt/persistent/DSH NEXT/CRM-Car" && bash s9/scripts/full-gate.sh 12
+cd "/mnt/persistent/DSH NEXT/CRM-Car"
+bash scripts/release/check-versions.sh
+python3 scripts/release/check-release-docs.py
+bash scripts/release/assemble-release.sh --verify dist/crm-car-v0.2.0
+gh release view v0.2.0 --json tagName,isDraft,assets,url
 ```
 
 本期交付到 S9 收口（tag `s9`）。后续新需求先更新 `s9/EXECUTION-CONTRACT.md` 与需求基线再立项；Windows/Android、HA 自动切换、deb/rpm/AppImage、自动更新/签名分发不在范围。

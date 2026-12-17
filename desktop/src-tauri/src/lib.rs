@@ -1111,6 +1111,16 @@ fn ask_unlock_password(label: &str) -> Result<String, String> {
     .ok_or_else(|| "需要本地解锁密码；无图形界面时请设置 CRM_PROFILE_UNLOCK".to_string())
 }
 
+/// 解锁策略：返回（是否可写会话, 是否用 server API 做 refresh）。
+///
+/// 没有配置 `server_url` 的 profile 是旧单用户库迁移来的本地库，没有可等待的
+/// 服务端刷新；它必须保持可写，否则登录写 session 都会报
+/// `attempt to write a readonly database`。配置了服务端的 profile 才走 API
+/// 最佳努力 refresh（失败不影响本地可写）。
+fn unlock_session_strategy(server_url: &str) -> (bool, bool) {
+    (true, !server_url.trim().is_empty())
+}
+
 fn ask_first_login() -> Result<(String, String, String, String), String> {
     let server = env_value("CRM_FIRST_LOGIN_SERVER");
     let login = env_value("CRM_FIRST_LOGIN_LOGIN");
@@ -1407,15 +1417,10 @@ fn start_local_server(app: &AppHandle) -> Result<Boot, String> {
             let password = ask_unlock_password(&record.login)?;
             let server_url = record.server_url.clone();
             let api = HttpProfileApi::new(&server_url);
-            let online = !server_url.trim().is_empty();
+            let (online, use_api) = unlock_session_strategy(&server_url);
+            let api_ref: Option<&dyn ProfileApi> = if use_api { Some(&api) } else { None };
             manager
-                .unlock_local(
-                    &profile_id,
-                    &password,
-                    online,
-                    if online { Some(&api) } else { None },
-                    &now,
-                )
+                .unlock_local(&profile_id, &password, online, api_ref, &now)
                 .map_err(|e| {
                     fatal_dialog(&format!("本地解锁失败：{}", e.message));
                     e.message
@@ -1953,6 +1958,15 @@ mod tests {
         assert_eq!(safe_export_name(".."), "export.csv");
         assert_eq!(safe_export_name("a:b?.csv"), "a_b_.csv");
         assert!(!safe_export_name(&"x".repeat(300)).contains('/'));
+    }
+
+    #[test]
+    fn test_local_only_profile_unlocks_writable_without_server() {
+        // 迁移来的本地 profile（server_url 为空）必须可写；否则登录写 session 失败。
+        assert_eq!(unlock_session_strategy(""), (true, false));
+        assert_eq!(unlock_session_strategy("   "), (true, false));
+        // 配置了同步服务：仍可写，同时通过 API 做最佳努力 refresh。
+        assert_eq!(unlock_session_strategy("https://crm.example.com"), (true, true));
     }
 
     #[test]

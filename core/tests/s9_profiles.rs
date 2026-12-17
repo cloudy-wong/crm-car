@@ -9,7 +9,7 @@ use crm_core::profile::{
     ProfileApi, ProfileDraft, ProfileLock, ProfileManager, ProfileStore, SecretVault, SessionMode,
     TokenPair,
 };
-use crm_core::store::Db;
+use crm_core::store::{Db, MIGRATIONS};
 use crm_core::testkit;
 use std::fs;
 use std::path::Path;
@@ -546,6 +546,78 @@ fn s9_a4_migrate_legacy() {
         !store.migration_log_path().exists(),
         "成功迁移不应写回退日志"
     );
+}
+
+// ---------------------------------------------------------------------------
+// 回归：旧单用户库停在历史 user_version（如 2）时，复制后应先补齐迁移再校验，
+// 不能把“旧版本库”误判为迁移失败（桌面 LegacyMigrate 真实报错）。
+// ---------------------------------------------------------------------------
+
+#[test]
+fn s9_a4_migrate_legacy_from_old_version() {
+    let dir = TempDir::new().unwrap();
+    let legacy_path = dir.path().join("legacy-v2.db");
+    let key = testkit::test_key();
+    let at = now();
+    {
+        let db = Db::open(&legacy_path, &key).expect("open legacy");
+        db.conn().execute_batch(MIGRATIONS[0].1).unwrap();
+        db.conn().execute_batch(MIGRATIONS[1].1).unwrap();
+        assert_eq!(db.user_version().unwrap(), 2, "旧库应只到 0001/0002");
+        db.conn()
+            .execute(
+                "INSERT INTO team (id, name, path, active, created_at, created_by, updated_at, updated_by, row_version, origin_device_id)
+                 VALUES ('01ARZ3NDEKTSV4RRFFQ69G5FA0', '总部', '/root/', 1, ?1, 'system', ?1, 'system', 1, 'system')",
+                rusqlite::params![at],
+            )
+            .unwrap();
+        db.conn()
+            .execute(
+                "INSERT INTO role (id, code, name, scope, permissions_json, created_at, updated_at)
+                 VALUES ('01ARZ3NDEKTSV4RRFFQ69G5FA1', 'admin', '系统管理员', 'all', '{}', ?1, ?1)",
+                rusqlite::params![at],
+            )
+            .unwrap();
+        db.conn()
+            .execute(
+                "INSERT INTO user (id, login, display_name, email, password_hash, pwd_changed_at, role_id, team_id, created_at, updated_at)
+                 VALUES ('01ARZ3NDEKTSV4RRFFQ69G5FA2', 'admin', '管理员', 'admin@example.com', 'test-hash', ?1,
+                         '01ARZ3NDEKTSV4RRFFQ69G5FA1', '01ARZ3NDEKTSV4RRFFQ69G5FA0', ?1, ?1)",
+                rusqlite::params![at],
+            )
+            .unwrap();
+    }
+    // 关闭后用新连接再读一次，确认版本 2 已落盘。
+    let legacy = Db::open(&legacy_path, &key).expect("reopen legacy");
+    assert_eq!(legacy.user_version().unwrap(), 2);
+    drop(legacy);
+
+    let store = ProfileStore::new(dir.path().join("crm-car"));
+    let vault = Arc::new(MemoryVault::new());
+    let report = profile::migrate_legacy(
+        &store,
+        &*vault,
+        &legacy_path,
+        &key,
+        "MigratePass1",
+        "",
+        at,
+    )
+    .expect("旧版本库应能迁移成功");
+    assert_eq!(report.record.login, "admin");
+    assert_eq!(report.record.role_code, "admin");
+
+    let migrated = Db::open(&store.profile_db(&report.record.profile_id), &key).unwrap();
+    assert_eq!(migrated.user_version().unwrap(), 6, "复制库应补齐到当前版本");
+    let integrity: String = migrated
+        .conn()
+        .query_row("PRAGMA integrity_check", [], |r| r.get(0))
+        .unwrap();
+    assert_eq!(integrity, "ok");
+
+    // 原库必须保持旧版本与原样，不被就地升级。
+    let legacy = Db::open(&legacy_path, &key).unwrap();
+    assert_eq!(legacy.user_version().unwrap(), 2, "原库不得被修改");
 }
 
 // ---------------------------------------------------------------------------

@@ -1254,7 +1254,10 @@ pub fn migrate_legacy(
         vault.put(&device_token_account(&profile_id), &token)?;
 
         // 校验新库（用同一把钥匙打开）。
-        let migrated = Db::open(&dest, legacy_key)?;
+        // 旧单用户库可能是任意历史版本（如 user_version=2），复制后必须先补齐
+        // 未执行的迁移，再校验版本；直接校验会把所有旧版本库误判为迁移失败。
+        let mut migrated = Db::open(&dest, legacy_key)?;
+        migrated.migrate()?;
         let new_counts = validate_migrated(&migrated, &legacy_counts)?;
         drop(migrated);
 

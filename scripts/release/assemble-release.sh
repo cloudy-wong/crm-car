@@ -98,6 +98,8 @@ PY
 
 PKG_REL="arch/x86_64/${PKGNAME}-${VERSION}-${PKGREL}-x86_64.pkg.tar.zst"
 SRC_REL="source/crm-car-${VERSION}-src.tar.gz"
+WINDOWS_REL="windows/x86_64/CRM-Car_${VERSION}_x64-setup.exe"
+ANDROID_REL="android/CRM-Car_${VERSION}_universal.apk"
 STAGE="${STAGE_ARG:-${RELEASE_STAGE_DIR:-$ROOT/dist/r2}}"
 OUT="${OUT_ARG:-${RELEASE_OUT_DIR:-$ROOT/dist/crm-car-v${VERSION}}}"
 case "$STAGE" in /*) ;; *) STAGE="$ROOT/$STAGE" ;; esac
@@ -123,6 +125,7 @@ DOC_FILES=(
   "KNOWN-LIMITATIONS.md"
   "THIRD-PARTY-NOTICES.md"
   "RELEASE-NOTES.md"
+  "PLATFORM-CLIENTS.md"
   "README.md"
 )
 SYSTEMD_FILES=(
@@ -153,6 +156,8 @@ check_inputs() {
     "$STAGE/server/x86_64/optional/crm-perf" \
     "$STAGE/web/dist/index.html" \
     "$STAGE/$SRC_REL" \
+    "$STAGE/$WINDOWS_REL" \
+    "$STAGE/$ANDROID_REL" \
     "$STAGE/licenses/LICENSE" \
     "$STAGE/BUILD-INFO" \
     "$STAGE/MANIFEST.md" \
@@ -248,6 +253,7 @@ verify_package() {
   local required=(
     "README.md" "RELEASE-NOTES.md" "CHANGELOG.md" "MANIFEST.md" "SHA256SUMS" "BUILD-INFO"
     "$PKG_REL"
+    "$WINDOWS_REL" "$ANDROID_REL"
     "server/x86_64/crm-server" "server/x86_64/crm-backup" "server/x86_64/crm-dr"
     "server/systemd/crm-server.service" "server/systemd/crm-server.env.example"
     "server/systemd/crm-backup.service" "server/systemd/crm-backup.timer"
@@ -258,6 +264,7 @@ verify_package() {
     "docs/INSTALL.md" "docs/UPGRADE.md" "docs/ROLLBACK.md" "docs/DEPLOY.md" "docs/RELEASE-NOTES.md"
     "docs/KNOWN-LIMITATIONS.md" "docs/THIRD-PARTY-NOTICES.md" "docs/README.md" "docs/SBOM.json"
     "docs/CHANGELOG.md" "licenses/LICENSE"
+    "docs/PLATFORM-CLIENTS.md"
   )
   for f in "${required[@]}"; do
     if [ ! -s "$dir/$f" ]; then
@@ -277,6 +284,14 @@ verify_package() {
       fail=1
     fi
   done
+  if [ "$(head -c 2 "$dir/$WINDOWS_REL" 2>/dev/null)" != "MZ" ]; then
+    echo "FAIL: Windows 安装包不是 PE 文件: $WINDOWS_REL"
+    fail=1
+  fi
+  if ! unzip -l "$dir/$ANDROID_REL" >/dev/null 2>&1; then
+    echo "FAIL: Android APK 不是合法 ZIP/APK: $ANDROID_REL"
+    fail=1
+  fi
 
   echo "== 自校验：文档与仓库一致（逐字节） =="
   local pair src dst
@@ -285,6 +300,7 @@ verify_package() {
     "docs/UPGRADE.md:docs/release/UPGRADE.md" \
     "docs/ROLLBACK.md:docs/release/ROLLBACK.md" \
     "docs/DEPLOY.md:docs/release/DEPLOY.md" \
+    "docs/PLATFORM-CLIENTS.md:docs/release/PLATFORM-CLIENTS.md" \
     "docs/RELEASE-NOTES.md:docs/release/RELEASE-NOTES.md" \
     "RELEASE-NOTES.md:docs/release/RELEASE-NOTES.md" \
     "docs/KNOWN-LIMITATIONS.md:docs/release/KNOWN-LIMITATIONS.md" \
@@ -610,6 +626,8 @@ cp -R "$STAGE/web/dist" "$OUT/web/dist" || die "复制 web/dist 失败"
 find "$OUT/web/dist" -type d -exec chmod 0755 {} + || die "设置 web/dist 目录权限失败"
 find "$OUT/web/dist" -type f -exec chmod 0644 {} + || die "设置 web/dist 文件权限失败"
 install -D -m 0644 "$STAGE/$SRC_REL" "$OUT/$SRC_REL" || die "复制源码归档失败"
+install -D -m 0644 "$STAGE/$WINDOWS_REL" "$OUT/$WINDOWS_REL" || die "复制 Windows 安装包失败"
+install -D -m 0644 "$STAGE/$ANDROID_REL" "$OUT/$ANDROID_REL" || die "复制 Android APK 失败"
 install -D -m 0644 "$STAGE/BUILD-INFO" "$OUT/BUILD-INFO" || die "复制 BUILD-INFO 失败"
 install -D -m 0644 "$STAGE/licenses/LICENSE" "$OUT/licenses/LICENSE" || die "复制 LICENSE 失败"
 
@@ -659,13 +677,14 @@ build_commit = bi.get("head_commit", stage_head)
 readme = f"""# CRM-Car {version} 发行包
 
 - **版本**：`{version}`（桌面 pacman 包 `{pkgname}-{version}-{pkgrel}-x86_64`）
-- **平台**：Arch Linux x86_64 桌面（Tauri 2 + SQLCipher）+ 自托管同步服务 + 同源 Web
+- **平台**：Arch Linux x86_64 桌面（Tauri 2 + SQLCipher）+ 自托管同步服务 + 同源 Web +
+  Windows x86_64 在线客户端（NSIS）+ Android 在线客户端（universal APK，arm64-v8a/x86_64）
 - **构建基线**：HEAD `{build_commit}`（`worktree_clean={bi.get('worktree_clean', 'unknown')}`，
   构建时间 UTC `{bi.get('build_start_utc', 'unknown')}` → `{bi.get('build_end_utc', 'unknown')}`；
   详见 `BUILD-INFO` 与 `MANIFEST.md`）
 - **发行 tag**：`v{version}`（annotated，R6 收口提交；本包构建基线为 commit `{build_commit[:12]}`）
-- **发布状态**：本地发行包已组装并通过自校验（`SHA256SUMS`/`MANIFEST`/扫描）；**未执行 `git push`，
-  未创建 GitHub Release**（缺少用户明确推送授权，状态如实记为 blocked；不伪造任何远端 URL）。
+- **发布状态**：本地发行包已组装并通过自校验（`SHA256SUMS`/`MANIFEST`/扫描）；远端 tag 与
+  GitHub Release 以仓库发布状态为准，组装脚本本身不执行 `git push`。
 
 ## 快速校验
 
@@ -692,7 +711,10 @@ SHA256 与用途，并记录版本/构建基线/组装信息。`sha256sum -c` �
 3. 服务端二进制位于 `server/x86_64/`：`crm-server`、`crm-backup`、`crm-dr`；systemd 单元/环境模板在
    `server/systemd/`；迁移 SQL 参考副本在 `server/migrations/`；同源反代示例与 Web 部署脚本在
    `server/proxy/`；Web 静态构建在 `web/dist/`。
-4. 升级与回滚见 `docs/UPGRADE.md`、`docs/ROLLBACK.md`。
+4. Windows 在线客户端为 `windows/x86_64/CRM-Car_{version}_x64-setup.exe`；Android 客户端为
+   `android/CRM-Car_{version}_universal.apk`。两者都连接自托管的 `crm-server`，安装与首次配置见
+   `docs/PLATFORM-CLIENTS.md` 与 `docs/INSTALL.md`。
+5. 升级与回滚见 `docs/UPGRADE.md`、`docs/ROLLBACK.md`。
 
 > 文档路径映射：包内 `docs/` 是仓库 `docs/release/` 的原样副本，文档命令以仓库根为起点
 > （`dist/crm-car-v{version}/` 前缀即本发行包根目录）。在发行包内执行时请把
@@ -706,8 +728,9 @@ SHA256 与用途，并记录版本/构建基线/组装信息。`sha256sum -c` �
 完整未测边界见 `docs/KNOWN-LIMITATIONS.md`（验收报告 §10.2 的 17 条，原状态保留，不写为 PASS）：
 真实 S3/MinIO/SFTP 与 200GB 带宽、真实 systemd `OnFailure`、真实 nginx/Caddy 语法与 TLS、
 真实系统根 `/` 的 `pacman -U`（已在隔离 root 用真实 pacman 验证安装/运行/卸载）、
-真实桌面 GTK 交互与部分 S9 端到端路径等仍未测；Windows/Android 客户端不交付，
-deb/rpm/AppImage、自动更新、代码签名不做。未测不等于通过，部署前请阅读该文件。
+真实桌面 GTK 交互与部分 S9 端到端路径等仍未测；Windows/Android 在线客户端已交付，
+但不含离线本地库/DPAPI，也未在真实 Windows 主机上运行验证；deb/rpm/AppImage、自动更新、
+代码签名不做。未测不等于通过，部署前请阅读该文件。
 
 ## 包内导航
 
@@ -720,20 +743,22 @@ deb/rpm/AppImage、自动更新、代码签名不做。未测不等于通过，�
 | `MANIFEST.md` | 逐文件用途/字节数/SHA256 与构建/组装信息 |
 | `SHA256SUMS` | 校验清单（覆盖除自身外全部文件） |
 | `arch/x86_64/` | 桌面 pacman 包 |
+| `windows/x86_64/` | Windows x64 在线客户端 NSIS 安装包 |
+| `android/` | Android universal APK（arm64-v8a + x86_64，在线客户端） |
 | `server/x86_64/` | `crm-server`/`crm-backup`/`crm-dr`；`optional/` 为可选开发工具（非生产必需集） |
 | `server/migrations/` | 迁移 SQL 参考副本（运行时已内嵌进二进制） |
 | `server/systemd/` | `crm-server`/`crm-backup` 单元与环境模板 |
 | `server/proxy/` | nginx/Caddy 同源反代示例、运行期配置与 `install-web.sh` |
 | `web/dist/` | Web 生产静态构建 |
 | `source/` | 源码归档（git archive HEAD） |
-| `docs/` | INSTALL/UPGRADE/ROLLBACK/DEPLOY/RELEASE-NOTES/KNOWN-LIMITATIONS/THIRD-PARTY-NOTICES/SBOM/README/CHANGELOG |
+| `docs/` | INSTALL/UPGRADE/ROLLBACK/DEPLOY/PLATFORM-CLIENTS/RELEASE-NOTES/KNOWN-LIMITATIONS/THIRD-PARTY-NOTICES/SBOM/README/CHANGELOG |
 | `licenses/LICENSE` | MIT 许可证 |
 """
 (root / "README.md").write_text(readme, encoding="utf-8")
 
 purposes = {
     "README.md": "包内导航（版本/安装入口/校验方式/已知限制/发布状态）",
-    "RELEASE-NOTES.md": "0.1.0 发行说明（与 docs/RELEASE-NOTES.md 一致）",
+    "RELEASE-NOTES.md": f"{version} 发行说明（与 docs/RELEASE-NOTES.md 一致）",
     "CHANGELOG.md": "版本变更日志",
     "BUILD-INFO": "构建基线、工具链与产物哈希（来自 R2 干净树构建）",
     pkg_rel: f"Arch Linux x86_64 桌面 pacman 包（{pkgname}，crm-desktop + web-dist）",
@@ -744,12 +769,15 @@ purposes = {
     "server/x86_64/optional/crm-perf": "可选开发工具：性能压测（非生产必需集）",
     "server/x86_64/optional/README.md": "可选开发工具说明（非生产必需集）",
     src_rel: "源码归档（git archive HEAD，gzip -n）",
+    f"windows/x86_64/CRM-Car_{version}_x64-setup.exe": "Windows x64 在线客户端 NSIS 安装包",
+    f"android/CRM-Car_{version}_universal.apk": "Android 在线客户端 universal APK（arm64-v8a + x86_64）",
     "licenses/LICENSE": "项目自身 MIT 许可证",
     "docs/INSTALL.md": "安装指南（桌面/服务端/Web/首次管理员）",
     "docs/UPGRADE.md": "升级指南（备份先行、自动迁移 user_version=6）",
     "docs/ROLLBACK.md": "回滚与恢复指南",
     "docs/DEPLOY.md": "部署与运维（systemd/密钥/反代/备份/容灾/边界）",
-    "docs/RELEASE-NOTES.md": "0.1.0 发行说明（与根 RELEASE-NOTES.md 一致）",
+    "docs/PLATFORM-CLIENTS.md": "Windows/Android 在线客户端架构、构建、安装与边界",
+    "docs/RELEASE-NOTES.md": f"{version} 发行说明（与根 RELEASE-NOTES.md 一致）",
     "docs/KNOWN-LIMITATIONS.md": "已知限制（报告 §10.2 的 17 条未测项与非目标）",
     "docs/THIRD-PARTY-NOTICES.md": "第三方依赖名/版本/许可证清单",
     "docs/SBOM.json": "CycloneDX 1.5 JSON 依赖清单",
@@ -797,7 +825,7 @@ lines = [
     f"- 工具链（BUILD-INFO）：rustc={bi.get('rustc', 'unknown')}；cargo={bi.get('cargo', 'unknown')}；"
     f"node={bi.get('node', 'unknown')}；pnpm={bi.get('pnpm', 'unknown')}；{bi.get('tauri_cli', 'unknown')}；"
     f"makepkg={bi.get('makepkg', 'unknown')}",
-    "- 生产必需集：pacman 包 + `server/x86_64/{crm-server,crm-backup,crm-dr}` + `web/dist` + `source/` 源码归档；"
+    "- 生产必需集：pacman 包 + `server/x86_64/{crm-server,crm-backup,crm-dr}` + `web/dist` + `source/` 源码归档 + `windows/x86_64/` Windows 安装包 + `android/` Android APK；"
     "`server/x86_64/optional/` 为可选开发工具（crm-seed/crm-perf），不属于生产必需集。",
     "",
     "## 文件清单",

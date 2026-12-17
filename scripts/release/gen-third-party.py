@@ -5,6 +5,8 @@
 数据源（同一批输入）：
   - Cargo.lock（根 workspace）
   - desktop/src-tauri/Cargo.lock（桌面 Tauri crate）
+  - windows/src-tauri/Cargo.lock（Windows 在线客户端）
+  - android/src-tauri/Cargo.lock（Android 在线客户端）
   - web/pnpm-lock.yaml（Web 依赖）
 许可证元数据只读本机已有文件，不联网：
   - cargo registry src/<crate>-<ver>/Cargo.toml 或 cache/<crate>-<ver>.crate 内的 Cargo.toml
@@ -34,7 +36,13 @@ from urllib.parse import quote
 
 REPO_ROOT = Path(__file__).resolve().parent.parent.parent
 UNKNOWN = "UNKNOWN（本地无 license 元数据）"
-LOCK_FILES = ["Cargo.lock", "desktop/src-tauri/Cargo.lock", "web/pnpm-lock.yaml"]
+LOCK_FILES = [
+    "Cargo.lock",
+    "desktop/src-tauri/Cargo.lock",
+    "windows/src-tauri/Cargo.lock",
+    "android/src-tauri/Cargo.lock",
+    "web/pnpm-lock.yaml",
+]
 
 
 def sha256_file(path: Path) -> str:

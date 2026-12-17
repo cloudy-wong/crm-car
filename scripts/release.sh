@@ -197,7 +197,7 @@ say "HEAD=$HEAD_COMMIT ($HEAD_COMMIT_TIME) tags=${HEAD_TAGS} version=$VERSION cl
 rm -rf "$DIST"
 mkdir -p "$DIST" || die "无法创建输出目录 $DIST"
 
-say "== 1/6 web 依赖安装（frozen lockfile） =="
+say "== 1/8 web 依赖安装（frozen lockfile） =="
 env TMPDIR="$TMPDIR" XDG_RUNTIME_DIR="$ROOT/target/run" \
   XDG_CACHE_HOME="$ROOT/target/cache" XDG_STATE_HOME="$ROOT/target/pnpm-state" \
   XDG_DATA_HOME="$ROOT/target/pnpm-data" \
@@ -205,7 +205,7 @@ env TMPDIR="$TMPDIR" XDG_RUNTIME_DIR="$ROOT/target/run" \
 rc=$?
 [ "$rc" -eq 0 ] || die "web 依赖安装失败（pnpm --dir web install --frozen-lockfile，exit=$rc）"
 
-say "== 2/6 web 构建 =="
+say "== 2/8 web 构建 =="
 rm -rf "$ROOT/web/dist"
 env TMPDIR="$TMPDIR" XDG_RUNTIME_DIR="$ROOT/target/run" \
   XDG_CACHE_HOME="$ROOT/target/cache" XDG_STATE_HOME="$ROOT/target/pnpm-state" \
@@ -220,7 +220,7 @@ WEB_FILE_COUNT="$(find "$ROOT/web/dist" -type f | wc -l | tr -d ' ')"
 [ "$WEB_FILE_COUNT" -gt 0 ] || die "前端构建后 web/dist 为空（前端 dist 缺失）"
 say "web/dist 文件数: $WEB_FILE_COUNT"
 
-say "== 3/6 server release 二进制构建 =="
+say "== 3/8 server release 二进制构建 =="
 cargo clean --release -p crm-core -p crm-server
 rc=$?
 [ "$rc" -eq 0 ] || die "清理旧 server release 产物失败（cargo clean --release -p crm-core -p crm-server，exit=$rc）"
@@ -243,7 +243,7 @@ for b in "${REQUIRED_BUILD_BINS[@]}"; do
 done
 say "server 二进制已产出: ${REQUIRED_BUILD_BINS[*]}"
 
-say "== 4/6 桌面构建与 pacman 打包（tauri CLI $TAURI_CLI_VERSION + makepkg） =="
+say "== 4/8 桌面构建与 pacman 打包（tauri CLI $TAURI_CLI_VERSION + makepkg） =="
 cargo clean --release --manifest-path "$ROOT/desktop/src-tauri/Cargo.toml" -p crm-desktop
 rc=$?
 [ "$rc" -eq 0 ] || die "清理旧 desktop release 产物失败（cargo clean，exit=$rc）"
@@ -301,7 +301,20 @@ fi
 verify_fresh "$BUILT_PKG"
 say "pacman 包已生成: $BUILT_PKG"
 
-say "== 5/6 源码归档（git archive HEAD） =="
+say "== 5/8 Windows 与 6/8 Android 在线客户端构建 =="
+[ -f "$ROOT/scripts/release-clients.sh" ] || die "缺少客户端构建脚本: scripts/release-clients.sh"
+bash "$ROOT/scripts/release-clients.sh" "$DIST" all
+rc=$?
+[ "$rc" -eq 0 ] || die "平台客户端构建失败（exit=$rc；日志 target/logs/{windows,android}-client-release.log）"
+WINDOWS_SETUP="$DIST/windows/x86_64/CRM-Car_${VERSION}_x64-setup.exe"
+ANDROID_APK="$DIST/android/CRM-Car_${VERSION}_universal.apk"
+[ -s "$WINDOWS_SETUP" ] || die "缺少 Windows 安装包: $WINDOWS_SETUP"
+[ -s "$ANDROID_APK" ] || die "缺少 Android APK: $ANDROID_APK"
+verify_fresh "$WINDOWS_SETUP"
+verify_fresh "$ANDROID_APK"
+say "Windows 安装包与 Android APK 已生成"
+
+say "== 7/8 源码归档（git archive HEAD） =="
 mkdir -p "$DIST/source"
 SRC_ARCHIVE="$DIST/source/crm-car-${VERSION}-src.tar.gz"
 git archive --format=tar --prefix="crm-car-${VERSION}/" HEAD | gzip -n -9 >"$SRC_ARCHIVE"
@@ -327,7 +340,7 @@ grep -q "^crm-car-${VERSION}/web/pnpm-lock.yaml$" "$ROOT/target/logs/source-arch
 SRC_FILE_COUNT="$(wc -l <"$ROOT/target/logs/source-archive-files.txt" | tr -d ' ')"
 say "源码归档文件数: $SRC_FILE_COUNT"
 
-say "== 6/6 组装 dist/r2 并校验 =="
+say "== 8/8 组装 dist/r2 并校验 =="
 mkdir -p "$DIST/arch/x86_64" "$DIST/server/x86_64/optional" \
   "$DIST/server/migrations" "$DIST/web/dist" "$DIST/licenses"
 install -m 0644 "$BUILT_PKG" "$DIST/arch/x86_64/"
@@ -403,6 +416,8 @@ BAK_SHA="$(sha256_of "$DIST/server/x86_64/crm-backup")"
 DR_SHA="$(sha256_of "$DIST/server/x86_64/crm-dr")"
 SEED_SHA="$(sha256_of "$DIST/server/x86_64/optional/crm-seed")"
 PERF_SHA="$(sha256_of "$DIST/server/x86_64/optional/crm-perf")"
+WINDOWS_SHA="$(sha256_of "$DIST/windows/x86_64/CRM-Car_${VERSION}_x64-setup.exe")"
+ANDROID_SHA="$(sha256_of "$DIST/android/CRM-Car_${VERSION}_universal.apk")"
 BUILD_END_UTC="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
 BUILD_END_EPOCH="$(date +%s)"
 BUILD_DURATION="$((BUILD_END_EPOCH - BUILD_START_EPOCH))"
@@ -467,6 +482,10 @@ artifact_crm_dr_sha256=${DR_SHA}
 artifact_crm_seed_sha256=${SEED_SHA}
 artifact_crm_perf_sha256=${PERF_SHA}
 artifact_source_archive_sha256=${SRC_SHA}
+artifact_windows_setup_sha256=${WINDOWS_SHA}
+artifact_android_apk_sha256=${ANDROID_SHA}
+windows_client_build=cargo-xwin + npx tauri build --runner cargo-xwin --target x86_64-pc-windows-msvc --bundles nsis --ci
+android_client_build=npm ci (android/src-tauri) + npx tauri android build --apk --target aarch64 x86_64 --ci + zipalign/apksigner sign
 EOF
 
 python3 - "$DIST" "$VERSION" "$PKGNAME" "$PKGREL" "$HEAD_COMMIT" "$HEAD_COMMIT_TIME" \
@@ -502,6 +521,10 @@ def purpose(rel: str) -> str:
         return "生产 Web 静态资源副本（已与 pacman 包内 web-dist 比对一致）"
     if rel.startswith("source/"):
         return "源码归档（git archive HEAD，不含 target/node_modules/dist）"
+    if rel.startswith("windows/x86_64/") and rel.endswith("-setup.exe"):
+        return "Windows x86_64 在线客户端 NSIS 安装包"
+    if rel.startswith("android/") and rel.endswith(".apk"):
+        return "Android 在线客户端 universal APK（arm64-v8a + x86_64，已签名）"
     if rel == "licenses/LICENSE":
         return "MIT 许可证"
     if rel == "BUILD-INFO":
@@ -543,6 +566,8 @@ lines = [
     "- web：`pnpm --dir web install --frozen-lockfile` → `pnpm --dir web build`",
     "- server：`cargo build --release --workspace --bins --locked`",
     "- desktop：`npx --yes --prefer-offline @tauri-apps/cli@2.13.1 build --bundles pacman --ci` → `makepkg -f --noconfirm`（PKGBUILD `cp -a` 已确定性改为 `cp -a --no-preserve=ownership`）",
+    "- windows client：`npx --yes --prefer-offline @tauri-apps/cli@2.13.1 build --runner cargo-xwin --target x86_64-pc-windows-msvc --bundles nsis --ci`",
+    "- android client：`npm ci`（android/src-tauri）→ `npx --yes --prefer-offline @tauri-apps/cli@2.13.1 android build --apk --target aarch64 x86_64 --ci` → `zipalign -p 4` → `apksigner sign`（签名密钥由环境变量提供，不入库）",
     "- source：`git archive HEAD`（`gzip -n`）",
     "",
     "## 文件清单",
@@ -555,7 +580,7 @@ for rel, size, digest, why in rows:
 lines += [
     "",
     "校验：在产物目录执行 `sha256sum -c SHA256SUMS`（`SHA256SUMS` 覆盖除自身外的全部文件，含本清单与 BUILD-INFO）。",
-    "生产必需集为 pacman 包 + `server/x86_64/{crm-server,crm-backup,crm-dr}` + `web/dist` + 源码归档；`crm-seed`/`crm-perf` 位于 `server/x86_64/optional/`，不进入生产必需集。",
+    "生产必需集为 pacman 包 + `server/x86_64/{crm-server,crm-backup,crm-dr}` + `web/dist` + 源码归档 + `windows/x86_64/` Windows 安装包 + `android/` Android APK；`crm-seed`/`crm-perf` 位于 `server/x86_64/optional/`，不进入生产必需集。",
     "",
 ]
 (dist / "MANIFEST.md").write_text("\n".join(lines), encoding="utf-8")
@@ -595,6 +620,8 @@ say "HEAD: $HEAD_COMMIT (${HEAD_COMMIT_TIME}) tags=${HEAD_TAGS} clean=${WORKTREE
 say "工具: ${RUSTC_VERSION} | ${CARGO_VERSION} | node ${NODE_VERSION} | pnpm ${PNPM_VERSION} | ${TAURI_CLI_VERSION_LINE} | ${MAKEPKG_VERSION}"
 say "pacman: dist/r2/arch/x86_64/${PKGNAME}-${VERSION}-${PKGREL}-x86_64.pkg.tar.zst sha256=${PKG_SHA}"
 say "server: dist/r2/server/x86_64/{crm-server,crm-backup,crm-dr} sha256=${SRV_SHA},${BAK_SHA},${DR_SHA}"
+say "windows: dist/r2/windows/x86_64/CRM-Car_${VERSION}_x64-setup.exe sha256=${WINDOWS_SHA}"
+say "android: dist/r2/android/CRM-Car_${VERSION}_universal.apk sha256=${ANDROID_SHA}"
 say "source: dist/r2/source/crm-car-${VERSION}-src.tar.gz sha256=${SRC_SHA}"
 say "web-dist: dist/r2/web/dist (${WEB_FILE_COUNT} files, tree sha256=${WEB_TREE_SHA}; package matches=yes)"
 say "MANIFEST.md sha256=${MANIFEST_SHA}"

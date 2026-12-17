@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { ApiClient, ApiError, type Account, type AttachmentMeta, type BatchOutcome, type Conflict, type Contract, type CustomFieldDef, type DuplicateCandidate, type Opportunity, type RejectedItem, type SavedView as ApiSavedView, type SyncStatus } from "./api";
+import { ApiClient, ApiError, isServerConfigurable, resolveApiBase, saveApiBase, type Account, type AttachmentMeta, type BatchOutcome, type Conflict, type Contract, type CustomFieldDef, type DuplicateCandidate, type Opportunity, type RejectedItem, type SavedView as ApiSavedView, type SyncStatus } from "./api";
 import { AdminUsers } from "./AdminUsers";
 import { detectLocale, formatDate, t, type Locale } from "./i18n";
 import {
@@ -34,6 +34,8 @@ export default function App() {
   const [logged, setLogged] = useState(false);
   const [mustChange, setMustChange] = useState(false);
   const [error, setError] = useState("");
+  const [serverConfigurable] = useState(isServerConfigurable);
+  const [serverUrl, setServerUrl] = useState(() => (serverConfigurable ? resolveApiBase() : ""));
   const [drill, setDrill] = useState<Drill>(null);
   const [permissionSeq, setPermissionSeq] = useState(0);
   const refreshingRef = useRef(false);
@@ -115,16 +117,32 @@ export default function App() {
   const onLogin = useCallback(async (login: string, password: string) => {
     setError("");
     try {
+      if (serverConfigurable) {
+        try {
+          api.baseUrl = saveApiBase(serverUrl);
+        } catch {
+          setError(t(locale, "auth.serverInvalid"));
+          return;
+        }
+      }
       const out = await api.login(login, password);
       setLogged(true);
       setMustChange(out.must_change_pwd);
     } catch (e) {
       setError(e instanceof ApiError ? e.message : String(e));
     }
-  }, [api]);
+  }, [api, locale, serverConfigurable, serverUrl]);
 
   if (!logged) {
-    return <LoginPage locale={locale} error={error} onSubmit={onLogin} />;
+    return (
+      <LoginPage
+        locale={locale}
+        error={error}
+        onSubmit={onLogin}
+        serverUrl={serverConfigurable ? serverUrl : undefined}
+        onServerChange={serverConfigurable ? setServerUrl : undefined}
+      />
+    );
   }
   if (mustChange) {
     return (
@@ -186,7 +204,19 @@ function navKey(page: Page): string {
   return `nav.${page}`;
 }
 
-export function LoginPage({ locale, error, onSubmit }: { locale: Locale; error: string; onSubmit: (login: string, password: string) => void }) {
+export function LoginPage({
+  locale,
+  error,
+  onSubmit,
+  serverUrl,
+  onServerChange,
+}: {
+  locale: Locale;
+  error: string;
+  onSubmit: (login: string, password: string) => void;
+  serverUrl?: string;
+  onServerChange?: (value: string) => void;
+}) {
   const [login, setLogin] = useState("admin");
   const [password, setPassword] = useState("");
   return (
@@ -199,6 +229,20 @@ export function LoginPage({ locale, error, onSubmit }: { locale: Locale; error: 
     >
       <h1>{t(locale, "app.title")}</h1>
       <p>{t(locale, "app.subtitle")}</p>
+      {serverUrl !== undefined && onServerChange && (
+        <label>
+          {t(locale, "auth.server")}
+          <input
+            type="text"
+            inputMode="url"
+            value={serverUrl}
+            onChange={(e) => onServerChange(e.target.value)}
+            placeholder="https://crm.example.com/api"
+            autoComplete="url"
+            spellCheck={false}
+          />
+        </label>
+      )}
       <label>
         {t(locale, "auth.login")}
         <input value={login} onChange={(e) => setLogin(e.target.value)} autoComplete="username" />

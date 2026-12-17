@@ -9,3 +9,6 @@
 .reqcache/
 .reqfile/
 .dsh/
+
+__pycache__/
+*.pyc

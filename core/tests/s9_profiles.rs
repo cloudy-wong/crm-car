@@ -594,21 +594,18 @@ fn s9_a4_migrate_legacy_from_old_version() {
 
     let store = ProfileStore::new(dir.path().join("crm-car"));
     let vault = Arc::new(MemoryVault::new());
-    let report = profile::migrate_legacy(
-        &store,
-        &*vault,
-        &legacy_path,
-        &key,
-        "MigratePass1",
-        "",
-        at,
-    )
-    .expect("旧版本库应能迁移成功");
+    let report =
+        profile::migrate_legacy(&store, &*vault, &legacy_path, &key, "MigratePass1", "", at)
+            .expect("旧版本库应能迁移成功");
     assert_eq!(report.record.login, "admin");
     assert_eq!(report.record.role_code, "admin");
 
     let migrated = Db::open(&store.profile_db(&report.record.profile_id), &key).unwrap();
-    assert_eq!(migrated.user_version().unwrap(), 6, "复制库应补齐到当前版本");
+    assert_eq!(
+        migrated.user_version().unwrap(),
+        6,
+        "复制库应补齐到当前版本"
+    );
     let integrity: String = migrated
         .conn()
         .query_row("PRAGMA integrity_check", [], |r| r.get(0))

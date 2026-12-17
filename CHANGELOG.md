@@ -1,6 +1,41 @@
 # Changelog
 
-本项目变更日志遵循“阶段收口即记录”的约定。版本号与 `Cargo.toml` 四处版本字段保持一致。
+本项目变更日志遵循“阶段收口即记录”的约定。版本号与八处版本字段（根 Cargo、`desktop/`、`windows/`、`android/` 的 Cargo 与 tauri 配置、`web/package.json`）保持一致。
+
+## [0.2.0] - 2026-12-17
+
+对应 `fix/ui-quality-remediation` 与 Windows/Android 在线客户端平台阶段（基线 `s9` / `v0.1.0`）。
+
+### Added
+
+- **Windows 在线客户端**：`windows/src-tauri/` Tauri 2 外壳，复用 `web/dist`，登录页填写自托管服务器地址；
+  NSIS 安装包 `CRM-Car_0.2.0_x64-setup.exe`。导出使用原生保存对话框；支持 `CRM_EXPORT_DIR` 自动化路径。
+- **Android 在线客户端**：`android/src-tauri/` Tauri 2 mobile 工程（含 `gen/android`），复用同一前端；
+  universal APK（arm64-v8a + x86_64）；Android 17+ 请求 `ACCESS_LOCAL_NETWORK` 运行时权限；
+  导出优先公共下载目录/回退应用数据目录。
+- **服务端 CORS**：允许 `tauri://localhost`、`http(s)://tauri.localhost` 与本地开发源；可用
+  `CRM_CORS_ORIGINS` 追加来源。
+- **构建与发行**：`scripts/release-clients.sh`；`scripts/release.sh` 与
+  `scripts/release/assemble-release.sh` 纳入 Windows/Android 产物；版本断言扩展为八处。
+- **UI 质量修复**：390 宽度响应式、加载/错误/空态、表单校验、详情业务字段呈现、无障碍标签、
+  登录表单 Enter、对比度、商机列语义与合同入口；R-017 文案资源化、BR-07 逐字段冲突 UI、
+  R-001 自定义字段 UI、R-008 viewer 导出禁用、R-009 候选差异与 override reason、R-011 201 条批量作业。
+- **修复**：旧版本本地 profile 迁移先补齐迁移再校验；无服务端 profile 解锁保持可写；
+  新增 `server/examples/demo_seed.rs` 演示数据工具。
+
+### Changed
+
+- 版本号提升至 `0.2.0`，八处版本字段（根 Cargo、`desktop/`、`windows/`、`android/` 的 Cargo 与 tauri 配置、
+  web/package.json）一致；桌面与客户端共用同一 `web/dist`。
+- `web/index.html` CSP 的 `connect-src` 允许 `http:`/`https:`，以支持在线客户端连接任意自托管服务器。
+- 发行包结构与文档索引加入 Windows/Android 产物与 `docs/release/PLATFORM-CLIENTS.md`。
+
+### Upgrade notes
+
+- 服务端/桌面数据库结构不变（`user_version = 6`，44 张表）；升级前仍须备份。
+- Windows/Android 在线客户端无本地数据库；Android 覆盖安装需使用同一签名密钥。
+- Windows 安装包未签名；Android APK 使用本机发布密钥签名（非 Play 上架）；Windows 客户端未在真实
+  Windows 主机运行，Android 仅 API 37 x86_64 模拟器验证。
 
 ## [0.1.0] - 2026-12
 

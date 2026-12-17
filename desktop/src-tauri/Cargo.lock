@@ -787,7 +787,7 @@ dependencies = [
 
 [[package]]
 name = "crm-core"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "aes-gcm",
  "argon2",
@@ -811,7 +811,7 @@ dependencies = [
 
 [[package]]
 name = "crm-desktop"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "axum",
  "base64 0.22.1",
@@ -831,7 +831,7 @@ dependencies = [
 
 [[package]]
 name = "crm-server"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "age",
  "argon2",

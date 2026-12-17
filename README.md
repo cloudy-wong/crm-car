@@ -3,16 +3,16 @@
 <div align="center">
   <h1 align="center">CRM-Car</h1>
   <p align="center"><strong>Local-first B2B CRM for small sales teams</strong></p>
-  <p align="center">Arch Linux desktop · Web · self-hosted sync service</p>
+  <p align="center">Arch Linux desktop · Windows online client · Android online client · Web · self-hosted sync service</p>
 </div>
 
 <div align="center">
   <a href="https://github.com/cloudy-wong/crm-car/blob/master/LICENSE"><img src="https://img.shields.io/github/license/cloudy-wong/crm-car?style=for-the-badge&color=blue" alt="MIT License"></a>
   <a href="https://github.com/cloudy-wong/crm-car/stargazers"><img src="https://img.shields.io/github/stars/cloudy-wong/crm-car?style=for-the-badge&color=blue" alt="GitHub stars"></a>
-  <img src="https://img.shields.io/badge/status-v0.1.0%20released-brightgreen?style=for-the-badge" alt="Status: v0.1.0 released">
-  <img src="https://img.shields.io/badge/tests-316%20%2B%2030%20%2B%208%20passed-brightgreen?style=for-the-badge" alt="Tests passed">
+  <img src="https://img.shields.io/badge/status-v0.2.0%20released-brightgreen?style=for-the-badge" alt="Status: v0.2.0 released">
+  <img src="https://img.shields.io/badge/tests-317%20%2B%2045%20%2B%209%20passed-brightgreen?style=for-the-badge" alt="Tests passed">
   <br/>
-  <img src="https://img.shields.io/badge/platform-Arch%20Linux-1793D1?style=for-the-badge&logo=archlinux&logoColor=white" alt="Platform: Arch Linux">
+  <img src="https://img.shields.io/badge/platform-Linux%20%7C%20Windows%20%7C%20Android-1793D1?style=for-the-badge" alt="Platform: Linux / Windows / Android">
   <img src="https://img.shields.io/badge/Rust-1.85%2B-orange?style=for-the-badge&logo=rust&logoColor=white" alt="Rust 1.85+">
   <img src="https://img.shields.io/badge/Tauri-2-24C8DB?style=for-the-badge&logo=tauri&logoColor=white" alt="Tauri 2">
   <img src="https://img.shields.io/badge/React-18-61DAFB?style=for-the-badge&logo=react&logoColor=black" alt="React 18">
@@ -25,12 +25,12 @@
 
 **English** | [简体中文](./README.zh-CN.md)
 
-CRM-Car is a self-hosted, local-first CRM built for **5–30 person B2B sales teams**. It ships as an Arch Linux desktop app (Tauri 2 + SQLCipher), a React/TypeScript web client, and a self-hosted Rust sync service, all sharing one domain model, one migration set and one server-enforced rule set.
+CRM-Car is a self-hosted, local-first CRM built for **5–30 person B2B sales teams**. It ships as an Arch Linux desktop app (Tauri 2 + SQLCipher), a React/TypeScript web client, a self-hosted Rust sync service, and (since 0.2.0) Windows/Android online clients. All clients share one domain model, one migration set and one server-enforced rule set; the Windows/Android clients reuse the web UI and connect to a self-hosted `crm-server`.
 
 Manage **accounts, contacts, opportunities, contracts and line items, products, activities, tasks and tags**; enforce **16 business rules** across **5 state machines**; extend the data model with **12 custom field types** and saved views; import/export CSV and XLSX; run **12 sales metrics and 10 charts**; and collaborate with role/scope permissions, field-level masking, append-only audit and conflict-resolving sync. Desktop data lives in an encrypted local database and remains available offline.
 
 > [!IMPORTANT]
-> This is a **verified delivery**, not a prototype. Scope, acceptance matrix, evidence and known gaps are recorded in the [acceptance report](./deliverables/施工与验收报告.md) (Chinese), the [status file](./docs/STATUS.md) and the [S9 state](./s9/STATE.md). Current status: **v0.1.0 released** (tag [`v0.1.0`](https://github.com/cloudy-wong/crm-car/tree/v0.1.0); S9 delivered at tag `s9`), full gate passing, R-001…R-018 acceptance matrix complete.
+> This is a **verified delivery**, not a prototype. Scope, acceptance matrix, evidence and known gaps are recorded in the [acceptance report](./deliverables/施工与验收报告.md) (Chinese), the [status file](./docs/STATUS.md) and the [S9 state](./s9/STATE.md). Current status: **v0.2.0 released** (adds Windows/Android online clients and the UI quality remediation; tag [`v0.2.0`](https://github.com/cloudy-wong/crm-car/tree/v0.2.0)). S9 was delivered at tag `s9`; full gate passing, R-001…R-018 acceptance matrix complete.
 
 <p align="center">
   <img src="./deliverables/evidence/png/chart-export.png" alt="Chart export example" width="640">
@@ -71,7 +71,7 @@ bash scripts/dev.sh
 - Sync server: <http://127.0.0.1:8787>
 - The first login is `admin` / `AdminPassw0rd!` and **forces a password change**. Set `CRM_ADMIN_PASSWORD` to choose a different bootstrap password.
 - `scripts/dev.sh` uses a fixed development key and `data/crm-server.db`. Do not reuse that key in production: configure `CRM_KEY_FILE` (mode 0600/0400) or a systemd credential, and set `CRM_ADMIN_PASSWORD`, `CRM_DB` and `CRM_BIND` explicitly.
-- For remote deployments, put the server behind a same-origin reverse proxy. The default build binds `127.0.0.1:8787` and allows only the local `http://localhost:5173` / `https://localhost:5173` origins, so open the dev UI through `localhost` (not `127.0.0.1`).
+- For remote deployments, put the server behind a same-origin reverse proxy. The default build binds `127.0.0.1:8787` and allows the dev origins plus the Tauri WebView origins (`http(s)://tauri.localhost`, `tauri://localhost`); add other origins with a comma-separated `CRM_CORS_ORIGINS`. Opening the dev UI through `localhost` is still recommended.
 
 ### Desktop app
 
@@ -113,6 +113,7 @@ The desktop is packaged as a pacman package (`crm-car-bin`). The exact verified 
 | **Multi-user** | Admin user-management UI/API, teams, roles (`admin`, `director`, `manager`, `rep`, `viewer`), scopes (`self`, `team`, `team_tree`, `all`), server-side field masking for amounts, tax IDs, phones and internal notes, last-admin protection, forced password change and lockout after repeated failures. |
 | **Sync & conflict handling** | Incremental `change_log` sync with `change_id` idempotency, `row_version` optimistic locking, field-level auto-merge for disjoint edits, conflict table plus UI adjudication, tombstones, server-authoritative identity sync and controlled owner/team transfer with visible `rejected(server)` items. |
 | **Desktop** | Tauri 2 shell with an embedded axum server and local SQLCipher, one profile per user, first login online, offline unlock read-only, legacy migration, and a background sync loop with manual “Sync now”. |
+| **Windows / Android online clients** | Tauri 2 shells reuse the same React/TS UI and configure a self-hosted server address on the login page; a Windows NSIS installer and an Android universal APK (arm64-v8a + x86_64) ship in 0.2.0. They require a reachable `crm-server` and do not provide a local offline database or DPAPI. |
 | **Attachments** | SHA-256 content addressing, 4 MiB resumable chunks, files up to 200 MB, deduplication, AES-256-GCM, server-managed CEK/KEK, admin-only internal attachments streamed from the server, and client-side on-demand download with retry, offline queue and GC. |
 | **Operations** | 15-minute WAL-based incremental local backups, daily full snapshots, encrypted offsite snapshots to S3-compatible storage or SFTP (age), GFS retention, restore/verify/drill CLI, and a verified 30-user / 30-minute concurrency soak. |
 
@@ -148,28 +149,25 @@ s9/            S9 plans, designs, evidence and state
 
 ## 📦 Release
 
-Current version: **0.1.0**. Release units R1–R6 are done: release metadata (version assertion, changelog,
-release notes, known limitations, third-party notices, SBOM), the reproducible build script with staging
-artifacts in the git-ignored `dist/r2/`, deployment units/reverse-proxy examples, install/upgrade/rollback/deploy
-documents, isolated-root install/uninstall/smoke verification (R5), and the assembled release package in the
-git-ignored `dist/crm-car-v0.1.0/` with `MANIFEST.md`/`SHA256SUMS` self-checks and a local annotated tag
-`v0.1.0` (R6). The `master` branch and release tags (`rel.r0`…`rel.r5`, `v0.1.0`) were pushed to GitHub on
-2026-12-15; the annotated tag [`v0.1.0`](https://github.com/cloudy-wong/crm-car/tree/v0.1.0) identifies the
-release source. The [GitHub Release v0.1.0](https://github.com/cloudy-wong/crm-car/releases/tag/v0.1.0)
-provides the complete package (`crm-car-v0.1.0.tar.gz`), the Arch Linux pacman package, the source archive
-and a checksum file. The git-ignored release package can also be rebuilt with `bash scripts/release.sh`
-followed by `bash scripts/release/assemble-release.sh`. Untested boundaries remain as listed in the known
-limitations.
+Current version: **0.2.0**. It adds a Windows x64 online client (NSIS installer) and an Android online client
+(universal APK, arm64-v8a + x86_64) on top of 0.1.0 (Arch Linux desktop, Web, server, backup/DR), and includes
+the 2026-12-17 UI quality remediation. The release package contains the Windows/Android clients, the Arch
+pacman package, server, Web build, source archive and checksums; rebuild with `bash scripts/release.sh`
+(requires the client toolchains) followed by `bash scripts/release/assemble-release.sh`. Release notes are in
+[GitHub Release v0.2.0](https://github.com/cloudy-wong/crm-car/releases/tag/v0.2.0) and
+[`docs/release/RELEASE-NOTES.md`](./docs/release/RELEASE-NOTES.md). Untested boundaries remain as listed in
+the known limitations.
 
 | Release document | Contents |
 |---|---|
-| [Release notes](./docs/release/RELEASE-NOTES.md) | 0.1.0 scope, current release status, upgrade notes |
-| [Known limitations](./docs/release/KNOWN-LIMITATIONS.md) | All 17 untested items from acceptance report §10.2 and non-goal boundaries |
-| [Install](./docs/release/INSTALL.md) | Arch x86_64 desktop pacman install/first login/keys; server install (user, dirs, key, env, systemd, migrations, health); same-origin web, proxy and TLS |
+| [Release notes](./docs/release/RELEASE-NOTES.md) | 0.2.0 scope, current release status, upgrade notes |
+| [Windows / Android online clients](./docs/release/PLATFORM-CLIENTS.md) | Architecture, CORS, build prerequisites, installation and untested boundaries |
+| [Known limitations](./docs/release/KNOWN-LIMITATIONS.md) | The 17 historical untested items from acceptance report §10.2, non-goal boundaries and 0.2.0 client status |
+| [Install](./docs/release/INSTALL.md) | Arch x86_64 desktop pacman install; Windows/Android online clients; server install (user, dirs, key, env, systemd, migrations, health); same-origin web, proxy and TLS |
 | [Upgrade](./docs/release/UPGRADE.md) | Backup-first upgrade, automatic `user_version=6` migration, server, web and desktop upgrade and verification |
 | [Rollback](./docs/release/ROLLBACK.md) | Code/binary rollback, `crm-backup`/`crm-dr` restore, desktop profile restore and verification |
 | [Deploy](./docs/release/DEPLOY.md) | Deployment topology, systemd/keys, same-origin reverse proxy, backup timer, DR entry, logs and R3 untested boundaries |
-| [CHANGELOG](./CHANGELOG.md) | 0.1.0 capability summary (S0–S9) and upgrade notes |
+| [CHANGELOG](./CHANGELOG.md) | 0.2.0 and 0.1.0 capability summaries and upgrade notes |
 | [Third-party notices](./docs/release/THIRD-PARTY-NOTICES.md) | Dependency names/versions/licenses generated offline from the lockfiles |
 | [SBOM](./docs/release/SBOM.json) | CycloneDX 1.5 JSON dependency inventory (same source as the notices) |
 | [Release docs index](./docs/release/README.md) | Index of release documents and generation/check commands |
@@ -188,6 +186,7 @@ Version check: `bash scripts/release/check-versions.sh`. Regenerate notices/SBOM
 | [Status](./docs/STATUS.md) | Current stage, gates, handoff notes and reproducible commands |
 | [Requirement → test matrix](./docs/R-MATRIX.md) | R-001…R-018 and their test cases |
 | [S9 state](./s9/STATE.md) | S9 units, evidence, gates and residual risks |
+| [Windows/Android online clients](./docs/release/PLATFORM-CLIENTS.md) | Online client architecture, build and installation |
 | [S9 designs](./s9/design/) | Identity/permissions, attachments, disaster recovery |
 | [Sync protocol mapping](./docs/S8.4-B-同步协议映射.md) | Local database ↔ server sync semantics |
 | [Incremental backup design](./docs/S8.4-D-页级增量设计.md) | 15-minute WAL-based local backups |
@@ -211,13 +210,14 @@ bash s9/scripts/full-gate.sh 12
 python3 kit/scripts/verify.py --report deliverables/施工与验收报告.md --repo .
 ```
 
-Latest full gate (2026-12-15, tag `s9`):
+Latest verification (2026-12-17, 0.2.0 platform-client stage):
 
 | Check | Result |
 |---|---|
-| `cargo test --workspace` | **316 passed / 0 failed** |
-| Web tests | **30 passed / 7 files** |
-| Desktop tests | **8 passed** |
+| `cargo test --workspace` | **317 passed / 0 failed** |
+| Web tests | **45 passed / 9 files** |
+| Desktop tests | **9 passed** |
+| Windows/Android shell tests | **2 passed each** |
 | Static audit | `ok=true`, 14 checks |
 | Report verifier | **0 hard failures, 0 warnings** |
 
@@ -231,7 +231,8 @@ Latest full gate (2026-12-15, tag `s9`):
 - Desktop GTK dialogs are not automated; the second-instance lock is covered through a core subprocess. Real desktop↔server TCP end-to-end coverage for identity, ownership and attachments is not present; client-side 200 MB end-to-end download/crash recovery is not present; internal attachments have no UI viewer yet.
 - The user-management UI is covered by jsdom and a mocked API, not a real browser.
 - The rejected-items list reads the local sync table; its visibility against a standalone sync server is not end-to-end verified.
-- Windows and Android clients, 2FA/SSO, email recovery, automatic HA failover, deb/rpm/AppImage packages, auto-update and code signing are out of scope.
+- Windows and Android are **online** clients; local offline databases, Windows DPAPI, mobile background sync and system notifications are outside 0.2.0. The Windows client has not been run on a real Windows host and Android was verified only on an API 37 x86_64 emulator; neither has Windows/Android code signing or store distribution.
+- 2FA/SSO, email recovery, automatic HA failover, deb/rpm/AppImage packages, auto-update and Windows Authenticode signing are out of scope.
 - CSV and XLSX are supported; legacy `.xls` and ODS are not.
 
 The complete list with reasons is in §10.2 of the [acceptance report](./deliverables/施工与验收报告.md).

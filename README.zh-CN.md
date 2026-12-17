@@ -3,16 +3,16 @@
 <div align="center">
   <h1 align="center">CRM-Car</h1>
   <p align="center"><strong>面向 5–30 人销售团队的本地优先 B2B CRM</strong></p>
-  <p align="center">Arch Linux 桌面端 · Web 端 · 自托管同步服务</p>
+  <p align="center">Arch Linux 桌面端 · Windows 在线客户端 · Android 在线客户端 · Web 端 · 自托管同步服务</p>
 </div>
 
 <div align="center">
   <a href="https://github.com/cloudy-wong/crm-car/blob/master/LICENSE"><img src="https://img.shields.io/github/license/cloudy-wong/crm-car?style=for-the-badge&color=blue" alt="MIT License"></a>
   <a href="https://github.com/cloudy-wong/crm-car/stargazers"><img src="https://img.shields.io/github/stars/cloudy-wong/crm-car?style=for-the-badge&color=blue" alt="GitHub stars"></a>
-  <img src="https://img.shields.io/badge/status-v0.1.0%20released-brightgreen?style=for-the-badge" alt="状态：v0.1.0 已发布">
-  <img src="https://img.shields.io/badge/tests-316%20%2B%2030%20%2B%208%20passed-brightgreen?style=for-the-badge" alt="测试通过">
+  <img src="https://img.shields.io/badge/status-v0.2.0%20released-brightgreen?style=for-the-badge" alt="状态：v0.2.0 已发布">
+  <img src="https://img.shields.io/badge/tests-317%20%2B%2045%20%2B%209%20passed-brightgreen?style=for-the-badge" alt="测试通过">
   <br/>
-  <img src="https://img.shields.io/badge/platform-Arch%20Linux-1793D1?style=for-the-badge&logo=archlinux&logoColor=white" alt="平台：Arch Linux">
+  <img src="https://img.shields.io/badge/platform-Linux%20%7C%20Windows%20%7C%20Android-1793D1?style=for-the-badge" alt="平台：Linux / Windows / Android">
   <img src="https://img.shields.io/badge/Rust-1.85%2B-orange?style=for-the-badge&logo=rust&logoColor=white" alt="Rust 1.85+">
   <img src="https://img.shields.io/badge/Tauri-2-24C8DB?style=for-the-badge&logo=tauri&logoColor=white" alt="Tauri 2">
   <img src="https://img.shields.io/badge/React-18-61DAFB?style=for-the-badge&logo=react&logoColor=black" alt="React 18">
@@ -25,12 +25,12 @@
 
 [English](./README.md) | **简体中文**
 
-CRM-Car 是一套**自托管、本地优先**的 B2B 客户关系管理系统，面向 **5–30 人的销售团队**。它由三部分组成：Arch Linux 桌面端（Tauri 2 + SQLCipher）、React/TypeScript Web 端，以及自托管 Rust 同步服务。三者共用同一套领域模型、同一套迁移脚本和同一套由服务端裁决的业务规则。
+CRM-Car 是一套**自托管、本地优先**的 B2B 客户关系管理系统，面向 **5–30 人的销售团队**。它由 Arch Linux 桌面端（Tauri 2 + SQLCipher）、React/TypeScript Web 端、自托管 Rust 同步服务，以及 0.2.0 新增的 Windows/Android 在线客户端组成。各端共用同一套领域模型、同一套迁移脚本和同一套由服务端裁决的业务规则；Windows/Android 客户端复用 Web 界面并连接自托管的 `crm-server`。
 
 你可以用它管理**客户、联系人、商机、合同与明细行、产品、活动、任务和标签**；在 **5 套状态机**上执行 **16 条业务规则**；用 **12 种自定义字段类型**和保存视图扩展数据模型；导入/导出 CSV 与 XLSX；查看 **12 个销售指标和 10 张图表**；并通过角色/数据范围权限、字段级掩码、只追加审计和可裁决冲突的同步进行多人协作。桌面端数据保存在本地加密数据库中，可离线访问。
 
 > [!IMPORTANT]
-> 这是一个**已验收的交付物**，不是演示原型。范围、验收矩阵、证据与已知缺口记录在[施工与验收报告](./deliverables/施工与验收报告.md)、[STATUS](./docs/STATUS.md) 和 [S9 状态](./s9/STATE.md) 中。当前状态：**v0.1.0 已发布**（tag [`v0.1.0`](https://github.com/cloudy-wong/crm-car/tree/v0.1.0)；S9 已于 tag `s9` 交付），全量门禁通过，R-001…R-018 验收矩阵完整。
+> 这是一个**已验收的交付物**，不是演示原型。范围、验收矩阵、证据与已知缺口记录在[施工与验收报告](./deliverables/施工与验收报告.md)、[STATUS](./docs/STATUS.md) 和 [S9 状态](./s9/STATE.md) 中。当前状态：**v0.2.0 已发布**（新增 Windows/Android 在线客户端与 UI 质量修复；tag [`v0.2.0`](https://github.com/cloudy-wong/crm-car/tree/v0.2.0)）。S9 已于 tag `s9` 交付，全量门禁通过，R-001…R-018 验收矩阵完整。
 
 <p align="center">
   <img src="./deliverables/evidence/png/chart-export.png" alt="图表导出示例" width="640">
@@ -71,7 +71,7 @@ bash scripts/dev.sh
 - 同步服务：<http://127.0.0.1:8787>
 - 首次登录账号为 `admin` / `AdminPassw0rd!`，**登录后强制改密**。可以用 `CRM_ADMIN_PASSWORD` 指定初始密码。
 - `scripts/dev.sh` 使用固定的开发密钥和 `data/crm-server.db`。生产环境不要沿用这套配置：请设置 `CRM_KEY_FILE`（权限 0600/0400）或 systemd 凭据，并显式配置 `CRM_ADMIN_PASSWORD`、`CRM_DB`、`CRM_BIND`。
-- 远程部署时把服务放在同源反向代理后面。默认绑定 `127.0.0.1:8787`，CORS 只允许本地 `http://localhost:5173` / `https://localhost:5173` 源，因此开发时请通过 `localhost` 访问界面（不要用 `127.0.0.1`）。
+- 远程部署时把服务放在同源反向代理后面。默认绑定 `127.0.0.1:8787`，CORS 允许开发端口与 Tauri WebView 源（`http(s)://tauri.localhost`、`tauri://localhost`）；其他部署来源用逗号分隔的 `CRM_CORS_ORIGINS` 追加。开发时仍建议通过 `localhost` 访问界面。
 
 ### 桌面端
 
@@ -113,6 +113,7 @@ bash scripts/seed.sh --accounts 100000 --contacts 200000 --opps 300000 --activit
 | **多用户** | 管理端用户管理 UI/API、团队、角色（`admin`、`director`、`manager`、`rep`、`viewer`）、数据范围（`self`、`team`、`team_tree`、`all`）、服务端字段级掩码（金额、税号、手机、内部备注）、最后管理员保护、首登强制改密、连续失败锁定。 |
 | **同步与冲突** | 基于 `change_log` 的增量同步、`change_id` 幂等、`row_version` 乐观锁、不相交字段自动合并、冲突表与 UI 裁决、墓碑、服务端权威的身份同步，以及受控的归属/团队转交与 `rejected(server)` 可见拒绝。 |
 | **桌面端** | Tauri 2 壳内嵌 axum 本地服务与本地 SQLCipher；一人一 profile；首次登录需联网、离线解锁只读；旧库迁移；后台同步循环与手动“立即同步”。 |
+| **Windows / Android 在线客户端** | Tauri 2 外壳复用同一套 React/TS 界面，登录页配置自托管服务器地址；Windows NSIS 安装包与 Android universal APK（arm64-v8a + x86_64）随 0.2.0 发行。需连接可访问的 `crm-server`，不提供本地离线库/DPAPI。 |
 | **附件** | SHA-256 内容寻址、4 MiB 分块断点续传、单文件 200 MB、去重、AES-256-GCM；CEK/KEK 由服务端管理；内部附件仅 admin 可见、由服务端解密流式返回；客户端按需下载、重试、离线队列与 GC。 |
 | **运维与容灾** | 15 分钟 WAL 页级本地增量备份、每日全量、S3 兼容/SFTP 加密异地快照（age）、GFS 保留策略、恢复/校验/演练 CLI；已通过 30 用户 × 30 分钟并发压测。 |
 
@@ -148,26 +149,24 @@ s9/            S9 计划、设计、证据与状态
 
 ## 📦 发行
 
-当前版本：**0.1.0**。发行单元 R1–R6 已完成：发行元数据（版本一致性断言、变更日志、发行说明、已知限制、
-第三方声明与 SBOM）、可复现构建脚本与暂存产物（git 忽略的 `dist/r2/`）、部署单元/反向代理示例、
-安装/升级/回滚/部署文档、隔离 root 安装/卸载/冒烟验证（R5），以及最终发行包（git 忽略的
-`dist/crm-car-v0.1.0/`，含 `MANIFEST.md`/`SHA256SUMS` 自校验，R6）与 annotated tag
-[`v0.1.0`](https://github.com/cloudy-wong/crm-car/tree/v0.1.0)。`master` 分支与发行标签
-（`rel.r0`…`rel.r5`、`v0.1.0`）已于 2026-12-15 推送到 GitHub；
-[GitHub Release v0.1.0](https://github.com/cloudy-wong/crm-car/releases/tag/v0.1.0) 提供完整发行包
-（`crm-car-v0.1.0.tar.gz`）、Arch Linux pacman 安装包、源码归档与校验文件。git 忽略的发行包也可以用
-`bash scripts/release.sh` 与 `bash scripts/release/assemble-release.sh` 重新构建。未测边界仍以已知
-限制文件为准。
+当前版本：**0.2.0**。在 0.1.0（Arch Linux 桌面、Web、服务端、备份/容灾）的基础上，0.2.0 增加
+Windows x64 在线客户端（NSIS 安装包）与 Android 在线客户端（universal APK，arm64-v8a + x86_64），
+并纳入 2026-12-17 的 UI 质量修复。发行包包含 Windows/Android 客户端、Arch pacman 包、服务端、Web
+静态构建、源码归档与校验文件；`bash scripts/release.sh`（需要客户端工具链）→
+`bash scripts/release/assemble-release.sh` 可重新构建。发行说明见
+[GitHub Release v0.2.0](https://github.com/cloudy-wong/crm-car/releases/tag/v0.2.0) 与
+[`docs/release/RELEASE-NOTES.md`](./docs/release/RELEASE-NOTES.md)。未测边界仍以已知限制文件为准。
 
 | 发行文档 | 内容 |
 |---|---|
-| [发行说明](./docs/release/RELEASE-NOTES.md) | 0.1.0 范围、当前发行状态、升级注意 |
-| [已知限制](./docs/release/KNOWN-LIMITATIONS.md) | 验收报告 §10.2 全部 17 条未测项与非目标边界 |
-| [安装](./docs/release/INSTALL.md) | Arch x86_64 桌面 pacman 安装/首次登录/密钥；服务端安装（用户、目录、密钥、env、systemd、迁移、健康检查）；同源 Web/反代/TLS |
+| [发行说明](./docs/release/RELEASE-NOTES.md) | 0.2.0 范围、当前发行状态、升级注意 |
+| [Windows / Android 在线客户端](./docs/release/PLATFORM-CLIENTS.md) | 架构、CORS、构建前置、安装与未测边界 |
+| [已知限制](./docs/release/KNOWN-LIMITATIONS.md) | 验收报告 §10.2 的 17 条历史未测项、非目标边界与 0.2.0 客户端状态 |
+| [安装](./docs/release/INSTALL.md) | Arch x86_64 桌面 pacman 安装；Windows/Android 在线客户端；服务端安装（用户、目录、密钥、env、systemd、迁移、健康检查）；同源 Web/反代/TLS |
 | [升级](./docs/release/UPGRADE.md) | 备份先行、自动迁移 `user_version=6`、服务端/Web/桌面升级与验证 |
 | [回滚](./docs/release/ROLLBACK.md) | 代码/二进制回退、`crm-backup`/`crm-dr` 恢复、桌面 profile 回滚与验证 |
 | [部署](./docs/release/DEPLOY.md) | 部署拓扑、systemd/密钥、同源反向代理、备份 timer、容灾入口、日志与 R3 未测边界 |
-| [CHANGELOG](./CHANGELOG.md) | 0.1.0 能力摘要（S0–S9）与升级注意 |
+| [CHANGELOG](./CHANGELOG.md) | 0.2.0 与 0.1.0 能力摘要与升级注意 |
 | [第三方声明](./docs/release/THIRD-PARTY-NOTICES.md) | 由锁文件离线生成的依赖名/版本/许可证清单 |
 | [SBOM](./docs/release/SBOM.json) | CycloneDX 1.5 JSON 依赖清单（与第三方声明同一数据源） |
 | [发行文档索引](./docs/release/README.md) | 发行文档索引与生成/校验命令 |
@@ -186,6 +185,7 @@ s9/            S9 计划、设计、证据与状态
 | [STATUS](./docs/STATUS.md) | 当前阶段、门禁、交接信息与可复现命令 |
 | [R → 用例矩阵](./docs/R-MATRIX.md) | R-001…R-018 与对应用例 |
 | [S9 状态](./s9/STATE.md) | S9 各单元、证据、门禁与残余风险 |
+| [Windows/Android 在线客户端](./docs/release/PLATFORM-CLIENTS.md) | 在线客户端架构、构建与安装 |
 | [S9 设计](./s9/design/) | 身份与权限、附件、容灾 |
 | [同步协议映射](./docs/S8.4-B-同步协议映射.md) | 本地库与远端 server 的同步语义 |
 | [页级增量备份设计](./docs/S8.4-D-页级增量设计.md) | 15 分钟 WAL 增量备份 |
@@ -209,13 +209,14 @@ bash s9/scripts/full-gate.sh 12
 python3 kit/scripts/verify.py --report deliverables/施工与验收报告.md --repo .
 ```
 
-最近一次全量门禁（2026-12-15，tag `s9`）：
+最近一次测试与验证（2026-12-17，0.2.0 平台客户端阶段）：
 
 | 检查 | 结果 |
 |---|---|
-| `cargo test --workspace` | **316 passed / 0 failed** |
-| Web 测试 | **30 passed / 7 files** |
-| 桌面端测试 | **8 passed** |
+| `cargo test --workspace` | **317 passed / 0 failed** |
+| Web 测试 | **45 passed / 9 files** |
+| 桌面端测试 | **9 passed** |
+| Windows/Android 壳测试 | **各 2 passed** |
 | 静态审计 | `ok=true`，14 项 |
 | 报告自检 | **硬错误 0、警告 0** |
 
@@ -229,7 +230,8 @@ python3 kit/scripts/verify.py --report deliverables/施工与验收报告.md --r
 - 桌面端 GTK 对话框未做自动化；第二实例锁通过 core 子进程验证。真实桌面端↔服务端的身份/归属/附件 TCP 端到端未做；客户端 200 MB 端到端下载与崩溃恢复未做；内部附件暂无 UI 查看器。
 - 用户管理 UI 由 jsdom + mock API 覆盖，尚未在真实浏览器中验证。
 - 服务端拒绝项的红点列表读取本地同步表；在独立 sync server 部署下该列表的端到端可见性未验证。
-- Windows/Android 客户端、2FA/SSO、邮件找回、HA 自动切换、deb/rpm/AppImage、自动更新与代码签名不在本期范围。
+- Windows/Android 已提供**在线**客户端；其离线本地库、Windows DPAPI、移动端后台同步与系统通知不在 0.2.0 范围。Windows 客户端未在真实 Windows 主机运行验证，Android 仅在 API 37 x86_64 模拟器验证；两者均未做 Windows/Android 代码签名或商店分发。
+- 2FA/SSO、邮件找回、HA 自动切换、deb/rpm/AppImage、自动更新与 Windows Authenticode 签名不在本期范围。
 - 导入导出支持 CSV 与 XLSX，不支持旧版 `.xls` 与 ODS。
 
 完整清单与原因见[施工与验收报告](./deliverables/施工与验收报告.md) §10.2。

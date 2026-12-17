@@ -27,11 +27,25 @@ async fn main() {
     }
     let state = ServerState::new(db, Arc::new(MemoryFiles::new()), key, Arc::new(SystemClock));
     let addr = std::env::var("CRM_BIND").unwrap_or_else(|_| "127.0.0.1:8787".to_string());
+    // 浏览器开发端口 + Tauri 在线客户端 WebView 来源；额外来源可用 CRM_CORS_ORIGINS 逗号分隔。
+    let mut origins: Vec<axum::http::HeaderValue> = vec![
+        "https://localhost:5173".parse().expect("origin"),
+        "http://localhost:5173".parse().expect("origin"),
+        "tauri://localhost".parse().expect("origin"),
+        "http://tauri.localhost".parse().expect("origin"),
+        "https://tauri.localhost".parse().expect("origin"),
+    ];
+    if let Ok(extra) = std::env::var("CRM_CORS_ORIGINS") {
+        for origin in extra.split(',').map(str::trim).filter(|v| !v.is_empty()) {
+            if let Ok(value) = origin.parse::<axum::http::HeaderValue>() {
+                origins.push(value);
+            } else {
+                eprintln!("忽略无效 CORS 来源: {origin}");
+            }
+        }
+    }
     let cors = CorsLayer::new()
-        .allow_origin([
-            "https://localhost:5173".parse().expect("origin"),
-            "http://localhost:5173".parse().expect("origin"),
-        ])
+        .allow_origin(origins)
         .allow_methods(Any)
         .allow_headers(Any);
     let app = crm_server::router(state).layer(cors);

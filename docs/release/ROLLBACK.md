@@ -1,13 +1,13 @@
 # CRM-Car 回滚与恢复指南（ROLLBACK）
 
-> 适用：CRM-Car `0.1.0`（Arch Linux x86_64 桌面 + 自托管服务端 + 同源 Web）。
+> 适用：CRM-Car `0.2.0`（Arch Linux x86_64 桌面 + 自托管服务端 + 同源 Web）。
 > 升级步骤见 [`UPGRADE.md`](./UPGRADE.md)，部署与备份运维见 [`DEPLOY.md`](./DEPLOY.md)，未测边界见
 > [`KNOWN-LIMITATIONS.md`](./KNOWN-LIMITATIONS.md)。
 >
 > 回滚原则：先确认故障与版本；**永远保留现场与最近可用备份**；恢复前停止 `crm-server` 与
 > `crm-backup.timer`；不在运行中的库上直接覆盖或执行手工 SQL。备份恢复会回到备份时点，备份之后的
 > 写入会丢失（RPO 由备份/触发频率决定）。
-> 最终发行包位于 `dist/crm-car-v0.1.0/`；在包内执行时把 `dist/crm-car-v0.1.0/` 前缀视为包根，并把
+> 最终发行包位于 `dist/crm-car-v0.2.0/`；在包内执行时把 `dist/crm-car-v0.2.0/` 前缀视为包根，并把
 > `scripts/proxy/`、`scripts/systemd/` 分别理解为包内 `server` 目录下的 `proxy`、`systemd` 子目录。
 
 ## 1. 选择回滚路径
@@ -18,7 +18,7 @@
 | 新版本已自动迁移数据库，需要回到旧结构 | 第 3 节（本地备份恢复）或第 4 节（DR 归档恢复）+ 旧版本二进制；不要手工执行 down SQL |
 | 当前库损坏/误删 | 第 3 节或第 4 节恢复到新路径校验后再替换 |
 | 桌面端新包异常 | 第 5 节：恢复 profile 备份并重装旧包 |
-| Web 前端静态资源异常 | 重跑 `dist/crm-car-v0.1.0/server/proxy/install-web.sh` 部署与当前服务端匹配的 `web/dist`，或随服务端一并回滚 |
+| Web 前端静态资源异常 | 重跑 `dist/crm-car-v0.2.0/server/proxy/install-web.sh` 部署与当前服务端匹配的 `web/dist`，或随服务端一并回滚 |
 
 ## 2. 代码/二进制回退
 
@@ -58,7 +58,7 @@ bash scripts/release.sh
 
 ### 2.2 桌面端旧包
 
-- 只有 0.1.0 当前的 pacman 包存在于 `dist/crm-car-v0.1.0/`；如回滚到更早构建，使用升级前保留的旧
+- 只有 0.2.0 当前的 pacman 包存在于 `dist/crm-car-v0.2.0/`；如回滚到更早构建，使用升级前保留的旧
   `.pkg.tar.zst`：`sudo pacman -U <旧包路径>`。安装前退出 CRM-Car。
 - 桌面数据（`~/.local/share/crm-car`）不随包卸载；本地 profile 库如已被新版本迁移，需按第 5 节
   恢复升级前复制的 profile 备份。
@@ -203,7 +203,7 @@ cp -a ~/.local/share/crm-car.bak-<升级前时间戳> ~/.local/share/crm-car
 - 真实主机上的停服/恢复/重启、真实 systemd 加固环境、真实 nginx/Caddy TLS 与真实 S3/SFTP 归档恢复
   未在交付环境实测；`crm-backup` 的恢复演练和 `crm-dr` 的 `drill --local` 有本地实现与测试，
   但不能替代目标主机演练。
-- 0.1.0 前无已发布旧版，云上/生产库跨版本回滚未演练；`migrations/` 的 `.down.sql` 仅用于测试可逆性，
+- 0.2.0 前无已发布旧版，云上/生产库跨版本回滚未演练；`migrations/` 的 `.down.sql` 仅用于测试可逆性，
   不作为在线回滚工具。
 - 备份/恢复期间服务不可用；备份之后的写入会丢失。RPO/RTO 口径与未测项见
   [`DEPLOY.md`](./DEPLOY.md) §7 与 [`KNOWN-LIMITATIONS.md`](./KNOWN-LIMITATIONS.md)。

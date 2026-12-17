@@ -1,9 +1,9 @@
 # CRM-Car 服务端部署与运维（DEPLOY）
 
-> 适用：CRM-Car `0.1.0`，Arch Linux x86_64 自托管同步服务端 + 同源 Web。
+> 适用：CRM-Car `0.2.0`，Arch Linux x86_64 自托管同步服务端 + 同源 Web。
 > 本文覆盖 R3 范围并经 R4 统稿：部署拓扑、服务端/systemd、密钥与环境、首次管理员、同源 Web 与反向代理、备份、容灾入口、日志与边界。
 > 首次安装见 [`INSTALL.md`](./INSTALL.md)，升级见 [`UPGRADE.md`](./UPGRADE.md)，回滚与恢复见 [`ROLLBACK.md`](./ROLLBACK.md)；R3 实测证据见 `release/evidence/r3/SUMMARY.md`。
-> 最终发行包位于 git 忽略的 `dist/crm-car-v0.1.0/`（由干净树构建的 `dist/r2/` 经 `scripts/release/assemble-release.sh` 组装）；在包内执行时把命令中的 `dist/crm-car-v0.1.0/` 前缀视为包根，并把 `scripts/systemd/`、`scripts/proxy/`、`migrations/` 分别理解为包内 `server` 目录下的 `systemd`、`proxy`、`migrations` 子目录。
+> 最终发行包位于 git 忽略的 `dist/crm-car-v0.2.0/`（由干净树构建的 `dist/r2/` 经 `scripts/release/assemble-release.sh` 组装）；在包内执行时把命令中的 `dist/crm-car-v0.2.0/` 前缀视为包根，并把 `scripts/systemd/`、`scripts/proxy/`、`migrations/` 分别理解为包内 `server` 目录下的 `systemd`、`proxy`、`migrations` 子目录。
 
 ## 1 拓扑与职责
 
@@ -26,7 +26,8 @@ crm-dr（CLI，按需配置）→ 异地对象存储（S3/MinIO 或 SFTP，仅�
 
 - `crm-server` **不提供 Web 静态资源**，路由没有 `/api` 前缀（`server/src/http.rs`）；健康检查为 `GET /health`。
 - `web/src/api.ts` 的 API base 默认是 `http://127.0.0.1:8787`，运行期读取 `globalThis.__CRM_API_BASE__`；`web/index.html` 的 CSP 为 `script-src 'self'; connect-src 'self' http://127.0.0.1:8787 https://127.0.0.1:8787`。因此生产 Web 必须同源托管，并由同源外部脚本把运行期 base 设为 `/api`（见 §4）。
-- 服务端 CORS 仅允许 `http://localhost:5173` 与 `https://localhost:5173`，只服务于 Vite 开发；**不是生产方案**。
+- 服务端 CORS 默认允许 Vite 开发源与 Tauri WebView 来源（Windows/Android 在线客户端）；其他部署来源通过
+  `CRM_CORS_ORIGINS` 显式追加。生产 Web 仍走同源反向代理，不依赖 CORS。
 - 后端默认/推荐只监听 `127.0.0.1:8787`，不直接对外暴露；浏览器经同源代理访问，不触发 CORS。
 
 ## 2 安装位置、用户与目录
@@ -36,7 +37,7 @@ crm-dr（CLI，按需配置）→ 异地对象存储（S3/MinIO 或 SFTP，仅�
 | 对象 | 路径 / 值 | 权限 / 属主 | 说明 |
 |---|---|---|---|
 | 服务端二进制 | `/usr/local/bin/crm-server` | `0755 root:root` | systemd 单元 `ExecStart` |
-| 备份/容灾 CLI | `/usr/local/bin/crm-backup`、`/usr/local/bin/crm-dr` | `0755 root:root` | 发行包 `dist/crm-car-v0.1.0/server/x86_64/` |
+| 备份/容灾 CLI | `/usr/local/bin/crm-backup`、`/usr/local/bin/crm-dr` | `0755 root:root` | 发行包 `dist/crm-car-v0.2.0/server/x86_64/` |
 | 运行用户 | 系统用户/组 `crm` | 无登录 shell | `useradd --system --home-dir /var/lib/crm --shell /usr/bin/nologin crm` |
 | 配置与密钥 | `/etc/crm` | `0750 root:crm` | env、主密钥、可选 DR 配置 |
 | 环境文件 | `/etc/crm/crm-server.env` | `0600 root:root` | 由 systemd root 读取；含首次启动口令时务必保持 0600 |
@@ -48,15 +49,15 @@ crm-dr（CLI，按需配置）→ 异地对象存储（S3/MinIO 或 SFTP，仅�
 
 > 路径边界：单元设置了 `ProtectSystem=strict`、`ProtectHome=true`、`ReadWritePaths=/var/lib/crm`。如果把 `CRM_DB` 或 `CRM_BLOB_DIR` 改到 `/var/lib/crm` 之外，必须同步修改 unit 的 `StateDirectory`/`ReadWritePaths` 以及 `crm-backup.service` 的库路径参数，否则服务将无法写入或被加固阻止。不要把库、密钥或附件放在 `/root`、`/home` 下。
 
-安装（使用最终发行包 `dist/crm-car-v0.1.0/server/x86_64/`，布局见 `release/design/RELEASE-LAYOUT.md`）：
+安装（使用最终发行包 `dist/crm-car-v0.2.0/server/x86_64/`，布局见 `release/design/RELEASE-LAYOUT.md`）：
 
 ```bash
 sudo useradd --system --home-dir /var/lib/crm --shell /usr/bin/nologin crm
 sudo install -d -m 0750 -o root -g crm /etc/crm
 sudo install -d -m 0750 -o crm -g crm /var/lib/crm /var/lib/crm/blobs /var/lib/crm/backups
-sudo install -m 0755 -o root -g root dist/crm-car-v0.1.0/server/x86_64/crm-server /usr/local/bin/crm-server
-sudo install -m 0755 -o root -g root dist/crm-car-v0.1.0/server/x86_64/crm-backup /usr/local/bin/crm-backup
-sudo install -m 0755 -o root -g root dist/crm-car-v0.1.0/server/x86_64/crm-dr /usr/local/bin/crm-dr
+sudo install -m 0755 -o root -g root dist/crm-car-v0.2.0/server/x86_64/crm-server /usr/local/bin/crm-server
+sudo install -m 0755 -o root -g root dist/crm-car-v0.2.0/server/x86_64/crm-backup /usr/local/bin/crm-backup
+sudo install -m 0755 -o root -g root dist/crm-car-v0.2.0/server/x86_64/crm-dr /usr/local/bin/crm-dr
 ```
 
 ## 3 主密钥、环境文件与 systemd
@@ -80,7 +81,7 @@ openssl rand -hex 32 | sudo install -m 0400 -o crm -g crm /dev/stdin /etc/crm/cr
 `scripts/systemd/crm-server.env.example` 是唯一模板，复制后编辑（不得把真实密钥/口令提交进仓库）：
 
 ```bash
-sudo install -m 600 -o root -g root dist/crm-car-v0.1.0/server/systemd/crm-server.env.example /etc/crm/crm-server.env
+sudo install -m 600 -o root -g root dist/crm-car-v0.2.0/server/systemd/crm-server.env.example /etc/crm/crm-server.env
 sudoedit /etc/crm/crm-server.env
 ```
 
@@ -107,7 +108,7 @@ sudoedit /etc/crm/crm-server.env
 - `StateDirectory=crm`（`/var/lib/crm`，0750）；最小加固 `NoNewPrivileges`、`PrivateTmp`、`ProtectSystem=strict`、`ProtectHome`、`ProtectKernelTunables/Modules`、`ProtectControlGroups`、`RestrictSUIDSGID`、`LockPersonality`、`ReadWritePaths=/var/lib/crm`。这些加固不屏蔽 `/etc` 只读访问、凭据目录、SQLite 写入或 blob 写入。
 
 ```bash
-sudo install -m 644 dist/crm-car-v0.1.0/server/systemd/crm-server.service /etc/systemd/system/crm-server.service
+sudo install -m 644 dist/crm-car-v0.2.0/server/systemd/crm-server.service /etc/systemd/system/crm-server.service
 sudo systemctl daemon-reload
 sudo systemctl enable --now crm-server
 systemctl status crm-server --no-pager
@@ -147,7 +148,7 @@ R3 冒烟已验证：临时随机口令首启输出初始化、`admin` 登录返
 部署 Web（使用最终发行包内的 `web/dist`）：
 
 ```bash
-sudo dist/crm-car-v0.1.0/server/proxy/install-web.sh dist/crm-car-v0.1.0/web/dist /usr/share/crm-car/web
+sudo dist/crm-car-v0.2.0/server/proxy/install-web.sh dist/crm-car-v0.2.0/web/dist /usr/share/crm-car/web
 ```
 
 每次升级 Web 构建后都要重新执行该脚本（覆盖 `index.html` 并重新注入）；`install-web.sh` 不删除目标目录中旧的 assets 文件，需要时由运维在停机窗口人工清理。
@@ -159,7 +160,7 @@ R3 实测：对 `dist/r2/web/dist` 执行 `install-web.sh` 后，部署目录 4 
 示例：`scripts/proxy/nginx.conf`。把其中的**两个 `server` 块**（80→443 跳转与 443 TLS）一起放到现有 `http {}` 配置（例如发行版支持的 `conf.d` 目录），替换 `server_name` 与 TLS 证书路径为该机器实际值；静态根固定为 `/usr/share/crm-car/web`。关键点：`location /api/ { proxy_pass http://127.0.0.1:8787/; }`（末尾 `/` 剥离 `/api/`）、`client_max_body_size 200m;`、SPA `try_files $uri $uri/ /index.html;`、不添加 `Access-Control-Allow-Origin`。
 
 ```bash
-sudo cp dist/crm-car-v0.1.0/server/proxy/nginx.conf /etc/nginx/conf.d/crm-car.conf   # 视发行版 include 配置调整
+sudo cp dist/crm-car-v0.2.0/server/proxy/nginx.conf /etc/nginx/conf.d/crm-car.conf   # 视发行版 include 配置调整
 sudo nginx -t
 sudo systemctl reload nginx
 ```
@@ -169,14 +170,16 @@ sudo systemctl reload nginx
 示例：`scripts/proxy/caddy.Caddyfile`。`handle_path /api/*` 会剥离 `/api` 并 `reverse_proxy 127.0.0.1:8787`；静态根同为 `/usr/share/crm-car/web`；`request_body { max_size 200MiB }`。公网域名由 Caddy 自动申请证书；内网域名在站点块内使用 `tls internal` 或 `tls <cert> <key>`（按现场证书）。
 
 ```bash
-sudo cp dist/crm-car-v0.1.0/server/proxy/caddy.Caddyfile /etc/caddy/Caddyfile   # 若已有站点则合并站点块
+sudo cp dist/crm-car-v0.2.0/server/proxy/caddy.Caddyfile /etc/caddy/Caddyfile   # 若已有站点则合并站点块
 sudo caddy validate --config /etc/caddy/Caddyfile
 sudo systemctl reload caddy
 ```
 
 ### 5.4 CORS、TLS、上传与路径反例
 
-- **CORS**：生产浏览器通过同源代理访问，不启用 CORS；不要在反代加 CORS 头，也不要把 `localhost:5173` 写进生产配置。`localhost:5173` 是 Vite 开发服务器的 CORS 白名单，仅开发使用。
+- **CORS**：生产 Web 通过同源代理访问，不需要 CORS；但 Windows/Android 在线客户端直接以
+  `http(s)://tauri.localhost` 来源请求 `crm-server`，因此服务端默认保留 Tauri 来源白名单。
+  其他客户端部署来源用 `CRM_CORS_ORIGINS` 追加；不要使用 `*`，也不要在反代重复添加冲突的 CORS 头。
 - **TLS**：非回环访问必须经反代 TLS 终止；`crm-server` 本身只提供明文 HTTP 并绑定回环。证书路径是部署输入（nginx 示例为 `/etc/ssl/crm-car/fullchain.pem` 与 `privkey.pem`），部署前必须替换为真实证书文件，否则代理无法启动。
 - **上传 200 MiB**：反代限制 `200m`/`200MiB`；服务端 `core/src/crypto.rs` 定义 `BLOB_MAX_BYTES = 200 * 1024 * 1024`、`BLOB_CHUNK_SIZE = 4 MiB`，附件按 4 MiB 分块上传（`PUT /blobs/uploads/:id/chunks/:idx` 的 body limit 为 4 MiB + 64 字节后退 422 `E_FILE_TOO_LARGE`）。反代与后端两者不要混淆。
 - **代理前缀**：反代只用 `/api/` 转发并剥离前缀；`/api/health` → 后端 `/health`，`/api/auth/login` → 后端 `/auth/login`。
@@ -187,8 +190,8 @@ sudo systemctl reload caddy
 既有单元（R3 未改）：`scripts/systemd/crm-backup.service`、`scripts/systemd/crm-backup.timer`、说明 `scripts/systemd/README.md`。
 
 ```bash
-sudo install -m 644 dist/crm-car-v0.1.0/server/systemd/crm-backup.service /etc/systemd/system/crm-backup.service
-sudo install -m 644 dist/crm-car-v0.1.0/server/systemd/crm-backup.timer /etc/systemd/system/crm-backup.timer
+sudo install -m 644 dist/crm-car-v0.2.0/server/systemd/crm-backup.service /etc/systemd/system/crm-backup.service
+sudo install -m 644 dist/crm-car-v0.2.0/server/systemd/crm-backup.timer /etc/systemd/system/crm-backup.timer
 sudo systemctl daemon-reload
 sudo systemctl enable --now crm-backup.timer
 systemctl list-timers crm-backup.timer --no-pager

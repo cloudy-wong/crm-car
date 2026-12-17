@@ -13,6 +13,10 @@ dist/crm-car-v<version>/
   BUILD-INFO                        # git HEAD/tag、工具版本、平台、构建时间
   arch/x86_64/
     crm-car-bin-<version>-<pkgrel>-x86_64.pkg.tar.zst
+  windows/x86_64/
+    CRM-Car_<version>_x64-setup.exe
+  android/
+    CRM-Car_<version>_universal.apk
   server/x86_64/
     crm-server                      # 同步/Web API 服务
     crm-backup                      # 备份/恢复/增量 CLI
@@ -37,6 +41,7 @@ dist/crm-car-v<version>/
     KNOWN-LIMITATIONS.md
     THIRD-PARTY-NOTICES.md
     SBOM.json
+    PLATFORM-CLIENTS.md
   licenses/
     LICENSE                         # MIT
 ```
@@ -59,6 +64,8 @@ dist/crm-car-v<version>/
                   crm-dr（S3/SFTP 加密快照，按凭据配置）
 
   桌面 crm-desktop（Tauri+内嵌本地服务/SQLCipher，pacman 安装）──同步──▶ crm-server
+  Windows 在线客户端（Tauri+NSIS）──HTTPS/内网 HTTP──▶ crm-server
+  Android 在线客户端（Tauri universal APK）──HTTPS/内网 HTTP──▶ crm-server
 ```
 
 ## 3 配置与密钥（以代码为准，R3 复核）
@@ -72,13 +79,14 @@ dist/crm-car-v<version>/
 
 ## 4 版本与标签
 
-- 当前版本 `0.1.0`；R1 决定是否升级，四处版本一致。
+- 当前版本 `0.2.0`；八处版本一致（根 Cargo、desktop/windows/android 的 Cargo 与 tauri 配置、
+  web/package.json）。
 - 单元提交 `REL.<unit>: ...`；可选单元 tag `rel.r<unit>`；最终 annotated tag `v<version>` 只在 R6 创建（或 R6 确认 R5 门禁后在含发行文档的提交上创建）。
 - 不改写既有 `s9*` tag；不 force-push。
 
 ## 5 仍未定的决策（R0 复核时确认，写入 STATE）
 
-- 版本保持 `0.1.0` 还是升级（倾向保持首个发行 `0.1.0`，除非用户另有要求）。
+- `0.2.0` 已由平台客户端阶段升级；版本断言脚本同步扩展为八处版本。
 - `crm-seed`/`crm-perf` 是否进入发行包（倾向：不进入生产必需集，可在 `source/` 或可选目录）。
 - 是否新增 `.github/workflows`（建议但不阻塞发行；若加，只做测试/构建校验，不引入凭据）。
 - 是否执行 `git push`/GitHub Release（取决于凭据与用户授权）。

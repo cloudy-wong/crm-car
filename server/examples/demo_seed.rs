@@ -62,11 +62,19 @@ fn add(d: NaiveDate, days: i64) -> NaiveDate {
 }
 
 fn max_day(a: NaiveDate, b: NaiveDate) -> NaiveDate {
-    if a > b { a } else { b }
+    if a > b {
+        a
+    } else {
+        b
+    }
 }
 
 fn min_day(a: NaiveDate, b: NaiveDate) -> NaiveDate {
-    if a < b { a } else { b }
+    if a < b {
+        a
+    } else {
+        b
+    }
 }
 
 fn run() -> Result<(), String> {
@@ -193,13 +201,12 @@ fn run() -> Result<(), String> {
         ));
     }
 
-    let backup_path = arg("--backup")
-        .map(PathBuf::from)
-        .unwrap_or_else(|| {
-            data_root
-                .join("backups")
-                .join(format!("demo-seed-{}.db", Utc::now().format("%Y%m%d-%H%M%S")))
-        });
+    let backup_path = arg("--backup").map(PathBuf::from).unwrap_or_else(|| {
+        data_root.join("backups").join(format!(
+            "demo-seed-{}.db",
+            Utc::now().format("%Y%m%d-%H%M%S")
+        ))
+    });
     crm_core::backup::backup_to(&db, &backup_path).map_err(|e| e.message)?;
     seed(&mut db, &backup_path)?;
     eprintln!("演示数据已写入：{}", db_path.display());
@@ -259,11 +266,27 @@ fn seed(db: &mut Db, backup_path: &Path) -> Result<(), String> {
         "杭州", "苏州", "深圳", "上海", "北京", "成都", "武汉", "南京", "宁波", "无锡",
     ];
     const PROVINCES: [&str; 10] = [
-        "浙江省", "江苏省", "广东省", "上海市", "北京市", "四川省", "湖北省", "江苏省", "浙江省",
+        "浙江省",
+        "江苏省",
+        "广东省",
+        "上海市",
+        "北京市",
+        "四川省",
+        "湖北省",
+        "江苏省",
+        "浙江省",
         "江苏省",
     ];
     const CITIES: [&str; 10] = [
-        "杭州市", "苏州市", "深圳市", "上海市", "北京市", "成都市", "武汉市", "南京市", "宁波市",
+        "杭州市",
+        "苏州市",
+        "深圳市",
+        "上海市",
+        "北京市",
+        "成都市",
+        "武汉市",
+        "南京市",
+        "宁波市",
         "无锡市",
     ];
     const CORES: [&str; 10] = [
@@ -298,9 +321,7 @@ fn seed(db: &mut Db, backup_path: &Path) -> Result<(), String> {
         Level::D,
         Level::B,
     ];
-    const NATION: [&str; 8] = [
-        "010", "021", "025", "028", "0571", "0512", "0755", "027",
-    ];
+    const NATION: [&str; 8] = ["010", "021", "025", "028", "0571", "0512", "0755", "027"];
 
     let mut accounts: Vec<Account> = Vec::new();
     let mut meta: Vec<(Planned, NaiveDate, NaiveDate)> = Vec::new();
@@ -318,7 +339,11 @@ fn seed(db: &mut Db, backup_path: &Path) -> Result<(), String> {
         } else {
             add(date(2026, 1, 5), ((i - 20) as i64) * 11)
         };
-        let active = if i < 20 { add(created, 10) } else { add(created, 5) };
+        let active = if i < 20 {
+            add(created, 10)
+        } else {
+            add(created, 5)
+        };
         let industry = suffix.1;
         let source = SOURCES[(i * 3 + 1) % SOURCES.len()];
         let level = LEVELS[i % LEVELS.len()];
@@ -391,7 +416,11 @@ fn seed(db: &mut Db, backup_path: &Path) -> Result<(), String> {
                 params![
                     cid.as_str(),
                     accounts[i].id.as_str(),
-                    format!("{}{}", SURNAMES[i % SURNAMES.len()], GIVEN[(i * 5) % GIVEN.len()]),
+                    format!(
+                        "{}{}",
+                        SURNAMES[i % SURNAMES.len()],
+                        GIVEN[(i * 5) % GIVEN.len()]
+                    ),
                     ["采购经理", "销售副总", "总经理", "技术总监"][i % 4],
                     ["采购部", "销售部", "总经办", "技术部"][i % 4],
                     format!("139{:08}", i + 1),
@@ -697,7 +726,11 @@ fn seed(db: &mut Db, backup_path: &Path) -> Result<(), String> {
         for j in 0..count {
             let at = min_day(add(base, (j as i64) * 12), cap);
             let typ = TYPES[(i + j) % TYPES.len()];
-            let subject = format!("{}：{}", typ.as_str(), ["需求沟通", "方案演示", "报价确认", "回访"][j % 4]);
+            let subject = format!(
+                "{}：{}",
+                typ.as_str(),
+                ["需求沟通", "方案演示", "报价确认", "回访"][j % 4]
+            );
             let content = format!(
                 "与{}就{}项目进行沟通，记录了预算、决策链与下一步计划。",
                 accounts[i].name,
@@ -825,7 +858,12 @@ fn seed(db: &mut Db, backup_path: &Path) -> Result<(), String> {
             enum_options: None,
             required: false,
             max_len: None,
-            visible_roles: Some(vec!["admin".into(), "director".into(), "manager".into(), "rep".into()]),
+            visible_roles: Some(vec![
+                "admin".into(),
+                "director".into(),
+                "manager".into(),
+                "rep".into(),
+            ]),
             editable_roles: Some(vec!["admin".into(), "manager".into()]),
             indexed: true,
         },
@@ -843,7 +881,12 @@ fn seed(db: &mut Db, backup_path: &Path) -> Result<(), String> {
             enum_options: None,
             required: false,
             max_len: Some(200),
-            visible_roles: Some(vec!["admin".into(), "director".into(), "manager".into(), "rep".into()]),
+            visible_roles: Some(vec![
+                "admin".into(),
+                "director".into(),
+                "manager".into(),
+                "rep".into(),
+            ]),
             editable_roles: Some(vec!["admin".into(), "manager".into(), "rep".into()]),
             indexed: false,
         },
@@ -881,7 +924,14 @@ fn seed(db: &mut Db, backup_path: &Path) -> Result<(), String> {
         ViewScope::All,
         json!({"conditions": [{"field": "status", "op": "eq", "value": "active"}]}),
         json!({"field": "updated_at", "direction": "desc"}),
-        json!(["name", "status", "industry", "level", "owner_id", "updated_at"]),
+        json!([
+            "name",
+            "status",
+            "industry",
+            "level",
+            "owner_id",
+            "updated_at"
+        ]),
     )
     .map_err(|e| format!("建活跃客户视图失败：{}", e.message))?;
     store::create_saved_view(
@@ -893,7 +943,14 @@ fn seed(db: &mut Db, backup_path: &Path) -> Result<(), String> {
         ViewScope::All,
         json!({"conditions": []}),
         json!({"field": "updated_at", "direction": "desc"}),
-        json!(["name", "status", "industry", "level", "owner_id", "updated_at"]),
+        json!([
+            "name",
+            "status",
+            "industry",
+            "level",
+            "owner_id",
+            "updated_at"
+        ]),
     )
     .map_err(|e| format!("建全部客户视图失败：{}", e.message))?;
 

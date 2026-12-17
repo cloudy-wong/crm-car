@@ -1966,7 +1966,10 @@ mod tests {
         assert_eq!(unlock_session_strategy(""), (true, false));
         assert_eq!(unlock_session_strategy("   "), (true, false));
         // 配置了同步服务：仍可写，同时通过 API 做最佳努力 refresh。
-        assert_eq!(unlock_session_strategy("https://crm.example.com"), (true, true));
+        assert_eq!(
+            unlock_session_strategy("https://crm.example.com"),
+            (true, true)
+        );
     }
 
     #[test]

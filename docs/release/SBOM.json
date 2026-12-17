@@ -1,22 +1,22 @@
 {
   "bomFormat": "CycloneDX",
   "specVersion": "1.5",
-  "serialNumber": "urn:uuid:7ed9e526-2921-554b-86de-4061c3c7092c",
+  "serialNumber": "urn:uuid:bc2e400c-a3f4-55be-85ba-f51ec9055336",
   "version": 1,
   "metadata": {
-    "timestamp": "2026-12-14T21:04:47Z",
+    "timestamp": "2026-12-17T06:00:00Z",
     "tools": [
       {
         "vendor": "CRM-Car",
         "name": "scripts/release/gen-third-party.py",
-        "version": "0.1.0"
+        "version": "0.2.0"
       }
     ],
     "component": {
       "type": "application",
-      "bom-ref": "crm-car@0.1.0",
+      "bom-ref": "crm-car@0.2.0",
       "name": "CRM-Car",
-      "version": "0.1.0",
+      "version": "0.2.0",
       "licenses": [
         {
           "license": {
@@ -36,7 +36,7 @@
       },
       {
         "name": "crm-car:generated-at",
-        "value": "2026-12-14T21:04:47Z"
+        "value": "2026-12-17T06:00:00Z"
       },
       {
         "name": "crm-car:license-metadata-source",
@@ -44,15 +44,23 @@
       },
       {
         "name": "crm-car:unknown-license-count",
-        "value": "190"
+        "value": "72"
       },
       {
         "name": "crm-car:input-sha256:Cargo.lock",
-        "value": "8412270bfd3c83b95e0088e8c0fce746b7b5ee7cae94c12565d0b8c8b5fb4fa6"
+        "value": "e795fac06075bafab85a426223fd8670233c77a7661bf04b27cc45d295858d6f"
       },
       {
         "name": "crm-car:input-sha256:desktop/src-tauri/Cargo.lock",
-        "value": "cc0f2d94f1204469e58351bab51455ea2a8481456f510538dce356df2e282541"
+        "value": "0ebc8a31b2f69ef38b2e2afb60cb062b0f5933ee91020e4f13f1cd887701f838"
+      },
+      {
+        "name": "crm-car:input-sha256:windows/src-tauri/Cargo.lock",
+        "value": "0700b6acd990461c85e241c9218220d9f79a2aa72e17fde24659e1bb71100df9"
+      },
+      {
+        "name": "crm-car:input-sha256:android/src-tauri/Cargo.lock",
+        "value": "45973c2a24fbf9ae9c66cf6c3b6e1266b027c9a5130db401378898bee477d5c2"
       },
       {
         "name": "crm-car:input-sha256:web/pnpm-lock.yaml",
@@ -60,7 +68,7 @@
       },
       {
         "name": "crm-car:input-sha256:Cargo.toml",
-        "value": "3f08d7eec1a00ea723db90838f361fd18e9ffe137f533e7487208359b9114933"
+        "value": "f13d6fd9c8d368fa29045bac2a8c637aa13d13134c21315b6e076675b36eeae4"
       }
     ]
   },
@@ -394,7 +402,7 @@
       "licenses": [
         {
           "license": {
-            "name": "UNKNOWN（本地无 license 元数据）"
+            "name": "MIT OR Apache-2.0"
           }
         }
       ],
@@ -405,7 +413,7 @@
         },
         {
           "name": "crm-car:license-source",
-          "value": "missing"
+          "value": "registry-src"
         },
         {
           "name": "crm-car:lockfiles",
@@ -413,7 +421,7 @@
         },
         {
           "name": "crm-car:license-status",
-          "value": "unknown"
+          "value": "known"
         }
       ]
     },
@@ -1226,7 +1234,7 @@
       "licenses": [
         {
           "license": {
-            "name": "UNKNOWN（本地无 license 元数据）"
+            "name": "MIT"
           }
         }
       ],
@@ -1237,7 +1245,7 @@
         },
         {
           "name": "crm-car:license-source",
-          "value": "missing"
+          "value": "registry-src"
         },
         {
           "name": "crm-car:lockfiles",
@@ -1245,7 +1253,7 @@
         },
         {
           "name": "crm-car:license-status",
-          "value": "unknown"
+          "value": "known"
         }
       ]
     },
@@ -1386,7 +1394,7 @@
       "licenses": [
         {
           "license": {
-            "name": "UNKNOWN（本地无 license 元数据）"
+            "name": "Zlib OR Apache-2.0 OR MIT"
           }
         }
       ],
@@ -1397,7 +1405,7 @@
         },
         {
           "name": "crm-car:license-source",
-          "value": "missing"
+          "value": "registry-src"
         },
         {
           "name": "crm-car:lockfiles",
@@ -1405,7 +1413,7 @@
         },
         {
           "name": "crm-car:license-status",
-          "value": "unknown"
+          "value": "known"
         }
       ]
     },
@@ -1738,7 +1746,7 @@
       "licenses": [
         {
           "license": {
-            "name": "UNKNOWN（本地无 license 元数据）"
+            "name": "Apache-2.0/MIT"
           }
         }
       ],
@@ -1749,7 +1757,7 @@
         },
         {
           "name": "crm-car:license-source",
-          "value": "missing"
+          "value": "registry-src"
         },
         {
           "name": "crm-car:lockfiles",
@@ -1757,7 +1765,7 @@
         },
         {
           "name": "crm-car:license-status",
-          "value": "unknown"
+          "value": "known"
         }
       ]
     },
@@ -2122,7 +2130,7 @@
       "licenses": [
         {
           "license": {
-            "name": "UNKNOWN（本地无 license 元数据）"
+            "name": "MIT"
           }
         }
       ],
@@ -2133,7 +2141,7 @@
         },
         {
           "name": "crm-car:license-source",
-          "value": "missing"
+          "value": "registry-src"
         },
         {
           "name": "crm-car:lockfiles",
@@ -2141,7 +2149,7 @@
         },
         {
           "name": "crm-car:license-status",
-          "value": "unknown"
+          "value": "known"
         }
       ]
     },
@@ -2314,7 +2322,7 @@
       "licenses": [
         {
           "license": {
-            "name": "UNKNOWN（本地无 license 元数据）"
+            "name": "MIT OR Apache-2.0"
           }
         }
       ],
@@ -2325,7 +2333,7 @@
         },
         {
           "name": "crm-car:license-source",
-          "value": "missing"
+          "value": "registry-src"
         },
         {
           "name": "crm-car:lockfiles",
@@ -2333,7 +2341,7 @@
         },
         {
           "name": "crm-car:license-status",
-          "value": "unknown"
+          "value": "known"
         }
       ]
     },
@@ -2346,7 +2354,7 @@
       "licenses": [
         {
           "license": {
-            "name": "UNKNOWN（本地无 license 元数据）"
+            "name": "MIT OR Apache-2.0"
           }
         }
       ],
@@ -2357,7 +2365,7 @@
         },
         {
           "name": "crm-car:license-source",
-          "value": "missing"
+          "value": "registry-src"
         },
         {
           "name": "crm-car:lockfiles",
@@ -2365,7 +2373,7 @@
         },
         {
           "name": "crm-car:license-status",
-          "value": "unknown"
+          "value": "known"
         }
       ]
     },
@@ -2378,7 +2386,7 @@
       "licenses": [
         {
           "license": {
-            "name": "UNKNOWN（本地无 license 元数据）"
+            "name": "MIT OR Apache-2.0"
           }
         }
       ],
@@ -2389,7 +2397,7 @@
         },
         {
           "name": "crm-car:license-source",
-          "value": "missing"
+          "value": "registry-src"
         },
         {
           "name": "crm-car:lockfiles",
@@ -2397,7 +2405,7 @@
         },
         {
           "name": "crm-car:license-status",
-          "value": "unknown"
+          "value": "known"
         }
       ]
     },
@@ -2410,7 +2418,7 @@
       "licenses": [
         {
           "license": {
-            "name": "UNKNOWN（本地无 license 元数据）"
+            "name": "MIT OR Apache-2.0"
           }
         }
       ],
@@ -2421,7 +2429,7 @@
         },
         {
           "name": "crm-car:license-source",
-          "value": "missing"
+          "value": "registry-src"
         },
         {
           "name": "crm-car:lockfiles",
@@ -2429,7 +2437,7 @@
         },
         {
           "name": "crm-car:license-status",
-          "value": "unknown"
+          "value": "known"
         }
       ]
     },
@@ -3370,7 +3378,7 @@
       "licenses": [
         {
           "license": {
-            "name": "UNKNOWN（本地无 license 元数据）"
+            "name": "Zlib OR Apache-2.0 OR MIT"
           }
         }
       ],
@@ -3381,7 +3389,7 @@
         },
         {
           "name": "crm-car:license-source",
-          "value": "missing"
+          "value": "registry-src"
         },
         {
           "name": "crm-car:lockfiles",
@@ -3389,7 +3397,7 @@
         },
         {
           "name": "crm-car:license-status",
-          "value": "unknown"
+          "value": "known"
         }
       ]
     },
@@ -3754,7 +3762,7 @@
       "licenses": [
         {
           "license": {
-            "name": "UNKNOWN（本地无 license 元数据）"
+            "name": "MIT OR Apache-2.0"
           }
         }
       ],
@@ -3765,7 +3773,7 @@
         },
         {
           "name": "crm-car:license-source",
-          "value": "missing"
+          "value": "registry-src"
         },
         {
           "name": "crm-car:lockfiles",
@@ -3773,7 +3781,7 @@
         },
         {
           "name": "crm-car:license-status",
-          "value": "unknown"
+          "value": "known"
         }
       ]
     },
@@ -4138,7 +4146,7 @@
       "licenses": [
         {
           "license": {
-            "name": "UNKNOWN（本地无 license 元数据）"
+            "name": "MIT OR Apache-2.0 OR BSD-1-Clause"
           }
         }
       ],
@@ -4149,7 +4157,7 @@
         },
         {
           "name": "crm-car:license-source",
-          "value": "missing"
+          "value": "registry-src"
         },
         {
           "name": "crm-car:lockfiles",
@@ -4157,7 +4165,7 @@
         },
         {
           "name": "crm-car:license-status",
-          "value": "unknown"
+          "value": "known"
         }
       ]
     },
@@ -4522,7 +4530,7 @@
       "licenses": [
         {
           "license": {
-            "name": "UNKNOWN（本地无 license 元数据）"
+            "name": "MIT/Apache-2.0"
           }
         }
       ],
@@ -4533,7 +4541,7 @@
         },
         {
           "name": "crm-car:license-source",
-          "value": "missing"
+          "value": "registry-src"
         },
         {
           "name": "crm-car:lockfiles",
@@ -4541,7 +4549,7 @@
         },
         {
           "name": "crm-car:license-status",
-          "value": "unknown"
+          "value": "known"
         }
       ]
     },
@@ -4554,7 +4562,7 @@
       "licenses": [
         {
           "license": {
-            "name": "UNKNOWN（本地无 license 元数据）"
+            "name": "MIT/Apache-2.0"
           }
         }
       ],
@@ -4565,7 +4573,7 @@
         },
         {
           "name": "crm-car:license-source",
-          "value": "missing"
+          "value": "registry-src"
         },
         {
           "name": "crm-car:lockfiles",
@@ -4573,7 +4581,7 @@
         },
         {
           "name": "crm-car:license-status",
-          "value": "unknown"
+          "value": "known"
         }
       ]
     },
@@ -4586,7 +4594,7 @@
       "licenses": [
         {
           "license": {
-            "name": "UNKNOWN（本地无 license 元数据）"
+            "name": "MIT/Apache-2.0"
           }
         }
       ],
@@ -4597,7 +4605,7 @@
         },
         {
           "name": "crm-car:license-source",
-          "value": "missing"
+          "value": "registry-src"
         },
         {
           "name": "crm-car:lockfiles",
@@ -4605,7 +4613,7 @@
         },
         {
           "name": "crm-car:license-status",
-          "value": "unknown"
+          "value": "known"
         }
       ]
     },
@@ -6474,7 +6482,7 @@
       "licenses": [
         {
           "license": {
-            "name": "UNKNOWN（本地无 license 元数据）"
+            "name": "MIT OR Apache-2.0"
           }
         }
       ],
@@ -6485,7 +6493,7 @@
         },
         {
           "name": "crm-car:license-source",
-          "value": "missing"
+          "value": "registry-src"
         },
         {
           "name": "crm-car:lockfiles",
@@ -6493,7 +6501,7 @@
         },
         {
           "name": "crm-car:license-status",
-          "value": "unknown"
+          "value": "known"
         }
       ]
     },
@@ -7370,7 +7378,7 @@
       "licenses": [
         {
           "license": {
-            "name": "UNKNOWN（本地无 license 元数据）"
+            "name": "Unlicense OR MIT"
           }
         }
       ],
@@ -7381,7 +7389,7 @@
         },
         {
           "name": "crm-car:license-source",
-          "value": "missing"
+          "value": "registry-src"
         },
         {
           "name": "crm-car:lockfiles",
@@ -7389,7 +7397,7 @@
         },
         {
           "name": "crm-car:license-status",
-          "value": "unknown"
+          "value": "known"
         }
       ]
     },
@@ -7402,7 +7410,7 @@
       "licenses": [
         {
           "license": {
-            "name": "UNKNOWN（本地无 license 元数据）"
+            "name": "Unlicense OR MIT"
           }
         }
       ],
@@ -7413,7 +7421,7 @@
         },
         {
           "name": "crm-car:license-source",
-          "value": "missing"
+          "value": "registry-src"
         },
         {
           "name": "crm-car:lockfiles",
@@ -7421,7 +7429,7 @@
         },
         {
           "name": "crm-car:license-status",
-          "value": "unknown"
+          "value": "known"
         }
       ]
     },
@@ -7434,7 +7442,7 @@
       "licenses": [
         {
           "license": {
-            "name": "UNKNOWN（本地无 license 元数据）"
+            "name": "Unlicense OR MIT"
           }
         }
       ],
@@ -7445,7 +7453,7 @@
         },
         {
           "name": "crm-car:license-source",
-          "value": "missing"
+          "value": "registry-src"
         },
         {
           "name": "crm-car:lockfiles",
@@ -7453,7 +7461,7 @@
         },
         {
           "name": "crm-car:license-status",
-          "value": "unknown"
+          "value": "known"
         }
       ]
     },
@@ -7466,7 +7474,7 @@
       "licenses": [
         {
           "license": {
-            "name": "UNKNOWN（本地无 license 元数据）"
+            "name": "Unlicense OR MIT"
           }
         }
       ],
@@ -7477,7 +7485,7 @@
         },
         {
           "name": "crm-car:license-source",
-          "value": "missing"
+          "value": "registry-src"
         },
         {
           "name": "crm-car:lockfiles",
@@ -7485,7 +7493,7 @@
         },
         {
           "name": "crm-car:license-status",
-          "value": "unknown"
+          "value": "known"
         }
       ]
     },
@@ -7498,7 +7506,7 @@
       "licenses": [
         {
           "license": {
-            "name": "UNKNOWN（本地无 license 元数据）"
+            "name": "Unlicense OR MIT"
           }
         }
       ],
@@ -7509,7 +7517,7 @@
         },
         {
           "name": "crm-car:license-source",
-          "value": "missing"
+          "value": "registry-src"
         },
         {
           "name": "crm-car:lockfiles",
@@ -7517,7 +7525,7 @@
         },
         {
           "name": "crm-car:license-status",
-          "value": "unknown"
+          "value": "known"
         }
       ]
     },
@@ -7530,7 +7538,7 @@
       "licenses": [
         {
           "license": {
-            "name": "UNKNOWN（本地无 license 元数据）"
+            "name": "Unlicense OR MIT"
           }
         }
       ],
@@ -7541,7 +7549,7 @@
         },
         {
           "name": "crm-car:license-source",
-          "value": "missing"
+          "value": "registry-src"
         },
         {
           "name": "crm-car:lockfiles",
@@ -7549,7 +7557,7 @@
         },
         {
           "name": "crm-car:license-status",
-          "value": "unknown"
+          "value": "known"
         }
       ]
     },
@@ -7562,7 +7570,7 @@
       "licenses": [
         {
           "license": {
-            "name": "UNKNOWN（本地无 license 元数据）"
+            "name": "MIT/Apache-2.0"
           }
         }
       ],
@@ -7573,7 +7581,7 @@
         },
         {
           "name": "crm-car:license-source",
-          "value": "missing"
+          "value": "registry-src"
         },
         {
           "name": "crm-car:lockfiles",
@@ -7581,7 +7589,7 @@
         },
         {
           "name": "crm-car:license-status",
-          "value": "unknown"
+          "value": "known"
         }
       ]
     },
@@ -7594,7 +7602,7 @@
       "licenses": [
         {
           "license": {
-            "name": "UNKNOWN（本地无 license 元数据）"
+            "name": "MIT OR Apache-2.0"
           }
         }
       ],
@@ -7605,7 +7613,7 @@
         },
         {
           "name": "crm-car:license-source",
-          "value": "missing"
+          "value": "registry-src"
         },
         {
           "name": "crm-car:lockfiles",
@@ -7613,7 +7621,7 @@
         },
         {
           "name": "crm-car:license-status",
-          "value": "unknown"
+          "value": "known"
         }
       ]
     },
@@ -7626,7 +7634,7 @@
       "licenses": [
         {
           "license": {
-            "name": "UNKNOWN（本地无 license 元数据）"
+            "name": "MIT OR Apache-2.0"
           }
         }
       ],
@@ -7637,7 +7645,7 @@
         },
         {
           "name": "crm-car:license-source",
-          "value": "missing"
+          "value": "registry-src"
         },
         {
           "name": "crm-car:lockfiles",
@@ -7645,7 +7653,7 @@
         },
         {
           "name": "crm-car:license-status",
-          "value": "unknown"
+          "value": "known"
         }
       ]
     },
@@ -7658,7 +7666,7 @@
       "licenses": [
         {
           "license": {
-            "name": "UNKNOWN（本地无 license 元数据）"
+            "name": "MIT OR Apache-2.0"
           }
         }
       ],
@@ -7669,7 +7677,7 @@
         },
         {
           "name": "crm-car:license-source",
-          "value": "missing"
+          "value": "registry-src"
         },
         {
           "name": "crm-car:lockfiles",
@@ -7677,7 +7685,7 @@
         },
         {
           "name": "crm-car:license-status",
-          "value": "unknown"
+          "value": "known"
         }
       ]
     },
@@ -7690,7 +7698,7 @@
       "licenses": [
         {
           "license": {
-            "name": "UNKNOWN（本地无 license 元数据）"
+            "name": "MIT OR Apache-2.0"
           }
         }
       ],
@@ -7701,7 +7709,7 @@
         },
         {
           "name": "crm-car:license-source",
-          "value": "missing"
+          "value": "registry-src"
         },
         {
           "name": "crm-car:lockfiles",
@@ -7709,7 +7717,7 @@
         },
         {
           "name": "crm-car:license-status",
-          "value": "unknown"
+          "value": "known"
         }
       ]
     },
@@ -8010,7 +8018,7 @@
       "licenses": [
         {
           "license": {
-            "name": "UNKNOWN（本地无 license 元数据）"
+            "name": "MIT"
           }
         }
       ],
@@ -8021,7 +8029,7 @@
         },
         {
           "name": "crm-car:license-source",
-          "value": "missing"
+          "value": "registry-src"
         },
         {
           "name": "crm-car:lockfiles",
@@ -8029,7 +8037,7 @@
         },
         {
           "name": "crm-car:license-status",
-          "value": "unknown"
+          "value": "known"
         }
       ]
     },
@@ -8138,7 +8146,7 @@
       "licenses": [
         {
           "license": {
-            "name": "UNKNOWN（本地无 license 元数据）"
+            "name": "Apache-2.0 OR MIT"
           }
         }
       ],
@@ -8149,7 +8157,7 @@
         },
         {
           "name": "crm-car:license-source",
-          "value": "missing"
+          "value": "registry-src"
         },
         {
           "name": "crm-car:lockfiles",
@@ -8157,7 +8165,7 @@
         },
         {
           "name": "crm-car:license-status",
-          "value": "unknown"
+          "value": "known"
         }
       ]
     },
@@ -8810,7 +8818,7 @@
       "licenses": [
         {
           "license": {
-            "name": "UNKNOWN（本地无 license 元数据）"
+            "name": "MIT OR Apache-2.0"
           }
         }
       ],
@@ -8821,7 +8829,7 @@
         },
         {
           "name": "crm-car:license-source",
-          "value": "missing"
+          "value": "registry-src"
         },
         {
           "name": "crm-car:lockfiles",
@@ -8829,7 +8837,7 @@
         },
         {
           "name": "crm-car:license-status",
-          "value": "unknown"
+          "value": "known"
         }
       ]
     },
@@ -8842,7 +8850,7 @@
       "licenses": [
         {
           "license": {
-            "name": "UNKNOWN（本地无 license 元数据）"
+            "name": "MIT OR Apache-2.0"
           }
         }
       ],
@@ -8853,7 +8861,7 @@
         },
         {
           "name": "crm-car:license-source",
-          "value": "missing"
+          "value": "registry-src"
         },
         {
           "name": "crm-car:lockfiles",
@@ -8861,7 +8869,7 @@
         },
         {
           "name": "crm-car:license-status",
-          "value": "unknown"
+          "value": "known"
         }
       ]
     },
@@ -8874,7 +8882,7 @@
       "licenses": [
         {
           "license": {
-            "name": "UNKNOWN（本地无 license 元数据）"
+            "name": "MIT OR Apache-2.0"
           }
         }
       ],
@@ -8885,7 +8893,7 @@
         },
         {
           "name": "crm-car:license-source",
-          "value": "missing"
+          "value": "registry-src"
         },
         {
           "name": "crm-car:lockfiles",
@@ -8893,7 +8901,7 @@
         },
         {
           "name": "crm-car:license-status",
-          "value": "unknown"
+          "value": "known"
         }
       ]
     },
@@ -8938,7 +8946,7 @@
       "licenses": [
         {
           "license": {
-            "name": "UNKNOWN（本地无 license 元数据）"
+            "name": "MIT"
           }
         }
       ],
@@ -8949,7 +8957,7 @@
         },
         {
           "name": "crm-car:license-source",
-          "value": "missing"
+          "value": "registry-src"
         },
         {
           "name": "crm-car:lockfiles",
@@ -8957,7 +8965,7 @@
         },
         {
           "name": "crm-car:license-status",
-          "value": "unknown"
+          "value": "known"
         }
       ]
     },
@@ -9098,7 +9106,7 @@
       "licenses": [
         {
           "license": {
-            "name": "UNKNOWN（本地无 license 元数据）"
+            "name": "BSD-3-Clause OR MIT OR Apache-2.0"
           }
         }
       ],
@@ -9109,7 +9117,7 @@
         },
         {
           "name": "crm-car:license-source",
-          "value": "missing"
+          "value": "registry-src"
         },
         {
           "name": "crm-car:lockfiles",
@@ -9117,7 +9125,7 @@
         },
         {
           "name": "crm-car:license-status",
-          "value": "unknown"
+          "value": "known"
         }
       ]
     },
@@ -9130,7 +9138,7 @@
       "licenses": [
         {
           "license": {
-            "name": "UNKNOWN（本地无 license 元数据）"
+            "name": "BSD-3-Clause OR MIT OR Apache-2.0"
           }
         }
       ],
@@ -9141,7 +9149,7 @@
         },
         {
           "name": "crm-car:license-source",
-          "value": "missing"
+          "value": "registry-src"
         },
         {
           "name": "crm-car:lockfiles",
@@ -9149,7 +9157,7 @@
         },
         {
           "name": "crm-car:license-status",
-          "value": "unknown"
+          "value": "known"
         }
       ]
     },
@@ -9162,7 +9170,7 @@
       "licenses": [
         {
           "license": {
-            "name": "UNKNOWN（本地无 license 元数据）"
+            "name": "MIT"
           }
         }
       ],
@@ -9173,7 +9181,7 @@
         },
         {
           "name": "crm-car:license-source",
-          "value": "missing"
+          "value": "registry-src"
         },
         {
           "name": "crm-car:lockfiles",
@@ -9181,7 +9189,7 @@
         },
         {
           "name": "crm-car:license-status",
-          "value": "unknown"
+          "value": "known"
         }
       ]
     },
@@ -9194,7 +9202,7 @@
       "licenses": [
         {
           "license": {
-            "name": "UNKNOWN（本地无 license 元数据）"
+            "name": "Zlib OR Apache-2.0 OR MIT"
           }
         }
       ],
@@ -9205,7 +9213,7 @@
         },
         {
           "name": "crm-car:license-source",
-          "value": "missing"
+          "value": "registry-src"
         },
         {
           "name": "crm-car:lockfiles",
@@ -9213,7 +9221,7 @@
         },
         {
           "name": "crm-car:license-status",
-          "value": "unknown"
+          "value": "known"
         }
       ]
     },
@@ -9226,7 +9234,7 @@
       "licenses": [
         {
           "license": {
-            "name": "UNKNOWN（本地无 license 元数据）"
+            "name": "Zlib OR Apache-2.0 OR MIT"
           }
         }
       ],
@@ -9237,7 +9245,7 @@
         },
         {
           "name": "crm-car:license-source",
-          "value": "missing"
+          "value": "registry-src"
         },
         {
           "name": "crm-car:lockfiles",
@@ -9245,7 +9253,7 @@
         },
         {
           "name": "crm-car:license-status",
-          "value": "unknown"
+          "value": "known"
         }
       ]
     },
@@ -9258,7 +9266,7 @@
       "licenses": [
         {
           "license": {
-            "name": "UNKNOWN（本地无 license 元数据）"
+            "name": "Zlib OR Apache-2.0 OR MIT"
           }
         }
       ],
@@ -9269,7 +9277,7 @@
         },
         {
           "name": "crm-car:license-source",
-          "value": "missing"
+          "value": "registry-src"
         },
         {
           "name": "crm-car:lockfiles",
@@ -9277,7 +9285,7 @@
         },
         {
           "name": "crm-car:license-status",
-          "value": "unknown"
+          "value": "known"
         }
       ]
     },
@@ -9290,7 +9298,7 @@
       "licenses": [
         {
           "license": {
-            "name": "UNKNOWN（本地无 license 元数据）"
+            "name": "Zlib OR Apache-2.0 OR MIT"
           }
         }
       ],
@@ -9301,7 +9309,7 @@
         },
         {
           "name": "crm-car:license-source",
-          "value": "missing"
+          "value": "registry-src"
         },
         {
           "name": "crm-car:lockfiles",
@@ -9309,7 +9317,7 @@
         },
         {
           "name": "crm-car:license-status",
-          "value": "unknown"
+          "value": "known"
         }
       ]
     },
@@ -9322,7 +9330,7 @@
       "licenses": [
         {
           "license": {
-            "name": "UNKNOWN（本地无 license 元数据）"
+            "name": "Zlib OR Apache-2.0 OR MIT"
           }
         }
       ],
@@ -9333,7 +9341,7 @@
         },
         {
           "name": "crm-car:license-source",
-          "value": "missing"
+          "value": "registry-src"
         },
         {
           "name": "crm-car:lockfiles",
@@ -9341,7 +9349,7 @@
         },
         {
           "name": "crm-car:license-status",
-          "value": "unknown"
+          "value": "known"
         }
       ]
     },
@@ -9354,7 +9362,7 @@
       "licenses": [
         {
           "license": {
-            "name": "UNKNOWN（本地无 license 元数据）"
+            "name": "Zlib OR Apache-2.0 OR MIT"
           }
         }
       ],
@@ -9365,7 +9373,7 @@
         },
         {
           "name": "crm-car:license-source",
-          "value": "missing"
+          "value": "registry-src"
         },
         {
           "name": "crm-car:lockfiles",
@@ -9373,7 +9381,7 @@
         },
         {
           "name": "crm-car:license-status",
-          "value": "unknown"
+          "value": "known"
         }
       ]
     },
@@ -9386,7 +9394,7 @@
       "licenses": [
         {
           "license": {
-            "name": "UNKNOWN（本地无 license 元数据）"
+            "name": "Zlib OR Apache-2.0 OR MIT"
           }
         }
       ],
@@ -9397,7 +9405,7 @@
         },
         {
           "name": "crm-car:license-source",
-          "value": "missing"
+          "value": "registry-src"
         },
         {
           "name": "crm-car:lockfiles",
@@ -9405,7 +9413,7 @@
         },
         {
           "name": "crm-car:license-status",
-          "value": "unknown"
+          "value": "known"
         }
       ]
     },
@@ -9418,7 +9426,7 @@
       "licenses": [
         {
           "license": {
-            "name": "UNKNOWN（本地无 license 元数据）"
+            "name": "Zlib OR Apache-2.0 OR MIT"
           }
         }
       ],
@@ -9429,7 +9437,7 @@
         },
         {
           "name": "crm-car:license-source",
-          "value": "missing"
+          "value": "registry-src"
         },
         {
           "name": "crm-car:lockfiles",
@@ -9437,7 +9445,7 @@
         },
         {
           "name": "crm-car:license-status",
-          "value": "unknown"
+          "value": "known"
         }
       ]
     },
@@ -9450,7 +9458,7 @@
       "licenses": [
         {
           "license": {
-            "name": "UNKNOWN（本地无 license 元数据）"
+            "name": "MIT"
           }
         }
       ],
@@ -9461,7 +9469,7 @@
         },
         {
           "name": "crm-car:license-source",
-          "value": "missing"
+          "value": "registry-src"
         },
         {
           "name": "crm-car:lockfiles",
@@ -9469,7 +9477,7 @@
         },
         {
           "name": "crm-car:license-status",
-          "value": "unknown"
+          "value": "known"
         }
       ]
     },
@@ -9482,7 +9490,7 @@
       "licenses": [
         {
           "license": {
-            "name": "UNKNOWN（本地无 license 元数据）"
+            "name": "Zlib OR Apache-2.0 OR MIT"
           }
         }
       ],
@@ -9493,7 +9501,7 @@
         },
         {
           "name": "crm-car:license-source",
-          "value": "missing"
+          "value": "registry-src"
         },
         {
           "name": "crm-car:lockfiles",
@@ -9501,7 +9509,7 @@
         },
         {
           "name": "crm-car:license-status",
-          "value": "unknown"
+          "value": "known"
         }
       ]
     },
@@ -9514,7 +9522,7 @@
       "licenses": [
         {
           "license": {
-            "name": "UNKNOWN（本地无 license 元数据）"
+            "name": "MIT"
           }
         }
       ],
@@ -9525,7 +9533,7 @@
         },
         {
           "name": "crm-car:license-source",
-          "value": "missing"
+          "value": "registry-src"
         },
         {
           "name": "crm-car:lockfiles",
@@ -9533,7 +9541,7 @@
         },
         {
           "name": "crm-car:license-status",
-          "value": "unknown"
+          "value": "known"
         }
       ]
     },
@@ -9546,7 +9554,7 @@
       "licenses": [
         {
           "license": {
-            "name": "UNKNOWN（本地无 license 元数据）"
+            "name": "Zlib OR Apache-2.0 OR MIT"
           }
         }
       ],
@@ -9557,7 +9565,7 @@
         },
         {
           "name": "crm-car:license-source",
-          "value": "missing"
+          "value": "registry-src"
         },
         {
           "name": "crm-car:lockfiles",
@@ -9565,7 +9573,7 @@
         },
         {
           "name": "crm-car:license-status",
-          "value": "unknown"
+          "value": "known"
         }
       ]
     },
@@ -9578,7 +9586,7 @@
       "licenses": [
         {
           "license": {
-            "name": "UNKNOWN（本地无 license 元数据）"
+            "name": "Zlib OR Apache-2.0 OR MIT"
           }
         }
       ],
@@ -9589,7 +9597,7 @@
         },
         {
           "name": "crm-car:license-source",
-          "value": "missing"
+          "value": "registry-src"
         },
         {
           "name": "crm-car:lockfiles",
@@ -9597,7 +9605,7 @@
         },
         {
           "name": "crm-car:license-status",
-          "value": "unknown"
+          "value": "known"
         }
       ]
     },
@@ -9610,7 +9618,7 @@
       "licenses": [
         {
           "license": {
-            "name": "UNKNOWN（本地无 license 元数据）"
+            "name": "Zlib OR Apache-2.0 OR MIT"
           }
         }
       ],
@@ -9621,7 +9629,7 @@
         },
         {
           "name": "crm-car:license-source",
-          "value": "missing"
+          "value": "registry-src"
         },
         {
           "name": "crm-car:lockfiles",
@@ -9629,7 +9637,7 @@
         },
         {
           "name": "crm-car:license-status",
-          "value": "unknown"
+          "value": "known"
         }
       ]
     },
@@ -9642,7 +9650,7 @@
       "licenses": [
         {
           "license": {
-            "name": "UNKNOWN（本地无 license 元数据）"
+            "name": "Zlib OR Apache-2.0 OR MIT"
           }
         }
       ],
@@ -9653,7 +9661,7 @@
         },
         {
           "name": "crm-car:license-source",
-          "value": "missing"
+          "value": "registry-src"
         },
         {
           "name": "crm-car:lockfiles",
@@ -9661,7 +9669,7 @@
         },
         {
           "name": "crm-car:license-status",
-          "value": "unknown"
+          "value": "known"
         }
       ]
     },
@@ -9674,7 +9682,7 @@
       "licenses": [
         {
           "license": {
-            "name": "UNKNOWN（本地无 license 元数据）"
+            "name": "Zlib OR Apache-2.0 OR MIT"
           }
         }
       ],
@@ -9685,7 +9693,7 @@
         },
         {
           "name": "crm-car:license-source",
-          "value": "missing"
+          "value": "registry-src"
         },
         {
           "name": "crm-car:lockfiles",
@@ -9693,7 +9701,7 @@
         },
         {
           "name": "crm-car:license-status",
-          "value": "unknown"
+          "value": "known"
         }
       ]
     },
@@ -10602,7 +10610,7 @@
       "licenses": [
         {
           "license": {
-            "name": "UNKNOWN（本地无 license 元数据）"
+            "name": "Apache-2.0 OR MIT"
           }
         }
       ],
@@ -10613,7 +10621,7 @@
         },
         {
           "name": "crm-car:license-source",
-          "value": "missing"
+          "value": "registry-src"
         },
         {
           "name": "crm-car:lockfiles",
@@ -10621,7 +10629,7 @@
         },
         {
           "name": "crm-car:license-status",
-          "value": "unknown"
+          "value": "known"
         }
       ]
     },
@@ -10634,7 +10642,7 @@
       "licenses": [
         {
           "license": {
-            "name": "UNKNOWN（本地无 license 元数据）"
+            "name": "Apache-2.0 OR MIT"
           }
         }
       ],
@@ -10645,7 +10653,7 @@
         },
         {
           "name": "crm-car:license-source",
-          "value": "missing"
+          "value": "registry-src"
         },
         {
           "name": "crm-car:lockfiles",
@@ -10653,7 +10661,7 @@
         },
         {
           "name": "crm-car:license-status",
-          "value": "unknown"
+          "value": "known"
         }
       ]
     },
@@ -11114,7 +11122,7 @@
       "licenses": [
         {
           "license": {
-            "name": "UNKNOWN（本地无 license 元数据）"
+            "name": "MIT OR Apache-2.0 OR LGPL-2.1-or-later"
           }
         }
       ],
@@ -11125,7 +11133,7 @@
         },
         {
           "name": "crm-car:license-source",
-          "value": "missing"
+          "value": "registry-src"
         },
         {
           "name": "crm-car:lockfiles",
@@ -11133,7 +11141,7 @@
         },
         {
           "name": "crm-car:license-status",
-          "value": "unknown"
+          "value": "known"
         }
       ]
     },
@@ -11146,7 +11154,7 @@
       "licenses": [
         {
           "license": {
-            "name": "UNKNOWN（本地无 license 元数据）"
+            "name": "MIT OR Apache-2.0 OR LGPL-2.1-or-later"
           }
         }
       ],
@@ -11157,7 +11165,7 @@
         },
         {
           "name": "crm-car:license-source",
-          "value": "missing"
+          "value": "registry-src"
         },
         {
           "name": "crm-car:lockfiles",
@@ -11165,7 +11173,7 @@
         },
         {
           "name": "crm-car:license-status",
-          "value": "unknown"
+          "value": "known"
         }
       ]
     },
@@ -11498,7 +11506,7 @@
       "licenses": [
         {
           "license": {
-            "name": "UNKNOWN（本地无 license 元数据）"
+            "name": "MIT"
           }
         }
       ],
@@ -11509,7 +11517,7 @@
         },
         {
           "name": "crm-car:license-source",
-          "value": "missing"
+          "value": "registry-src"
         },
         {
           "name": "crm-car:lockfiles",
@@ -11517,7 +11525,7 @@
         },
         {
           "name": "crm-car:license-status",
-          "value": "unknown"
+          "value": "known"
         }
       ]
     },
@@ -11530,7 +11538,7 @@
       "licenses": [
         {
           "license": {
-            "name": "UNKNOWN（本地无 license 元数据）"
+            "name": "MIT"
           }
         }
       ],
@@ -11541,7 +11549,7 @@
         },
         {
           "name": "crm-car:license-source",
-          "value": "missing"
+          "value": "registry-src"
         },
         {
           "name": "crm-car:lockfiles",
@@ -11549,7 +11557,7 @@
         },
         {
           "name": "crm-car:license-status",
-          "value": "unknown"
+          "value": "known"
         }
       ]
     },
@@ -11754,7 +11762,7 @@
       "licenses": [
         {
           "license": {
-            "name": "UNKNOWN（本地无 license 元数据）"
+            "name": "MIT OR Apache-2.0"
           }
         }
       ],
@@ -11765,7 +11773,7 @@
         },
         {
           "name": "crm-car:license-source",
-          "value": "missing"
+          "value": "registry-src"
         },
         {
           "name": "crm-car:lockfiles",
@@ -11773,7 +11781,7 @@
         },
         {
           "name": "crm-car:license-status",
-          "value": "unknown"
+          "value": "known"
         }
       ]
     },
@@ -12362,7 +12370,7 @@
       "licenses": [
         {
           "license": {
-            "name": "UNKNOWN（本地无 license 元数据）"
+            "name": "MIT"
           }
         }
       ],
@@ -12373,7 +12381,7 @@
         },
         {
           "name": "crm-car:license-source",
-          "value": "missing"
+          "value": "registry-src"
         },
         {
           "name": "crm-car:lockfiles",
@@ -12381,7 +12389,7 @@
         },
         {
           "name": "crm-car:license-status",
-          "value": "unknown"
+          "value": "known"
         }
       ]
     },
@@ -12618,7 +12626,7 @@
       "licenses": [
         {
           "license": {
-            "name": "UNKNOWN（本地无 license 元数据）"
+            "name": "MIT OR Apache-2.0"
           }
         }
       ],
@@ -12629,7 +12637,7 @@
         },
         {
           "name": "crm-car:license-source",
-          "value": "missing"
+          "value": "registry-src"
         },
         {
           "name": "crm-car:lockfiles",
@@ -12637,7 +12645,7 @@
         },
         {
           "name": "crm-car:license-status",
-          "value": "unknown"
+          "value": "known"
         }
       ]
     },
@@ -12650,7 +12658,7 @@
       "licenses": [
         {
           "license": {
-            "name": "UNKNOWN（本地无 license 元数据）"
+            "name": "MIT OR Apache-2.0"
           }
         }
       ],
@@ -12661,7 +12669,7 @@
         },
         {
           "name": "crm-car:license-source",
-          "value": "missing"
+          "value": "registry-src"
         },
         {
           "name": "crm-car:lockfiles",
@@ -12669,7 +12677,7 @@
         },
         {
           "name": "crm-car:license-status",
-          "value": "unknown"
+          "value": "known"
         }
       ]
     },
@@ -13706,7 +13714,7 @@
       "licenses": [
         {
           "license": {
-            "name": "UNKNOWN（本地无 license 元数据）"
+            "name": "MIT OR Apache-2.0"
           }
         }
       ],
@@ -13717,7 +13725,7 @@
         },
         {
           "name": "crm-car:license-source",
-          "value": "missing"
+          "value": "registry-src"
         },
         {
           "name": "crm-car:lockfiles",
@@ -13725,7 +13733,7 @@
         },
         {
           "name": "crm-car:license-status",
-          "value": "unknown"
+          "value": "known"
         }
       ]
     },
@@ -14090,7 +14098,7 @@
       "licenses": [
         {
           "license": {
-            "name": "UNKNOWN（本地无 license 元数据）"
+            "name": "MIT OR Apache-2.0"
           }
         }
       ],
@@ -14101,7 +14109,7 @@
         },
         {
           "name": "crm-car:license-source",
-          "value": "missing"
+          "value": "registry-src"
         },
         {
           "name": "crm-car:lockfiles",
@@ -14109,7 +14117,7 @@
         },
         {
           "name": "crm-car:license-status",
-          "value": "unknown"
+          "value": "known"
         }
       ]
     },
@@ -14378,7 +14386,7 @@
       "licenses": [
         {
           "license": {
-            "name": "UNKNOWN（本地无 license 元数据）"
+            "name": "MIT OR Apache-2.0"
           }
         }
       ],
@@ -14389,7 +14397,7 @@
         },
         {
           "name": "crm-car:license-source",
-          "value": "missing"
+          "value": "registry-src"
         },
         {
           "name": "crm-car:lockfiles",
@@ -14397,7 +14405,7 @@
         },
         {
           "name": "crm-car:license-status",
-          "value": "unknown"
+          "value": "known"
         }
       ]
     },
@@ -16106,7 +16114,7 @@
       "licenses": [
         {
           "license": {
-            "name": "UNKNOWN（本地无 license 元数据）"
+            "name": "MIT OR Apache-2.0"
           }
         }
       ],
@@ -16117,7 +16125,7 @@
         },
         {
           "name": "crm-car:license-source",
-          "value": "missing"
+          "value": "registry-src"
         },
         {
           "name": "crm-car:lockfiles",
@@ -16125,7 +16133,7 @@
         },
         {
           "name": "crm-car:license-status",
-          "value": "unknown"
+          "value": "known"
         }
       ]
     },
@@ -16394,7 +16402,7 @@
       "licenses": [
         {
           "license": {
-            "name": "UNKNOWN（本地无 license 元数据）"
+            "name": "MIT"
           }
         }
       ],
@@ -16405,7 +16413,7 @@
         },
         {
           "name": "crm-car:license-source",
-          "value": "missing"
+          "value": "registry-src"
         },
         {
           "name": "crm-car:lockfiles",
@@ -16413,7 +16421,7 @@
         },
         {
           "name": "crm-car:license-status",
-          "value": "unknown"
+          "value": "known"
         }
       ]
     },
@@ -16522,7 +16530,7 @@
       "licenses": [
         {
           "license": {
-            "name": "UNKNOWN（本地无 license 元数据）"
+            "name": "MIT"
           }
         }
       ],
@@ -16533,7 +16541,7 @@
         },
         {
           "name": "crm-car:license-source",
-          "value": "missing"
+          "value": "registry-src"
         },
         {
           "name": "crm-car:lockfiles",
@@ -16541,7 +16549,7 @@
         },
         {
           "name": "crm-car:license-status",
-          "value": "unknown"
+          "value": "known"
         }
       ]
     },
@@ -16554,7 +16562,7 @@
       "licenses": [
         {
           "license": {
-            "name": "UNKNOWN（本地无 license 元数据）"
+            "name": "MIT"
           }
         }
       ],
@@ -16565,7 +16573,7 @@
         },
         {
           "name": "crm-car:license-source",
-          "value": "missing"
+          "value": "registry-src"
         },
         {
           "name": "crm-car:lockfiles",
@@ -16573,7 +16581,7 @@
         },
         {
           "name": "crm-car:license-status",
-          "value": "unknown"
+          "value": "known"
         }
       ]
     },
@@ -16650,7 +16658,7 @@
       "licenses": [
         {
           "license": {
-            "name": "UNKNOWN（本地无 license 元数据）"
+            "name": "Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT"
           }
         }
       ],
@@ -16661,7 +16669,7 @@
         },
         {
           "name": "crm-car:license-source",
-          "value": "missing"
+          "value": "registry-src"
         },
         {
           "name": "crm-car:lockfiles",
@@ -16669,7 +16677,7 @@
         },
         {
           "name": "crm-car:license-status",
-          "value": "unknown"
+          "value": "known"
         }
       ]
     },
@@ -16682,7 +16690,7 @@
       "licenses": [
         {
           "license": {
-            "name": "UNKNOWN（本地无 license 元数据）"
+            "name": "Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT"
           }
         }
       ],
@@ -16693,7 +16701,7 @@
         },
         {
           "name": "crm-car:license-source",
-          "value": "missing"
+          "value": "registry-src"
         },
         {
           "name": "crm-car:lockfiles",
@@ -16701,7 +16709,7 @@
         },
         {
           "name": "crm-car:license-status",
-          "value": "unknown"
+          "value": "known"
         }
       ]
     },
@@ -16714,7 +16722,7 @@
       "licenses": [
         {
           "license": {
-            "name": "UNKNOWN（本地无 license 元数据）"
+            "name": "MIT OR Apache-2.0"
           }
         }
       ],
@@ -16725,7 +16733,7 @@
         },
         {
           "name": "crm-car:license-source",
-          "value": "missing"
+          "value": "registry-src"
         },
         {
           "name": "crm-car:lockfiles",
@@ -16733,7 +16741,7 @@
         },
         {
           "name": "crm-car:license-status",
-          "value": "unknown"
+          "value": "known"
         }
       ]
     },
@@ -16746,7 +16754,7 @@
       "licenses": [
         {
           "license": {
-            "name": "UNKNOWN（本地无 license 元数据）"
+            "name": "MIT OR Apache-2.0"
           }
         }
       ],
@@ -16757,7 +16765,7 @@
         },
         {
           "name": "crm-car:license-source",
-          "value": "missing"
+          "value": "registry-src"
         },
         {
           "name": "crm-car:lockfiles",
@@ -16765,7 +16773,7 @@
         },
         {
           "name": "crm-car:license-status",
-          "value": "unknown"
+          "value": "known"
         }
       ]
     },
@@ -16778,7 +16786,7 @@
       "licenses": [
         {
           "license": {
-            "name": "UNKNOWN（本地无 license 元数据）"
+            "name": "MIT OR Apache-2.0"
           }
         }
       ],
@@ -16789,7 +16797,7 @@
         },
         {
           "name": "crm-car:license-source",
-          "value": "missing"
+          "value": "registry-src"
         },
         {
           "name": "crm-car:lockfiles",
@@ -16797,7 +16805,7 @@
         },
         {
           "name": "crm-car:license-status",
-          "value": "unknown"
+          "value": "known"
         }
       ]
     },
@@ -16810,7 +16818,7 @@
       "licenses": [
         {
           "license": {
-            "name": "UNKNOWN（本地无 license 元数据）"
+            "name": "MIT OR Apache-2.0"
           }
         }
       ],
@@ -16821,7 +16829,7 @@
         },
         {
           "name": "crm-car:license-source",
-          "value": "missing"
+          "value": "registry-src"
         },
         {
           "name": "crm-car:lockfiles",
@@ -16829,7 +16837,7 @@
         },
         {
           "name": "crm-car:license-status",
-          "value": "unknown"
+          "value": "known"
         }
       ]
     },
@@ -16842,7 +16850,7 @@
       "licenses": [
         {
           "license": {
-            "name": "UNKNOWN（本地无 license 元数据）"
+            "name": "MIT OR Apache-2.0"
           }
         }
       ],
@@ -16853,7 +16861,7 @@
         },
         {
           "name": "crm-car:license-source",
-          "value": "missing"
+          "value": "registry-src"
         },
         {
           "name": "crm-car:lockfiles",
@@ -16861,7 +16869,7 @@
         },
         {
           "name": "crm-car:license-status",
-          "value": "unknown"
+          "value": "known"
         }
       ]
     },
@@ -16874,7 +16882,7 @@
       "licenses": [
         {
           "license": {
-            "name": "UNKNOWN（本地无 license 元数据）"
+            "name": "MIT OR Apache-2.0"
           }
         }
       ],
@@ -16885,7 +16893,7 @@
         },
         {
           "name": "crm-car:license-source",
-          "value": "missing"
+          "value": "registry-src"
         },
         {
           "name": "crm-car:lockfiles",
@@ -16893,7 +16901,7 @@
         },
         {
           "name": "crm-car:license-status",
-          "value": "unknown"
+          "value": "known"
         }
       ]
     },
@@ -16906,7 +16914,7 @@
       "licenses": [
         {
           "license": {
-            "name": "UNKNOWN（本地无 license 元数据）"
+            "name": "MIT OR Apache-2.0"
           }
         }
       ],
@@ -16917,7 +16925,7 @@
         },
         {
           "name": "crm-car:license-source",
-          "value": "missing"
+          "value": "registry-src"
         },
         {
           "name": "crm-car:lockfiles",
@@ -16925,7 +16933,7 @@
         },
         {
           "name": "crm-car:license-status",
-          "value": "unknown"
+          "value": "known"
         }
       ]
     },
@@ -16938,7 +16946,7 @@
       "licenses": [
         {
           "license": {
-            "name": "UNKNOWN（本地无 license 元数据）"
+            "name": "MIT OR Apache-2.0"
           }
         }
       ],
@@ -16949,7 +16957,7 @@
         },
         {
           "name": "crm-car:license-source",
-          "value": "missing"
+          "value": "registry-src"
         },
         {
           "name": "crm-car:lockfiles",
@@ -16957,7 +16965,7 @@
         },
         {
           "name": "crm-car:license-status",
-          "value": "unknown"
+          "value": "known"
         }
       ]
     },
@@ -17162,7 +17170,7 @@
       "licenses": [
         {
           "license": {
-            "name": "UNKNOWN（本地无 license 元数据）"
+            "name": "MIT"
           }
         }
       ],
@@ -17173,7 +17181,7 @@
         },
         {
           "name": "crm-car:license-source",
-          "value": "missing"
+          "value": "registry-src"
         },
         {
           "name": "crm-car:lockfiles",
@@ -17181,7 +17189,7 @@
         },
         {
           "name": "crm-car:license-status",
-          "value": "unknown"
+          "value": "known"
         }
       ]
     },
@@ -17194,7 +17202,7 @@
       "licenses": [
         {
           "license": {
-            "name": "UNKNOWN（本地无 license 元数据）"
+            "name": "MIT"
           }
         }
       ],
@@ -17205,7 +17213,7 @@
         },
         {
           "name": "crm-car:license-source",
-          "value": "missing"
+          "value": "registry-src"
         },
         {
           "name": "crm-car:lockfiles",
@@ -17213,7 +17221,7 @@
         },
         {
           "name": "crm-car:license-status",
-          "value": "unknown"
+          "value": "known"
         }
       ]
     },
@@ -17226,7 +17234,7 @@
       "licenses": [
         {
           "license": {
-            "name": "UNKNOWN（本地无 license 元数据）"
+            "name": "MIT"
           }
         }
       ],
@@ -17237,7 +17245,7 @@
         },
         {
           "name": "crm-car:license-source",
-          "value": "missing"
+          "value": "registry-src"
         },
         {
           "name": "crm-car:lockfiles",
@@ -17245,7 +17253,7 @@
         },
         {
           "name": "crm-car:license-status",
-          "value": "unknown"
+          "value": "known"
         }
       ]
     },
@@ -17269,7 +17277,7 @@
         },
         {
           "name": "crm-car:license-source",
-          "value": "registry-cache"
+          "value": "registry-src"
         },
         {
           "name": "crm-car:lockfiles",
@@ -17301,7 +17309,7 @@
         },
         {
           "name": "crm-car:license-source",
-          "value": "registry-cache"
+          "value": "registry-src"
         },
         {
           "name": "crm-car:lockfiles",
@@ -17333,7 +17341,7 @@
         },
         {
           "name": "crm-car:license-source",
-          "value": "registry-cache"
+          "value": "registry-src"
         },
         {
           "name": "crm-car:lockfiles",
@@ -17365,7 +17373,7 @@
         },
         {
           "name": "crm-car:license-source",
-          "value": "registry-cache"
+          "value": "registry-src"
         },
         {
           "name": "crm-car:lockfiles",
@@ -17386,7 +17394,7 @@
       "licenses": [
         {
           "license": {
-            "name": "UNKNOWN（本地无 license 元数据）"
+            "name": "Apache-2.0 OR MIT"
           }
         }
       ],
@@ -17397,7 +17405,7 @@
         },
         {
           "name": "crm-car:license-source",
-          "value": "missing"
+          "value": "registry-src"
         },
         {
           "name": "crm-car:lockfiles",
@@ -17405,7 +17413,7 @@
         },
         {
           "name": "crm-car:license-status",
-          "value": "unknown"
+          "value": "known"
         }
       ]
     },
@@ -17418,7 +17426,7 @@
       "licenses": [
         {
           "license": {
-            "name": "UNKNOWN（本地无 license 元数据）"
+            "name": "MIT OR Apache-2.0"
           }
         }
       ],
@@ -17429,7 +17437,7 @@
         },
         {
           "name": "crm-car:license-source",
-          "value": "missing"
+          "value": "registry-src"
         },
         {
           "name": "crm-car:lockfiles",
@@ -17437,7 +17445,7 @@
         },
         {
           "name": "crm-car:license-status",
-          "value": "unknown"
+          "value": "known"
         }
       ]
     },
@@ -17450,7 +17458,7 @@
       "licenses": [
         {
           "license": {
-            "name": "UNKNOWN（本地无 license 元数据）"
+            "name": "MIT OR Apache-2.0"
           }
         }
       ],
@@ -17461,7 +17469,7 @@
         },
         {
           "name": "crm-car:license-source",
-          "value": "missing"
+          "value": "registry-src"
         },
         {
           "name": "crm-car:lockfiles",
@@ -17469,7 +17477,7 @@
         },
         {
           "name": "crm-car:license-status",
-          "value": "unknown"
+          "value": "known"
         }
       ]
     },
@@ -17482,7 +17490,7 @@
       "licenses": [
         {
           "license": {
-            "name": "UNKNOWN（本地无 license 元数据）"
+            "name": "MIT OR Apache-2.0"
           }
         }
       ],
@@ -17493,7 +17501,7 @@
         },
         {
           "name": "crm-car:license-source",
-          "value": "missing"
+          "value": "registry-src"
         },
         {
           "name": "crm-car:lockfiles",
@@ -17501,7 +17509,7 @@
         },
         {
           "name": "crm-car:license-status",
-          "value": "unknown"
+          "value": "known"
         }
       ]
     },
@@ -17514,7 +17522,7 @@
       "licenses": [
         {
           "license": {
-            "name": "UNKNOWN（本地无 license 元数据）"
+            "name": "MIT OR Apache-2.0"
           }
         }
       ],
@@ -17525,7 +17533,7 @@
         },
         {
           "name": "crm-car:license-source",
-          "value": "missing"
+          "value": "registry-src"
         },
         {
           "name": "crm-car:lockfiles",
@@ -17533,7 +17541,7 @@
         },
         {
           "name": "crm-car:license-status",
-          "value": "unknown"
+          "value": "known"
         }
       ]
     },
@@ -17546,7 +17554,7 @@
       "licenses": [
         {
           "license": {
-            "name": "UNKNOWN（本地无 license 元数据）"
+            "name": "MIT OR Apache-2.0"
           }
         }
       ],
@@ -17557,7 +17565,7 @@
         },
         {
           "name": "crm-car:license-source",
-          "value": "missing"
+          "value": "registry-src"
         },
         {
           "name": "crm-car:lockfiles",
@@ -17565,7 +17573,7 @@
         },
         {
           "name": "crm-car:license-status",
-          "value": "unknown"
+          "value": "known"
         }
       ]
     },
@@ -17578,7 +17586,7 @@
       "licenses": [
         {
           "license": {
-            "name": "UNKNOWN（本地无 license 元数据）"
+            "name": "MIT OR Apache-2.0"
           }
         }
       ],
@@ -17589,7 +17597,7 @@
         },
         {
           "name": "crm-car:license-source",
-          "value": "missing"
+          "value": "registry-src"
         },
         {
           "name": "crm-car:lockfiles",
@@ -17597,7 +17605,7 @@
         },
         {
           "name": "crm-car:license-status",
-          "value": "unknown"
+          "value": "known"
         }
       ]
     },
@@ -17610,7 +17618,7 @@
       "licenses": [
         {
           "license": {
-            "name": "UNKNOWN（本地无 license 元数据）"
+            "name": "MIT OR Apache-2.0"
           }
         }
       ],
@@ -17621,7 +17629,7 @@
         },
         {
           "name": "crm-car:license-source",
-          "value": "missing"
+          "value": "registry-src"
         },
         {
           "name": "crm-car:lockfiles",
@@ -17629,7 +17637,7 @@
         },
         {
           "name": "crm-car:license-status",
-          "value": "unknown"
+          "value": "known"
         }
       ]
     },
@@ -17653,7 +17661,7 @@
         },
         {
           "name": "crm-car:license-source",
-          "value": "registry-cache"
+          "value": "registry-src"
         },
         {
           "name": "crm-car:lockfiles",
@@ -17674,7 +17682,7 @@
       "licenses": [
         {
           "license": {
-            "name": "UNKNOWN（本地无 license 元数据）"
+            "name": "MIT OR Apache-2.0"
           }
         }
       ],
@@ -17685,7 +17693,7 @@
         },
         {
           "name": "crm-car:license-source",
-          "value": "missing"
+          "value": "registry-src"
         },
         {
           "name": "crm-car:lockfiles",
@@ -17693,7 +17701,7 @@
         },
         {
           "name": "crm-car:license-status",
-          "value": "unknown"
+          "value": "known"
         }
       ]
     },
@@ -17706,7 +17714,7 @@
       "licenses": [
         {
           "license": {
-            "name": "UNKNOWN（本地无 license 元数据）"
+            "name": "MIT OR Apache-2.0"
           }
         }
       ],
@@ -17717,7 +17725,7 @@
         },
         {
           "name": "crm-car:license-source",
-          "value": "missing"
+          "value": "registry-src"
         },
         {
           "name": "crm-car:lockfiles",
@@ -17725,7 +17733,7 @@
         },
         {
           "name": "crm-car:license-status",
-          "value": "unknown"
+          "value": "known"
         }
       ]
     },
@@ -17738,7 +17746,7 @@
       "licenses": [
         {
           "license": {
-            "name": "UNKNOWN（本地无 license 元数据）"
+            "name": "MIT OR Apache-2.0"
           }
         }
       ],
@@ -17749,7 +17757,7 @@
         },
         {
           "name": "crm-car:license-source",
-          "value": "missing"
+          "value": "registry-src"
         },
         {
           "name": "crm-car:lockfiles",
@@ -17757,7 +17765,7 @@
         },
         {
           "name": "crm-car:license-status",
-          "value": "unknown"
+          "value": "known"
         }
       ]
     },
@@ -17770,7 +17778,7 @@
       "licenses": [
         {
           "license": {
-            "name": "UNKNOWN（本地无 license 元数据）"
+            "name": "MIT OR Apache-2.0"
           }
         }
       ],
@@ -17781,7 +17789,7 @@
         },
         {
           "name": "crm-car:license-source",
-          "value": "missing"
+          "value": "registry-src"
         },
         {
           "name": "crm-car:lockfiles",
@@ -17789,7 +17797,7 @@
         },
         {
           "name": "crm-car:license-status",
-          "value": "unknown"
+          "value": "known"
         }
       ]
     },
@@ -17802,7 +17810,7 @@
       "licenses": [
         {
           "license": {
-            "name": "UNKNOWN（本地无 license 元数据）"
+            "name": "MIT OR Apache-2.0"
           }
         }
       ],
@@ -17813,7 +17821,7 @@
         },
         {
           "name": "crm-car:license-source",
-          "value": "missing"
+          "value": "registry-src"
         },
         {
           "name": "crm-car:lockfiles",
@@ -17821,7 +17829,7 @@
         },
         {
           "name": "crm-car:license-status",
-          "value": "unknown"
+          "value": "known"
         }
       ]
     },
@@ -17834,7 +17842,7 @@
       "licenses": [
         {
           "license": {
-            "name": "UNKNOWN（本地无 license 元数据）"
+            "name": "MIT OR Apache-2.0"
           }
         }
       ],
@@ -17845,7 +17853,7 @@
         },
         {
           "name": "crm-car:license-source",
-          "value": "missing"
+          "value": "registry-src"
         },
         {
           "name": "crm-car:lockfiles",
@@ -17853,7 +17861,7 @@
         },
         {
           "name": "crm-car:license-status",
-          "value": "unknown"
+          "value": "known"
         }
       ]
     },
@@ -17877,7 +17885,7 @@
         },
         {
           "name": "crm-car:license-source",
-          "value": "registry-cache"
+          "value": "registry-src"
         },
         {
           "name": "crm-car:lockfiles",
@@ -17898,7 +17906,7 @@
       "licenses": [
         {
           "license": {
-            "name": "UNKNOWN（本地无 license 元数据）"
+            "name": "MIT OR Apache-2.0"
           }
         }
       ],
@@ -17909,7 +17917,7 @@
         },
         {
           "name": "crm-car:license-source",
-          "value": "missing"
+          "value": "registry-src"
         },
         {
           "name": "crm-car:lockfiles",
@@ -17917,7 +17925,7 @@
         },
         {
           "name": "crm-car:license-status",
-          "value": "unknown"
+          "value": "known"
         }
       ]
     },
@@ -17930,7 +17938,7 @@
       "licenses": [
         {
           "license": {
-            "name": "UNKNOWN（本地无 license 元数据）"
+            "name": "MIT OR Apache-2.0"
           }
         }
       ],
@@ -17941,7 +17949,7 @@
         },
         {
           "name": "crm-car:license-source",
-          "value": "missing"
+          "value": "registry-src"
         },
         {
           "name": "crm-car:lockfiles",
@@ -17949,7 +17957,7 @@
         },
         {
           "name": "crm-car:license-status",
-          "value": "unknown"
+          "value": "known"
         }
       ]
     },
@@ -17962,7 +17970,7 @@
       "licenses": [
         {
           "license": {
-            "name": "UNKNOWN（本地无 license 元数据）"
+            "name": "MIT OR Apache-2.0"
           }
         }
       ],
@@ -17973,7 +17981,7 @@
         },
         {
           "name": "crm-car:license-source",
-          "value": "missing"
+          "value": "registry-src"
         },
         {
           "name": "crm-car:lockfiles",
@@ -17981,7 +17989,7 @@
         },
         {
           "name": "crm-car:license-status",
-          "value": "unknown"
+          "value": "known"
         }
       ]
     },
@@ -17994,7 +18002,7 @@
       "licenses": [
         {
           "license": {
-            "name": "UNKNOWN（本地无 license 元数据）"
+            "name": "MIT OR Apache-2.0"
           }
         }
       ],
@@ -18005,7 +18013,7 @@
         },
         {
           "name": "crm-car:license-source",
-          "value": "missing"
+          "value": "registry-src"
         },
         {
           "name": "crm-car:lockfiles",
@@ -18013,7 +18021,7 @@
         },
         {
           "name": "crm-car:license-status",
-          "value": "unknown"
+          "value": "known"
         }
       ]
     },
@@ -18026,7 +18034,7 @@
       "licenses": [
         {
           "license": {
-            "name": "UNKNOWN（本地无 license 元数据）"
+            "name": "MIT OR Apache-2.0"
           }
         }
       ],
@@ -18037,7 +18045,7 @@
         },
         {
           "name": "crm-car:license-source",
-          "value": "missing"
+          "value": "registry-src"
         },
         {
           "name": "crm-car:lockfiles",
@@ -18045,7 +18053,7 @@
         },
         {
           "name": "crm-car:license-status",
-          "value": "unknown"
+          "value": "known"
         }
       ]
     },
@@ -18058,7 +18066,7 @@
       "licenses": [
         {
           "license": {
-            "name": "UNKNOWN（本地无 license 元数据）"
+            "name": "MIT OR Apache-2.0"
           }
         }
       ],
@@ -18069,7 +18077,7 @@
         },
         {
           "name": "crm-car:license-source",
-          "value": "missing"
+          "value": "registry-src"
         },
         {
           "name": "crm-car:lockfiles",
@@ -18077,7 +18085,7 @@
         },
         {
           "name": "crm-car:license-status",
-          "value": "unknown"
+          "value": "known"
         }
       ]
     },
@@ -18090,7 +18098,7 @@
       "licenses": [
         {
           "license": {
-            "name": "UNKNOWN（本地无 license 元数据）"
+            "name": "MIT OR Apache-2.0"
           }
         }
       ],
@@ -18101,7 +18109,7 @@
         },
         {
           "name": "crm-car:license-source",
-          "value": "missing"
+          "value": "registry-src"
         },
         {
           "name": "crm-car:lockfiles",
@@ -18109,7 +18117,7 @@
         },
         {
           "name": "crm-car:license-status",
-          "value": "unknown"
+          "value": "known"
         }
       ]
     },
@@ -18122,7 +18130,7 @@
       "licenses": [
         {
           "license": {
-            "name": "UNKNOWN（本地无 license 元数据）"
+            "name": "MIT OR Apache-2.0"
           }
         }
       ],
@@ -18133,7 +18141,7 @@
         },
         {
           "name": "crm-car:license-source",
-          "value": "missing"
+          "value": "registry-src"
         },
         {
           "name": "crm-car:lockfiles",
@@ -18141,7 +18149,7 @@
         },
         {
           "name": "crm-car:license-status",
-          "value": "unknown"
+          "value": "known"
         }
       ]
     },
@@ -18154,7 +18162,7 @@
       "licenses": [
         {
           "license": {
-            "name": "UNKNOWN（本地无 license 元数据）"
+            "name": "MIT OR Apache-2.0"
           }
         }
       ],
@@ -18165,7 +18173,7 @@
         },
         {
           "name": "crm-car:license-source",
-          "value": "missing"
+          "value": "registry-src"
         },
         {
           "name": "crm-car:lockfiles",
@@ -18173,7 +18181,7 @@
         },
         {
           "name": "crm-car:license-status",
-          "value": "unknown"
+          "value": "known"
         }
       ]
     },
@@ -18186,7 +18194,7 @@
       "licenses": [
         {
           "license": {
-            "name": "UNKNOWN（本地无 license 元数据）"
+            "name": "MIT OR Apache-2.0"
           }
         }
       ],
@@ -18197,7 +18205,7 @@
         },
         {
           "name": "crm-car:license-source",
-          "value": "missing"
+          "value": "registry-src"
         },
         {
           "name": "crm-car:lockfiles",
@@ -18205,7 +18213,7 @@
         },
         {
           "name": "crm-car:license-status",
-          "value": "unknown"
+          "value": "known"
         }
       ]
     },
@@ -18218,7 +18226,7 @@
       "licenses": [
         {
           "license": {
-            "name": "UNKNOWN（本地无 license 元数据）"
+            "name": "MIT OR Apache-2.0"
           }
         }
       ],
@@ -18229,7 +18237,7 @@
         },
         {
           "name": "crm-car:license-source",
-          "value": "missing"
+          "value": "registry-src"
         },
         {
           "name": "crm-car:lockfiles",
@@ -18237,7 +18245,7 @@
         },
         {
           "name": "crm-car:license-status",
-          "value": "unknown"
+          "value": "known"
         }
       ]
     },
@@ -18250,7 +18258,7 @@
       "licenses": [
         {
           "license": {
-            "name": "UNKNOWN（本地无 license 元数据）"
+            "name": "MIT OR Apache-2.0"
           }
         }
       ],
@@ -18261,7 +18269,7 @@
         },
         {
           "name": "crm-car:license-source",
-          "value": "missing"
+          "value": "registry-src"
         },
         {
           "name": "crm-car:lockfiles",
@@ -18269,7 +18277,7 @@
         },
         {
           "name": "crm-car:license-status",
-          "value": "unknown"
+          "value": "known"
         }
       ]
     },
@@ -18282,7 +18290,7 @@
       "licenses": [
         {
           "license": {
-            "name": "UNKNOWN（本地无 license 元数据）"
+            "name": "MIT OR Apache-2.0"
           }
         }
       ],
@@ -18293,7 +18301,7 @@
         },
         {
           "name": "crm-car:license-source",
-          "value": "missing"
+          "value": "registry-src"
         },
         {
           "name": "crm-car:lockfiles",
@@ -18301,7 +18309,7 @@
         },
         {
           "name": "crm-car:license-status",
-          "value": "unknown"
+          "value": "known"
         }
       ]
     },
@@ -18314,7 +18322,7 @@
       "licenses": [
         {
           "license": {
-            "name": "UNKNOWN（本地无 license 元数据）"
+            "name": "MIT OR Apache-2.0"
           }
         }
       ],
@@ -18325,7 +18333,7 @@
         },
         {
           "name": "crm-car:license-source",
-          "value": "missing"
+          "value": "registry-src"
         },
         {
           "name": "crm-car:lockfiles",
@@ -18333,7 +18341,7 @@
         },
         {
           "name": "crm-car:license-status",
-          "value": "unknown"
+          "value": "known"
         }
       ]
     },
@@ -18346,7 +18354,7 @@
       "licenses": [
         {
           "license": {
-            "name": "UNKNOWN（本地无 license 元数据）"
+            "name": "MIT OR Apache-2.0"
           }
         }
       ],
@@ -18357,7 +18365,7 @@
         },
         {
           "name": "crm-car:license-source",
-          "value": "missing"
+          "value": "registry-src"
         },
         {
           "name": "crm-car:lockfiles",
@@ -18365,7 +18373,7 @@
         },
         {
           "name": "crm-car:license-status",
-          "value": "unknown"
+          "value": "known"
         }
       ]
     },
@@ -18378,7 +18386,7 @@
       "licenses": [
         {
           "license": {
-            "name": "UNKNOWN（本地无 license 元数据）"
+            "name": "MIT OR Apache-2.0"
           }
         }
       ],
@@ -18389,7 +18397,7 @@
         },
         {
           "name": "crm-car:license-source",
-          "value": "missing"
+          "value": "registry-src"
         },
         {
           "name": "crm-car:lockfiles",
@@ -18397,7 +18405,7 @@
         },
         {
           "name": "crm-car:license-status",
-          "value": "unknown"
+          "value": "known"
         }
       ]
     },
@@ -18410,7 +18418,7 @@
       "licenses": [
         {
           "license": {
-            "name": "UNKNOWN（本地无 license 元数据）"
+            "name": "MIT OR Apache-2.0"
           }
         }
       ],
@@ -18421,7 +18429,7 @@
         },
         {
           "name": "crm-car:license-source",
-          "value": "missing"
+          "value": "registry-src"
         },
         {
           "name": "crm-car:lockfiles",
@@ -18429,7 +18437,7 @@
         },
         {
           "name": "crm-car:license-status",
-          "value": "unknown"
+          "value": "known"
         }
       ]
     },
@@ -18442,7 +18450,7 @@
       "licenses": [
         {
           "license": {
-            "name": "UNKNOWN（本地无 license 元数据）"
+            "name": "MIT OR Apache-2.0"
           }
         }
       ],
@@ -18453,7 +18461,7 @@
         },
         {
           "name": "crm-car:license-source",
-          "value": "missing"
+          "value": "registry-src"
         },
         {
           "name": "crm-car:lockfiles",
@@ -18461,7 +18469,7 @@
         },
         {
           "name": "crm-car:license-status",
-          "value": "unknown"
+          "value": "known"
         }
       ]
     },
@@ -18474,7 +18482,7 @@
       "licenses": [
         {
           "license": {
-            "name": "UNKNOWN（本地无 license 元数据）"
+            "name": "MIT OR Apache-2.0"
           }
         }
       ],
@@ -18485,7 +18493,7 @@
         },
         {
           "name": "crm-car:license-source",
-          "value": "missing"
+          "value": "registry-src"
         },
         {
           "name": "crm-car:lockfiles",
@@ -18493,7 +18501,7 @@
         },
         {
           "name": "crm-car:license-status",
-          "value": "unknown"
+          "value": "known"
         }
       ]
     },
@@ -18538,7 +18546,7 @@
       "licenses": [
         {
           "license": {
-            "name": "UNKNOWN（本地无 license 元数据）"
+            "name": "MIT"
           }
         }
       ],
@@ -18549,7 +18557,7 @@
         },
         {
           "name": "crm-car:license-source",
-          "value": "missing"
+          "value": "registry-src"
         },
         {
           "name": "crm-car:lockfiles",
@@ -18557,7 +18565,7 @@
         },
         {
           "name": "crm-car:license-status",
-          "value": "unknown"
+          "value": "known"
         }
       ]
     },
@@ -18570,7 +18578,7 @@
       "licenses": [
         {
           "license": {
-            "name": "UNKNOWN（本地无 license 元数据）"
+            "name": "Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT"
           }
         }
       ],
@@ -18581,7 +18589,7 @@
         },
         {
           "name": "crm-car:license-source",
-          "value": "missing"
+          "value": "registry-src"
         },
         {
           "name": "crm-car:lockfiles",
@@ -18589,7 +18597,7 @@
         },
         {
           "name": "crm-car:license-status",
-          "value": "unknown"
+          "value": "known"
         }
       ]
     },
@@ -18890,7 +18898,7 @@
       "licenses": [
         {
           "license": {
-            "name": "UNKNOWN（本地无 license 元数据）"
+            "name": "BSD-2-Clause OR Apache-2.0 OR MIT"
           }
         }
       ],
@@ -18901,7 +18909,7 @@
         },
         {
           "name": "crm-car:license-source",
-          "value": "missing"
+          "value": "registry-src"
         },
         {
           "name": "crm-car:lockfiles",
@@ -18909,7 +18917,7 @@
         },
         {
           "name": "crm-car:license-status",
-          "value": "unknown"
+          "value": "known"
         }
       ]
     },

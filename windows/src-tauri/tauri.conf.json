@@ -1,0 +1,52 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "CRM-Car",
+  "version": "0.2.0",
+  "identifier": "com.crmcar.windows",
+  "build": {
+    "frontendDist": "../../web/dist"
+  },
+  "app": {
+    "windows": [
+      {
+        "label": "main",
+        "title": "CRM-Car",
+        "width": 1280,
+        "height": 800,
+        "minWidth": 960,
+        "minHeight": 600,
+        "resizable": true
+      }
+    ],
+    "security": {
+      "csp": "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self' http: https:; frame-ancestors 'none'"
+    }
+  },
+  "bundle": {
+    "active": true,
+    "targets": [
+      "nsis"
+    ],
+    "icon": [
+      "icons/32x32.png",
+      "icons/128x128.png",
+      "icons/128x128@2x.png",
+      "icons/icon.ico"
+    ],
+    "category": "Business",
+    "shortDescription": "CRM-Car Windows 在线客户端",
+    "longDescription": "CRM-Car Windows 在线客户端：连接自托管的 CRM-Car 同步服务，使用与 Web 端一致的客户、商机、合同、导入导出与分析界面。",
+    "publisher": "CRM-Car",
+    "copyright": "CRM-Car",
+    "license": "MIT",
+    "windows": {
+      "nsis": {
+        "languages": [
+          "SimpChinese",
+          "English"
+        ],
+        "installMode": "currentUser"
+      }
+    }
+  }
+}

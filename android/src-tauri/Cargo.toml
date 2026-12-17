@@ -1,0 +1,29 @@
+[package]
+name = "crm-android"
+version = "0.2.0"
+edition = "2021"
+description = "CRM-Car Android 在线客户端（Tauri 2）"
+
+[lib]
+name = "crm_android_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[[bin]]
+name = "crm-desktop"
+path = "src/main.rs"
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+tauri = { version = "2", features = [] }
+base64 = "0.22"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+
+[dev-dependencies]
+tempfile = "3"
+
+[profile.release]
+opt-level = "s"
+lto = true

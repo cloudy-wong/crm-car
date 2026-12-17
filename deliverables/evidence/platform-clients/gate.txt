@@ -1,0 +1,92 @@
+CRM-Car 0.2.0 平台客户端验收证据
+日期：2026-12-17（Asia/Shanghai）
+代码：web/index.html CSP 修复、android/src-tauri 权限修复、windows/src-tauri 与 android/src-tauri
+最终发行包由 scripts/release.sh 在干净树重建，产物哈希以发行包 SHA256SUMS 为准。
+
+一、Windows 客户端构建（Linux 交叉编译）
+命令：
+  cd windows/src-tauri
+  PATH=<repo>/target/tools/bin:$PATH \
+    npx --yes --prefer-offline @tauri-apps/cli@2.13.1 build \
+      --runner cargo-xwin --target x86_64-pc-windows-msvc --bundles nsis --ci --no-bundle(先前验证)
+  # 最终带 NSIS 打包：
+  npx --yes --prefer-offline @tauri-apps/cli@2.13.1 build \
+    --runner cargo-xwin --target x86_64-pc-windows-msvc --bundles nsis --ci
+结果：
+  Finished release profile; Built application: windows/src-tauri/target/x86_64-pc-windows-msvc/release/crm-desktop.exe
+  Generated NSIS installer: .../bundle/nsis/CRM-Car_0.2.0_x64-setup.exe (约 1.70 MiB)
+校验：
+  file crm-desktop.exe -> PE32+ executable (GUI) x86-64
+  file CRM-Car_0.2.0_x64-setup.exe -> Nullsoft Installer self-extracting archive
+边界：未在真实 Windows 主机执行安装/登录（无 Windows 宿主与显示环境）。
+
+二、Android 客户端构建与签名
+命令（环境：ANDROID_HOME=/home/Cloudy/Android/Sdk，NDK 30.0.16248370，
+JAVA_HOME=/opt/android-studio/jbr）：
+  cd android
+  npx --yes --prefer-offline @tauri-apps/cli@2.13.1 android build \
+    --apk --target aarch64 x86_64 --ci
+  # build-tools/36.0.0/zipalign -f -p 4 + apksigner sign（PKCS12 发布密钥）
+结果：
+  未签名 APK: app/build/outputs/apk/universal/release/app-universal-release-unsigned.apk
+  签名 APK: target/android-signing/CRM-Car-0.2.0-universal.apk (约 22 MiB)
+  apksigner verify: Verifies；v2=true、v3=true、v2/v3.1=false、Number of signers=1
+  package=com.crmcar.android versionCode=2000 versionName=0.2.0
+  minSdkVersion=24 targetSdkVersion=37
+  ABI: lib/arm64-v8a/libcrm_android_lib.so、lib/x86_64/libcrm_android_lib.so
+  manifest: ACCESS_LOCAL_NETWORK、INTERNET、usesCleartextTraffic=true
+签发证书指纹（SHA-256）：
+  4f85029d7afe747e629d80c4b4f84831bfafa2d51c241f122ed7641f53c15f2a
+
+三、Android API 37 x86_64 模拟器运行验证
+AVD：Medium_Phone_API_37.0（x86_64，Android 17/API 37，KVM，headless）
+步骤与结果：
+  1. adb install -r 签名的 universal APK -> Success；启动后 topResumedActivity=MainActivity
+  2. 首次启动出现本地网络权限弹窗（GrantPermissionsActivity）；点击 Allow 后
+     `cmd appops get com.crmcar.android ACCESS_LOCAL_NETWORK` 为 Default mode: allow
+  3. 登录页显示 Server address、Login、Password；填入 http://10.0.2.2:8787/admin/临时密码
+  4. POST /auth/login 成功，进入强制改密页（must_change_pwd=true）
+  5. 提交当前密码与新密码后进入主界面：Online、账户页、保存视图区可见
+  6. 观察期间应用进程存活，无 FATAL EXCEPTION / 崩溃日志
+截图：
+  deliverables/evidence/platform-clients/android-permission.png（权限弹窗）
+  deliverables/evidence/platform-clients/android-login.png（登录页）
+  deliverables/evidence/platform-clients/android-change-password.png（强制改密页）
+  deliverables/evidence/platform-clients/android-accounts.png（登录后账户页）
+说明：最终 release APK 的 WebView 调试在 release 构建关闭；上述验证通过 adb UI 操作与截图完成。
+
+四、服务端 CORS 实测
+临时 crm-server 监听 127.0.0.1:8787（临时 SQLCipher 库与随机主密钥）：
+  curl -i -X OPTIONS http://127.0.0.1:8787/auth/login \
+    -H 'Origin: http://tauri.localhost' \
+    -H 'Access-Control-Request-Method: POST' \
+    -H 'Access-Control-Request-Headers: authorization,content-type'
+结果：HTTP 200；access-control-allow-origin: http://tauri.localhost；
+      access-control-allow-methods: *；access-control-allow-headers: *
+登录 POST 返回 200 与 access_token/refresh_token/must_change_pwd=true（临时测试库，未保存 token）。
+
+五、发现并修复的问题
+- Web 静态 index.html 的 CSP meta 原先只允许 connect-src 本地 8787，Tauri 在线客户端连接
+  10.0.2.2/自托管服务器时被 CSP 拦截（WebView 控制台：Refused to connect ... violates CSP）。
+  修复：web/index.html 的 connect-src 改为 'self' http: https:，并重建 web/dist；同时在
+  Tauri 配置中允许 http:/https:。
+- Android 17 引入 ACCESS_LOCAL_NETWORK 运行时权限；未声明/未允许时局域网请求失败。
+  修复：AndroidManifest 声明权限，MainActivity 在 API 37+ 启动时请求。
+
+六、自动化测试（与最终源码同一提交）
+  cargo test --workspace：317 passed / 0 failed（56 个 test result 段）
+  pnpm --dir web test：45 passed / 9 files
+  cargo test --manifest-path desktop/src-tauri/Cargo.toml：9 passed / 0 failed
+  cargo test --manifest-path windows/src-tauri/Cargo.toml：2 passed / 0 failed
+  cargo test --manifest-path android/src-tauri/Cargo.toml：2 passed / 0 failed
+  cargo fmt --all --check、desktop/windows/android fmt --check：exit 0
+  python3 scripts/static_check.py --repo .：ok=true（详见日志）
+  python3 kit/scripts/verify.py --selftest：ok=true
+  python3 kit/scripts/verify.py --report deliverables/施工与验收报告.md --repo .：exit 0、硬错误 0
+
+七、未测/边界
+- Windows 真实主机运行、WebView2 加载与 NSIS 交互安装（无 Windows 宿主）。
+- Windows Authenticode 签名（未提供证书）。
+- Android 真实 ARM 设备、Android 24–36 兼容路径、厂商 WebView；模拟器为 API 37 x86_64。
+- Android 导出文件的 UI 全链路（Export 按钮需要保存视图，已验证代码路径但未完成真实文件落盘验收）。
+- Windows/Android 离线本地库、DPAPI、后台同步、系统托盘与自动更新（0.2.0 范围外）。

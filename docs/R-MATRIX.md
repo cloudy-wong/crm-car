@@ -307,3 +307,16 @@
 | R-011(2) | PASS | 临时库 201 条全选，转后台作业并显示 201/201 进度、作业 ID 与 30 条失败清单；`FIX2/r011-batch.json` |
 | BR-07 | PASS | 真实 sync 冲突；Web 冲突页显示字段级 diff，逐字段选择后提交 `fields`，冲突解除、`row_version` 递增；`FIX2/br07-conflict.json` |
 | R-017(1) | PASS | 硬编码测试扩展至生产 `.ts`/`.tsx`（排除测试与 `i18n.ts`）；用户文案迁入资源；`pnpm --dir web test` 41 passed；`FIX1/web-test.log` |
+
+## 9 2026-12-17 平台客户端增补（0.2.0）
+
+> 本节只更新平台范围与新增客户端的验收证据，不改写 R-001…R-018 的历史结论。
+
+| 项 | 0.2.0 结论 | 证据 |
+|---|---|---|
+| N6 Windows/Android 客户端 | **在线客户端已交付**：Windows x64 NSIS、Android universal APK（arm64-v8a + x86_64），复用 Web 界面并连接自托管 `crm-server`；无离线本地库/DPAPI | `deliverables/evidence/platform-clients/`、`docs/release/PLATFORM-CLIENTS.md` |
+| Q8 Android | 采用**在线 Web 界面复用**实现，而不是仅外勤录入页；离线移动端仍不在范围 | 同上 |
+| C3 Windows DPAPI | Windows 客户端为在线客户端，未实现 DPAPI；完整本机加密仍只在 Arch 桌面端 | `docs/release/KNOWN-LIMITATIONS.md` §5 |
+| 版本与构建 | 八处版本统一为 `0.2.0`；`scripts/release.sh` 产出 Windows/Android 产物；`scripts/release-clients.sh` 可单独重建 | `target/logs/` 与发行包 `MANIFEST.md`/`SHA256SUMS` |
+| Android 运行验证 | API 37 x86_64 模拟器：安装、本地网络权限弹窗、服务器地址输入、登录、强制改密、账户页加载 | `deliverables/evidence/platform-clients/` |
+| Windows 运行验证 | 交叉编译与 NSIS 打包成功；未在真实 Windows 主机运行（原因见已知限制） | 同上 |

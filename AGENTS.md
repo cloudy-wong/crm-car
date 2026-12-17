@@ -3,11 +3,11 @@
 > 本文件是这个工作区的施工契约。新会话进入本目录后，按本文执行；只读 `requirements/` 与 `specs/`，写代码与报告。
 > 用户只需说一句「用 AGENTS.md 工作」，其余从 §9 的启动清单开始。
 
-> **范围演进（2026-12）**：S0–S8 收口后，项目又完成 **S8.1–S8.4 补丁**与 **S9（多用户/30 人并发/附件同步/容灾）**，当前停在 **S9.12 整合（待用户确认）**。S8 补丁与 S9 的执行记录见 §3.1；S9 的契约、单元与进度以 `s9/EXECUTION-CONTRACT.md`、`s9/STATE.md` 为准。
+> **范围演进（2026-12）**：S0–S8 收口后，项目完成 **S8.1–S8.4 补丁**、**S9（多用户/30 人并发/附件同步/容灾）**、S9.12 整合（tag `s9`）与 `v0.1.0` 发行；2026-12-17 又完成 UI 质量修复与 **Windows/Android 在线客户端**，进入 `0.2.0` 发行（`docs/STATUS.md`、`docs/release/PLATFORM-CLIENTS.md`）。Windows/Android 为在线客户端，无本地离线库/DPAPI；完整离线仍只在 Arch 桌面端。S8 补丁与 S9 的执行记录见 §3.1；S9 的契约、单元与进度以 `s9/EXECUTION-CONTRACT.md`、`s9/STATE.md` 为准。
 
 ## 0 你是谁、要干什么
 
-在 `{workspace}`（建议就是本目录）从零实现 **CRM-Car**：本地优先的 B2B CRM，供 5–30 名销售使用。目标四端（ArchLinux 桌面、Web、Windows、Android）共用一套领域模型与同步协议；**本期只交付 ArchLinux 桌面 + 网页端 + 自托管同步服务**，Windows/Android 只留模型位与协议位。
+在 `{workspace}`（建议就是本目录）从零实现 **CRM-Car**：本地优先的 B2B CRM，供 5–30 名销售使用。目标四端（ArchLinux 桌面、Web、Windows、Android）共用一套领域模型与同步协议；**0.2.0 交付 ArchLinux 桌面 + 网页端 + 自托管同步服务 + Windows/Android 在线客户端**（在线客户端不含本地离线库，见 `docs/release/PLATFORM-CLIENTS.md`）；完整离线/多 profile 能力仍只在 Arch 桌面端。
 
 交付定义（DoD）：可运行的 monorepo + `deliverables/施工与验收报告.md`，报告能过 `kit/scripts/verify.py`，且 R-001…R-018 逐条有可执行用例与证据。S9 扩展的交付定义（多用户、30 人并发、附件同步、容灾）见 `s9/EXECUTION-CONTRACT.md`。
 
@@ -41,7 +41,7 @@
 | 只追加表 | `E04/E18/E19/E22/change_log` 豁免公共列；E18 允许改 filter/sort/columns 并记审计 |
 | 性能口径 | 列表 ≤1.5s@1 万客户；搜索 ≤500ms@10 万 account+20 万 contact；保存 ≤300ms；导入 ≤10min@5 万行；报表 ≤2s@10 万/30 万；启动 ≤5s（均 P95） |
 | 报告篇幅 | 1.2–4 万「字符」（`len()` 计，中英同计） |
-| 阶段名 | S0 立项 / S1 骨架 / S2 数据 / S3 同步 / S4 横切 / S5 主数据 / S6 合同跟进 / S7 扩展治理 / S8 分析验收 / S8.1–S8.4 收尾补丁 / S9 多用户与运行边界 / S9.12 整合与报告（待确认） |
+| 阶段名 | S0 立项 / S1 骨架 / S2 数据 / S3 同步 / S4 横切 / S5 主数据 / S6 合同跟进 / S7 扩展治理 / S8 分析验收 / S8.1–S8.4 收尾补丁 / S9 多用户与运行边界 / S9.12 整合与报告（已完成，tag `s9`） |
 
 ## 3 开工顺序（每阶段一个可运行增量）
 
@@ -74,11 +74,11 @@
 | **S9.0A/0B/0C** | 身份/权限、附件同步、容灾设计 | `s9/design/{identity,attachments,dr}.md` | 完成（tag `s9.0a/0b/0c`） |
 | **S9.A1–A6** | 用户管理 API/UI、身份同步、桌面 profile、权限掩码对齐、归属/转交/离线拒绝 | `s9/evidence/a*/` | 完成（tag `s9.a1…a6`） |
 | **S9.B1–B4** | 30 人并发、附件服务端/协议、附件客户端、容灾实现 | `s9/evidence/b*/`、`scripts/s9_dr_drill.sh` | 完成（tag `s9.b1…b4`） |
-| **S9.12** | 合并校验、全量门禁、根 `STATUS`/报告 §4/§8/§10/§11、tag `s9` | `s9/scripts/full-gate.sh 12` | **待用户确认，未启动** |
+| **S9.12** | 合并校验、全量门禁、根 `STATUS`/报告 §4/§8/§10/§11、tag `s9` | `s9/scripts/full-gate.sh 12` | **完成（tag `s9`）** |
 
 - S8 补丁沿用原门禁：`cargo test --workspace`、`pnpm --dir web test`、静态审计、`verify.py`；证据仍在 `deliverables/evidence/`。
 - S9 的会话粒度、分支/tag（`s9.<unit>`）、失败处理以 `s9/EXECUTION-CONTRACT.md` 与 `s9/CHAIN.md` 为准；`s9/queue/CHAIN` 当前为 `enabled=0,next=S9.12`。
-- S9.12 之前不扩范围：不做 30 人以上、Windows/Android、异地容灾自动切换。
+- S9 期间不扩范围：不做 30 人以上、Windows/Android、异地容灾自动切换；2026-12-17 平台客户端阶段由用户授权新增 Windows/Android 在线客户端（见「范围演进」与 `docs/STATUS.md`）。
 
 ## 4 数据与规则速查
 
@@ -190,7 +190,7 @@ Tauri 的 DB 连接放 Rust 侧单例；SQLCipher 先 `PRAGMA key` 再设 journa
 | G | S8 + 报告 | 12 指标 + 10 图表；双端同步/加密/P95；`verify.py` 硬错误 0 |
 | H | S8.1–S8.4 | 收尾补丁：XLSX、运行验证、桌面离线、自动同步、页级增量（详见 §3.1） |
 | I | S9 各单元 | `s9/ROADMAP.md` 的 0A–0C、A1–A6、B1–B4；每单元独立会话 |
-| J | S9.12 | 整合、根 STATUS/报告、tag `s9`；**待用户确认** |
+| J | S9.12 | 整合、根 STATUS/报告、tag `s9`；**已完成** |
 
 ### 10.5 会话提示词模板
 
@@ -223,7 +223,7 @@ S0 结束前就要建 `deliverables/施工与验收报告.md`（用 `kit/templat
 - 角色：主会话只做编排与验收，**不亲自写业务代码**；子代理只按阶段提示词执行。
 - 每阶段流程：`stage_prompt.py --stage S<n>` 生成提示词 → 起新子代理 → 等完成 → 主代理**亲自**跑门禁命令、看证据 → 合格：更新 STATUS/报告、git commit、tag `s<n>` → 下一阶段；不合格：退回子代理一次，两次失败停并报告。
 - 硬规则：主代理不得口头采信子代理的"完成"；不得跳过门禁；不得把多个阶段塞给同一个子代理；子代理不得改 `requirements/`；每阶段必须 commit + tag。
-- 停止条件：S8 收口（原范围）；S9 以 `s9/STATE.md` 的当前单元为准，当前停在 S9.12（待确认）；门禁连续两次失败；需要用户决策（范围/口径/数据）；用户喊停。
+- 停止条件：S8 收口（原范围）；S9 已收口（`s9/STATE.md`，S9.12 完成）；门禁连续两次失败；需要用户决策（范围/口径/数据）；用户喊停。
 - 即使在同一会话里连续跑，每阶段结束也要写 STATUS 的「下次第一条命令」，保证随时可退化为单阶段会话。
 
 最简编排开场：

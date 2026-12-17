@@ -3,8 +3,8 @@
 """R4 发行文档一致性校验（只读，可复用与 R5/R6）。
 
 校验项：
-1. 版本：根 Cargo.toml、desktop/src-tauri/Cargo.toml、desktop/src-tauri/tauri.conf.json、
-   web/package.json 四处版本一致且等于 --expected-version（默认 0.1.0）；
+1. 版本：根 Cargo.toml、desktop/windows/android 的 Cargo.toml 与 tauri.conf.json、
+   web/package.json 八处版本一致且等于 --expected-version（默认 0.2.0）；
 2. 文档引用的仓库路径/脚本/文件名存在（扫描 docs/release/*.md、CHANGELOG.md、
    README.md、README.zh-CN.md 中的路径样式引用）；被 git 忽略的构建产物根
    （dist/、web/dist/、web/node_modules/、target/、desktop/src-tauri/target/）
@@ -17,7 +17,7 @@
 6. 文档无占位符（TODO/待补充/XXX/TBD）、无「保证能/保证不」、无绝对路径 /mnt/persistent。
 
 用法：
-  python3 scripts/release/check-release-docs.py [--root DIR] [--expected-version 0.1.0]
+  python3 scripts/release/check-release-docs.py [--root DIR] [--expected-version 0.2.0]
 退出码：0=全部通过；1=存在失败项；2=参数/根目录错误。只读，不修改任何文件。
 """
 from __future__ import annotations
@@ -46,6 +46,8 @@ REPO_PREFIXES = (
     "scripts",
     "server",
     "desktop",
+    "windows",
+    "android",
     "core",
     "migrations",
     "release",
@@ -73,6 +75,10 @@ VERSION_SOURCES = (
     ("Cargo.toml", "toml", ("workspace", "package", "version")),
     ("desktop/src-tauri/Cargo.toml", "toml", ("package", "version")),
     ("desktop/src-tauri/tauri.conf.json", "json", ("version",)),
+    ("windows/src-tauri/Cargo.toml", "toml", ("package", "version")),
+    ("windows/src-tauri/tauri.conf.json", "json", ("version",)),
+    ("android/src-tauri/Cargo.toml", "toml", ("package", "version")),
+    ("android/src-tauri/tauri.conf.json", "json", ("version",)),
     ("web/package.json", "json", ("version",)),
 )
 IGNORED_BUILD_ROOTS = (
@@ -81,6 +87,10 @@ IGNORED_BUILD_ROOTS = (
     "web/node_modules/",
     "target/",
     "desktop/src-tauri/target/",
+    "windows/src-tauri/target/",
+    "android/src-tauri/target/",
+    "android/src-tauri/gen/android/app/build/",
+    "android/src-tauri/gen/android/.gradle/",
 )
 DR_SOURCE = "server/src/bin/crm-dr.rs"
 CMD_TOKEN_RE = re.compile(r"<[^>]*>|\"[^\"]*\"|'[^']*'|\S+")
@@ -115,6 +125,8 @@ def collect_code_env(root: Path) -> set[str]:
     roots = [
         root / "server" / "src",
         root / "desktop" / "src-tauri" / "src",
+        root / "windows" / "src-tauri" / "src",
+        root / "android" / "src-tauri" / "src",
         root / "core" / "src",
         root / "web" / "src",
         root / "scripts",
@@ -248,7 +260,7 @@ def main() -> int:
     parser = argparse.ArgumentParser(description="R4 发行文档一致性校验")
     parser.add_argument("--root", default=None, help="仓库根（默认脚本所在仓库）")
     parser.add_argument(
-        "--expected-version", default="0.1.0", help="期望统一版本（默认 0.1.0）"
+        "--expected-version", default="0.2.0", help="期望统一版本（默认 0.2.0）"
     )
     args = parser.parse_args()
 
@@ -269,7 +281,7 @@ def main() -> int:
         if value != expected:
             failures.append(f"[version] {rel}: {value} != 期望 {expected}")
     if versions and len({value for _, value in versions}) > 1:
-        failures.append("[version] 四处版本不一致: " + ", ".join(f"{r}={v}" for r, v in versions))
+        failures.append("[version] 版本不一致: " + ", ".join(f"{r}={v}" for r, v in versions))
 
     files = scan_files(root)
     if not files:

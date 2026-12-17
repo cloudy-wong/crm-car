@@ -1,7 +1,9 @@
 # STATUS · CRM-Car 施工状态
 
 > 唯一进度源：本文件「当前阶段」+ `docs/R-MATRIX.md`。中断后从「当前阶段」续跑。
-> 本次交接点：**S9 收口**（tag `s9`）。S0–S8.4-D 与 S9 的 0A–0C/A1–A6/B1–B4 全部收口；S9.12 完成整合、根 STATUS 与报告 §4/§8/§10/§11 回填。未测项见报告 §10.2，S9 过程证据见 `s9/STATE.md` 与 `s9/evidence/`。
+> 本次交接点：**0.2.0 平台客户端与发行**（2026-12-17）。在 S9 收口（tag `s9`）与 `v0.1.0` 发行基础上，
+> 合并 UI 质量修复并新增 Windows/Android **在线客户端**；完整历史见下文各阶段记录。
+> S0–S8.4-D 与 S9 的 0A–0C/A1–A6/B1–B4 全部收口；S9.12 完成整合、根 STATUS 与报告 §4/§8/§10/§11 回填。未测项见报告 §10.2，S9 过程证据见 `s9/STATE.md` 与 `s9/evidence/`。
 
 ## 元信息
 
@@ -16,7 +18,27 @@
 
 ## 当前阶段
 
-**S9 收口**。S0–S8.4-D 与 S9 全单元门禁已复跑；30 人并发、附件分块同步与方案 C、S3/SFTP 容灾 B 档已完成；Windows/Android、HA 自动切换、deb/rpm/AppImage 仍不进入。
+**0.2.0 平台客户端与发行**（2026-12-17）。
+
+- 分支：`fix/ui-quality-remediation`（commit `730d525`）与遗留修复 `35c98aa` 已合并到 `master`；
+  平台客户端变更所在分支 `feat/platform-clients` 在收口时合并。
+- 新增 `windows/src-tauri/`（Tauri 2 在线客户端，NSIS）与 `android/src-tauri/`（Tauri 2 mobile，universal APK）；
+  共享 `web/dist`，登录页可配置自托管服务器地址。
+- 服务端 CORS 增加 Tauri WebView 来源与 `CRM_CORS_ORIGINS`；
+  `web/index.html` 的 CSP `connect-src` 调整为允许 `http:`/`https:` 以支持在线客户端连接任意自托管服务器。
+- Android 17+ 请求 `ACCESS_LOCAL_NETWORK` 运行时权限；Android 客户端在 API 37 x86_64 模拟器完成
+  安装→权限→服务器地址→登录→强制改密→账户页的实测。
+- 版本提升到 `0.2.0`；`scripts/release.sh`、`scripts/release-clients.sh`、`scripts/release/assemble-release.sh`
+  与发行文档纳入客户端产物。
+- 平台客户端范围：Windows/Android 为**在线**客户端，不含本地 SQLCipher/离线 profile/Windows DPAPI；
+  完整本机离线能力仍只在 Arch Linux 桌面端。未测边界见 `docs/release/KNOWN-LIMITATIONS.md` §5。
+- 验证：`cargo test --workspace` 317 passed / 0 failed；Web 45 passed / 9 files；desktop 9 passed；
+  Windows 壳 2 passed；Android 壳 2 passed；`cargo fmt` 全部通过；静态审计 `ok=true`；
+  `verify.py --selftest` / 主报告均 exit 0、硬错误 0；docs checker 待 `dist/crm-car-v0.2.0` 组装后复跑。
+- 证据：`deliverables/evidence/platform-clients/`（截图 + `gate.txt`）、
+  `deliverables/平台客户端与0.2.0发行报告.md`；最终发行记录以 `release/STATE.md` 与 GitHub Release 为准。
+
+**S9 收口**。S0–S8.4-D 与 S9 全单元门禁已复跑；30 人并发、附件分块同步与方案 C、S3/SFTP 容灾 B 档已完成；HA 自动切换、deb/rpm/AppImage 不在 S9 范围（Windows/Android 在线客户端于 0.2.0 阶段另行新增）。
 
 已完成并留有证据：
 

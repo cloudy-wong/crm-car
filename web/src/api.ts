@@ -1,5 +1,56 @@
 import { detectLocale, t } from "./i18n";
 
+export const API_BASE_STORAGE_KEY = "crm_api_base";
+const DEFAULT_API_BASE = "http://127.0.0.1:8787";
+
+function trimBase(value: string): string {
+  return value.trim().replace(/\/+$/, "");
+}
+
+/**
+ * 解析 API 基地址：
+ * 1. 宿主注入（桌面 Linux 内嵌服务、同源反代运行期配置）优先；
+ * 2. Windows/Android 在线客户端把用户在登录页填写的地址保存在 localStorage；
+ * 3. 最后回退到本机开发服务端。
+ *
+ * localStorage 只保存服务器地址，不保存 token；token 仍只在内存中。
+ */
+export function resolveApiBase(): string {
+  const injected = (globalThis as { __CRM_API_BASE__?: string }).__CRM_API_BASE__;
+  if (typeof injected === "string" && injected.trim()) return trimBase(injected);
+  try {
+    const saved = globalThis.localStorage?.getItem(API_BASE_STORAGE_KEY);
+    if (typeof saved === "string" && saved.trim()) return trimBase(saved);
+  } catch {
+    // 无 localStorage 的运行环境回退到默认地址。
+  }
+  return DEFAULT_API_BASE;
+}
+
+/** 校验并保存在线客户端的服务器地址；只接受 http(s) URL。 */
+export function saveApiBase(value: string): string {
+  const normalized = trimBase(value);
+  if (!normalized) throw new Error("empty api base");
+  const parsed = new URL(normalized);
+  if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
+    throw new Error("unsupported api base protocol");
+  }
+  try {
+    globalThis.localStorage?.setItem(API_BASE_STORAGE_KEY, normalized);
+  } catch {
+    // 保存失败不影响本次登录；下次启动回退默认地址。
+  }
+  return normalized;
+}
+
+/** 在线客户端（非 Linux 内嵌桌面、未被宿主注入地址）才需要/允许配置服务器地址。 */
+export function isServerConfigurable(): boolean {
+  const injected = (globalThis as { __CRM_API_BASE__?: string }).__CRM_API_BASE__;
+  if (typeof injected === "string" && injected.trim()) return false;
+  const internals = (globalThis as { __TAURI_INTERNALS__?: { invoke?: unknown } }).__TAURI_INTERNALS__;
+  return !!internals && typeof internals.invoke === "function";
+}
+
 export interface User {
   id: string;
   login: string;
@@ -317,7 +368,7 @@ export class ApiClient {
   cachedScope: User["scope"] | null = null;
 
   constructor(
-    baseUrl = (globalThis as { __CRM_API_BASE__?: string }).__CRM_API_BASE__ ?? "http://127.0.0.1:8787",
+    baseUrl = resolveApiBase(),
     private fetcher: typeof fetch = (input, init) => fetch(input, init),
   ) {
     this.baseUrl = baseUrl.replace(/\/$/, "");

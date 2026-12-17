@@ -1,10 +1,12 @@
 # 已知限制（Known Limitations）
 
-> 适用版本：`0.1.0`（发行单元 R1 整理、R4 复核保留；条目来自 `deliverables/施工与验收报告.md` §10.2 未测清单，共 17 条）。
+> 适用版本：`0.2.0`（§1 保留 `0.1.0` 发行单元 R1/R4 整理的 17 条原文与当时状态；
+> `0.2.0` 的平台客户端变化与新边界见 §5）。
 > 本文件逐条照录原文与状态，不改写为 PASS。未测项的原因与影响同时保留，供安装、部署与验收时判断边界。
 > 补充的非目标边界见文末；许可与依赖清单见 [`THIRD-PARTY-NOTICES.md`](./THIRD-PARTY-NOTICES.md) 与 [`SBOM.json`](./SBOM.json)。
 >
-> **明确边界**：Windows/Android 客户端**不交付**（第 17 条）；deb/rpm/AppImage、自动更新、代码签名/公证**不做**（第 14 条）。
+> **明确边界**：`0.1.0` 不交付 Windows/Android 客户端（第 17 条）；`0.2.0` 交付**在线** Windows/Android
+> 客户端，但不交付离线本地库/DPAPI（见 §5）；deb/rpm/AppImage、自动更新、代码签名/公证**不做**（第 14 条）。
 > R1–R4 的发行工作不改变以下 17 条的状态；任何一项若要改为 PASS，必须提供新的可复现证据并单独更新本文件与报告。
 
 ## 1. 报告 §10.2 未测清单（17 条）
@@ -31,7 +33,8 @@
 
 ## 2. 非目标边界
 
-- **平台**：本期只交付 Arch Linux x86_64 桌面（pacman）与 Web/自托管同步服务；Windows、Android 客户端不交付（见第 17 条）。
+- **平台**：`0.1.0` 只交付 Arch Linux x86_64 桌面（pacman）与 Web/自托管同步服务；`0.2.0` 增加 Windows/Android
+  在线客户端（见 §5）。离线本地库、DPAPI 与移动端后台同步仍不交付。
 - **安装包**：只做 Arch pacman；deb、rpm、AppImage、自动更新、代码签名/公证不做（见第 14 条）。
 - **部署形态**：单团队自托管；多租户 SaaS、默认迁移 Postgres、跨机房 HA 自动切换不在本期范围。
 - **未测项处理**：以上 17 条在 `docs/STATUS.md`、`s9/STATE.md` 与验收报告中保持原状态；本文件不将其改写为 PASS。后续版本若要改变状态，需提供新的可复现证据并单独更新本文件。
@@ -51,3 +54,22 @@
 - **契约内缺口**：R-001(1) 自定义字段真实 UI（account/opportunity）、R-008(1) viewer 导出禁用+API 403、R-009(3) 候选差异与 override reason、R-011(2) 201 条后台作业进度/失败清单、BR-07 逐字段冲突 UI，均在临时库真实数据下验证；证据与范围见修复工作区报告。
 - **仍未覆盖**：真实移动浏览器、Tauri 桌面端回归、en-US 全量翻译、无权限角色全矩阵、超大规模数据分页；不属于本轮修复范围，不因此改写为 PASS。
 - **数据边界**：本轮所有运行使用 `/tmp` 临时库并显式设置 `CRM_DB`/`CRM_KEY_HEX`/`CRM_BIND`，产品 `data/crm-server.db*` 的 sha256 前后一致；该文件不宣称恢复或清理产品库。
+
+## 5. 0.2.0 平台客户端增补（2026-12-17）
+
+- **已交付（在线）**：Windows x64 NSIS 安装包 `CRM-Car_<version>_x64-setup.exe` 与 Android
+  universal APK `CRM-Car_<version>_universal.apk`；两者复用 Web 前端并连接自托管 `crm-server`，
+  登录页可配置服务器地址。架构、构建与使用见 [`PLATFORM-CLIENTS.md`](./PLATFORM-CLIENTS.md)。
+- **Windows 未测（原因）**：在 Linux 上用 `cargo-xwin` 交叉编译并生成 NSIS 安装包，但没有
+  Windows 主机/显示环境执行安装、WebView2 加载或登录流程；不能把“已生成 PE/安装包”写成
+  “已在 Windows 上运行验证”。
+- **Android 已测范围**：在 Android API 37 x86_64 模拟器上验证安装、登录页、服务器地址输入、
+  登录与改密流程；真实 ARM 真机、Android 24–36 兼容路径与厂商 WebView 差异未测。
+- **导出路径**：Android 导出按钮依赖已保存视图；导出命令的完整 UI 文件落盘未单独实测。
+- **签名**：Windows 安装包未签名（跳过 Authenticode）；Android APK 使用本机发布密钥签名
+  （v2/v3），私钥不入库，未上架 Google Play，未做 Play App Signing。
+- **能力边界**：Windows/Android 在线客户端没有本地 SQLCipher、离线 profile、Windows DPAPI、
+  后台同步、系统托盘或自动更新；完整离线能力仍只在 Linux 桌面端。它们不能替代对
+  R-013 本机离线加密和 S9 多 profile 的验收结论。
+- **权限与环境**：Android 17 起需要 `ACCESS_LOCAL_NETWORK` 运行时权限，客户端启动时请求；
+  服务端继续按 CORS 白名单裁决浏览器/WebView 来源，可用 `CRM_CORS_ORIGINS` 追加部署来源。
